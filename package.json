@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:extension": "vite build --mode extension",
     "build:e2e": "vite build --outDir dist-e2e",
     "preview": "vite preview",
     "type-check": "tsc --noEmit",

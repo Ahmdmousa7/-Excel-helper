@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Rewaa Helper",
+  "version": "0.1.0",
+  "description": "Excel Helper as a Chrome extension: prepare product files for Rewaa and (later) upload them.",
+  "action": {
+    "default_title": "Open Rewaa Helper",
+    "default_icon": { "128": "icon.png" }
+  },
+  "icons": { "128": "icon.png" },
+  "background": { "service_worker": "background.js" }
+}

@@ -1,11 +1,34 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
+import { readFileSync } from 'node:fs'
+import type { Plugin } from 'vite'
+
+// `vite build --mode extension` builds the Chrome extension (Rewaa Helper) into
+// dist-extension/: relative asset paths, plus manifest.json, background.js and
+// the icon from extension/. Chrome MV3 forbids remotely hosted scripts, so the
+// Google Identity Services <script> (Google Sheet Sync) is left out of that build.
+function chromeExtension(): Plugin {
+  return {
+    name: 'rewaa-chrome-extension',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(/\s*<script src="https:\/\/accounts\.google\.com\/gsi\/client"[^>]*><\/script>/, '')
+    },
+    generateBundle() {
+      for (const name of ['manifest.json', 'background.js']) {
+        this.emitFile({ type: 'asset', fileName: name, source: readFileSync(`extension/${name}`, 'utf-8') })
+      }
+      this.emitFile({ type: 'asset', fileName: 'icon.png', source: readFileSync('favicon.png') })
+    },
+  }
+}
 
 // https://vitejs.dev/config/
-export default defineConfig({
-  base: '/-Excel-helper/',
+export default defineConfig(({ mode }) => ({
+  base: mode === 'extension' ? './' : '/-Excel-helper/',
   plugins: [
+    ...(mode === 'extension' ? [chromeExtension()] : []),
     react(),
     nodePolyfills({
       include: ['stream', 'events', 'buffer', 'process', 'util', 'path', 'crypto', 'fs'],
@@ -33,7 +56,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: 'dist',
+    outDir: mode === 'extension' ? 'dist-extension' : 'dist',
     // The entry chunk was 3.8 MB raw / 1,252 KB gzipped: every one of ~30 tools
     // plus every heavy library, downloaded and parsed before first paint even if
     // the user only opened one tool (TD-004).
@@ -77,4 +100,4 @@ export default defineConfig({
     // actually download.
     chunkSizeWarningLimit: 900,
   },
-})
+}))
