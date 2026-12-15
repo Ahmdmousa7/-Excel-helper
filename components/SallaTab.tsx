@@ -4,6 +4,8 @@ import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import { FileData, ProcessingStatus, LogEntry } from '../types';
 import { saveWorkbook, getSheetData, readExcelFile } from '../services/excelService';
+import { plainNumberString } from '../utils/cellText';
+import { identifierKey } from '../utils/identifiers';
 import { TRANSLATIONS, Language } from '../utils/translations';
 import ProgressBar from './ProgressBar';
 import { ShoppingBag, Eraser, Scissors, Info, X, BookOpen, AlertCircle, Save, FileText, ArrowDownFromLine, TableProperties, ArrowRight, CheckCircle2, Download, Eye, RefreshCw, UploadCloud, Settings, Trash2, Map as MapIcon, Filter, Package } from 'lucide-react';
@@ -163,7 +165,7 @@ const SallaTab: React.FC<Props> = ({ fileData, addLog, onReset, language = 'en' 
 
   const cleanCell = (cell: any) => {
       if (cell === null || cell === undefined) return null;
-      if (typeof cell === 'number') return cell.toLocaleString('fullwide', { useGrouping: false });
+      if (typeof cell === 'number') return plainNumberString(cell);
       if (typeof cell === 'string') {
           const trimmed = cell.trim();
           return trimmed === "" ? null : trimmed;
@@ -360,8 +362,8 @@ const SallaTab: React.FC<Props> = ({ fileData, addLog, onReset, language = 'en' 
               if ((category === "نوع واحد" || isOption) && !cleanedSku) {
                   errorDesc = "Missing SKU";
               } else if (cleanedSku) {
-                  // Normalize for dup check (remove leading zeros)
-                  const dupCheckStr = cleanedSku.replace(/^0+/, '');
+                  // Leading zeros count: 00123 and 123 are different codes (D7).
+                  const dupCheckStr = identifierKey(cleanedSku);
                   if (seenSkus.has(dupCheckStr)) {
                       errorDesc = errorDesc ? errorDesc + " | Duplicate SKU" : "Duplicate SKU";
                   } else {
@@ -438,7 +440,7 @@ const SallaTab: React.FC<Props> = ({ fileData, addLog, onReset, language = 'en' 
       if (sku === null || sku === undefined) return "";
       let str = "";
       if (typeof sku === 'number') {
-          str = sku.toLocaleString('fullwide', { useGrouping: false });
+          str = plainNumberString(sku);
       } else {
           str = String(sku);
       }

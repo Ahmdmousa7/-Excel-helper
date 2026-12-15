@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import { FileData, ProcessingStatus, LogEntry } from '../types';
 import { getSheetData, saveWorkbook } from '../services/excelService';
 import { TRANSLATIONS, Language } from '../utils/translations';
-import { identifierKey, nextFreeSuffix, resolveBarcodes } from '../utils/identifiers';
+import { FIELDS, validateRows } from '../utils/core/validate';
 import { readWorkbookBytes } from '../services/workbookBytes';
 import { groupIssues, sheetNameFor, capIssueRows, issueCapNote, type IssueGroup } from '../utils/issueSheets';
 import ProgressBar from './ProgressBar';
@@ -24,57 +24,7 @@ interface Props {
   fileData?: FileData | null;
 }
 
-// --- CONFIGURATION ---
-type FieldKey = 
-  'name' | 'sku' | 'barcode' | 'qty' | 'retail_price' | 'cost' | 'buy_price' | 'supplier' |
-  'sellable' | 'purchasable' | 'stock_mgmt' | 'weighted' | 'batch' | 'serial' |
-  'pack_1_label' | 'pack_1_size' | 'pack_1_sku' | 'pack_1_barcode' |
-  'pack_2_label' | 'pack_2_size' | 'pack_2_sku' | 'pack_2_barcode' |
-  'pack_3_label' | 'pack_3_size' | 'pack_3_sku' | 'pack_3_barcode' |
-  'tax' | 'category' | 'subcategory' | 'sub_subcategory';
-
-interface FieldDef {
-  key: FieldKey;
-  label: string;
-  type: 'text' | 'number' | 'boolean' | 'id';
-  description: string;
-}
-
-const FIELDS: FieldDef[] = [
-  { key: 'name', label: 'Product Name', type: 'text', description: 'Checks symbols & empty' },
-  { key: 'sku', label: 'SKU', type: 'id', description: 'Unique, Arabic/English OK, No Sci-Notation' },
-  { key: 'barcode', label: 'Barcode', type: 'id', description: 'Unique, Arabic/English OK, No Sci-Notation' },
-  { key: 'qty', label: 'Quantity', type: 'number', description: 'No negatives, comma->dot' },
-  { key: 'retail_price', label: 'Retail Price', type: 'number', description: 'No negatives, comma->dot' },
-  { key: 'cost', label: 'Cost', type: 'number', description: 'No negatives, number check' },
-  { key: 'buy_price', label: 'Buy Price', type: 'number', description: 'No negatives, number check' },
-  { key: 'supplier', label: 'Supplier', type: 'text', description: 'Clones to Code, creates Suppliers sheet' },
-  { key: 'tax', label: 'Tax', type: 'text', description: "Empty, 'S', or 'VATEX-SA-OOS' only" },
-  { key: 'category', label: 'Category', type: 'text', description: 'Main category' },
-  { key: 'subcategory', label: 'Sub Category', type: 'text', description: 'Must have unique parent category' },
-  { key: 'sub_subcategory', label: 'Sub-Sub Category', type: 'text', description: 'Must have unique parent subcategory' },
-  { key: 'sellable', label: 'Sellable', type: 'boolean', description: 'yes/no/Empty only' },
-  { key: 'purchasable', label: 'Purchasable', type: 'boolean', description: 'yes/no/Empty only' },
-  { key: 'stock_mgmt', label: 'Enable Stock Management', type: 'boolean', description: 'yes/no/Empty only' },
-  { key: 'weighted', label: 'Weighted', type: 'boolean', description: 'yes/no/Empty only' },
-  { key: 'batch', label: 'Tracked by Batch', type: 'boolean', description: 'yes/no/Empty only' },
-  { key: 'serial', label: 'Tracked by Serial', type: 'boolean', description: 'yes/no/Empty only' },
-  // Pack Fields
-  { key: 'pack_1_label', label: 'Pack 1 Label', type: 'text', description: 'Must have size if present' },
-  { key: 'pack_1_size', label: 'Pack 1 Size', type: 'number', description: 'Must have label if present' },
-  { key: 'pack_1_sku', label: 'Pack 1 SKU', type: 'id', description: 'Auto-generate if Label exists' },
-  { key: 'pack_1_barcode', label: 'Pack 1 Barcode', type: 'id', description: 'Optional' },
-
-  { key: 'pack_2_label', label: 'Pack 2 Label', type: 'text', description: 'Must have size if present' },
-  { key: 'pack_2_size', label: 'Pack 2 Size', type: 'number', description: 'Must have label if present' },
-  { key: 'pack_2_sku', label: 'Pack 2 SKU', type: 'id', description: 'Auto-generate if Label exists' },
-  { key: 'pack_2_barcode', label: 'Pack 2 Barcode', type: 'id', description: 'Optional' },
-
-  { key: 'pack_3_label', label: 'Pack 3 Label', type: 'text', description: 'Must have size if present' },
-  { key: 'pack_3_size', label: 'Pack 3 Size', type: 'number', description: 'Must have label if present' },
-  { key: 'pack_3_sku', label: 'Pack 3 SKU', type: 'id', description: 'Auto-generate if Label exists' },
-  { key: 'pack_3_barcode', label: 'Pack 3 Barcode', type: 'id', description: 'Optional' },
-];
+// Fields and rules live in utils/core/validate.ts, where they are tested.
 
 const FileValidationTab: React.FC<Props> = ({ addLog, onReset, language = 'en', fileData }) => {
   const t = TRANSLATIONS[language];
@@ -267,306 +217,36 @@ const FileValidationTab: React.FC<Props> = ({ addLog, onReset, language = 'en', 
   };
 
   // --- VALIDATION LOGIC ---
-  const expandScientific = (val: any): string => {
-      if (val === null || val === undefined) return "";
-      const str = String(val).trim();
-      if (str.includes('e') || str.includes('E')) {
-          const num = Number(val);
-          if (!isNaN(num)) return num.toLocaleString('fullwide', { useGrouping: false });
-      }
-      return str;
-  };
-
-  const normalizeBoolean = (val: any): 'yes' | 'no' | 'Empty' | 'Invalid' => {
-      if (val === null || val === undefined || String(val).trim() === '') return 'Empty';
-      const s = String(val).trim().toLowerCase();
-      if (['yes', 'y', 'true', '1', 'نعم', 'صحيح'].includes(s)) return 'yes';
-      if (['no', 'n', 'false', '0', 'لا', 'خطأ'].includes(s)) return 'no';
-      return 'Invalid';
-  };
-
+  // The rules themselves are in utils/core/validate.ts.
   const processValidation = async () => {
       if (!fileName || rawData.length === 0) return;
-      
+
       setStatus(ProcessingStatus.PROCESSING);
       setProgress(0);
       setErrors([]);
       setActionsLog([]);
       setUniqueSuppliers(new Set());
-      
-      const newRows = rawData.map(row => [...row]);
-      const currentActionsLog: string[][] = new Array(newRows.length).fill(null).map(() => []);
-      const reportErrors: {rowIndex: number, colIndex: number, msg: string}[] = [];
-      const errorDescColIndex = headers.length; 
-      
-      // SKU occurrences are CELLS too: the auto-mapper maps `Pack1 SKU`… to the SKU
-      // field, so a row-wide rewrite would overwrite the row's pack SKUs.
-      const skuSet = new Map<string, { r: number; c: number }[]>();
-      // Barcode occurrences are CELLS, not rows: one row can carry the same code in
-      // two barcode columns, and each needs its own fix.
-      const barcodeSet = new Map<string, { r: number; c: number }[]>();
-      const foundSuppliers = new Set<string>();
-      
-      const subcategoryParents = new Map<string, string>(); // lowercase subcat -> original cat
-      const subsubcategoryParents = new Map<string, string>(); // lowercase subsubcat -> original subcat
 
-      const totalRows = newRows.length;
-
-      for (let r = 0; r < totalRows; r++) {
-          const row = newRows[r];
-          const rowErrors: string[] = [];
-
-          const getVal = (key: string): string => {
-              const idxs = mapping[key];
-              if(!idxs || idxs.length === 0) return "";
-              const val = row[idxs[0]];
-              return val !== undefined && val !== null ? String(val).trim() : "";
-          };
-
-          const supplierVal = getVal('supplier');
-          if (supplierVal) {
-              foundSuppliers.add(supplierVal);
-          }
-
-          for (const field of FIELDS) {
-              const mappedCols = mapping[field.key] || [];
-              mappedCols.forEach(cIdx => {
-                  const val = row[cIdx];
-                  let strVal = val !== undefined && val !== null ? String(val).trim() : "";
-                  
-                  if (field.key === 'name') {
-                      if (!strVal) rowErrors.push(`[${headers[cIdx]}]: Empty Name`);
-                  }
-                  else if (field.key === 'sku' || field.key === 'barcode' || field.key.includes('_sku') || field.key.includes('_barcode')) {
-                      const expanded = expandScientific(val);
-                      if (String(val) !== expanded) {
-                          strVal = expanded;
-                          row[cIdx] = expanded;
-                          currentActionsLog[r].push(`Fixed Scientific Notation/Trim Space (${field.label})`);
-                      } else if (String(val) !== strVal) {
-                          // Fix basic trimming issues even if not scientific
-                          row[cIdx] = strVal;
-                      }
-                      if (!strVal) {
-                          if (field.key === 'sku') {
-                              const headerName = headers[cIdx] ? headers[cIdx].toLowerCase() : "";
-                              if (!headerName.includes('pack')) {
-                                  const randomSku = `Rewaa-${Math.floor(Math.random() * 1000000)}`;
-                                  row[cIdx] = randomSku;
-                                  strVal = randomSku;
-                                  currentActionsLog[r].push(`Generated Missing SKU`);
-                                  // Register it like any other SKU. A random 6-digit suffix
-                                  // collides by the birthday bound — about 39% odds across
-                                  // 1,000 blank SKUs — and generated values used to skip the
-                                  // duplicate check entirely, so collisions shipped silently.
-                                  const genKey = identifierKey(randomSku);
-                                  if (!skuSet.has(genKey)) skuSet.set(genKey, []);
-                                  skuSet.get(genKey)!.push({ r, c: cIdx });
-                              }
-                          } else if (field.key.includes('_sku') && field.key.startsWith('pack_')) {
-                              const parts = field.key.split('_'); 
-                              if (parts.length === 3) {
-                                  const packNum = parts[1];
-                                  const labelKey = `pack_${packNum}_label` as FieldKey;
-                                  const labelVal = getVal(labelKey);
-                                  
-                                  if (labelVal) {
-                                      const randomSku = `Pack${packNum}-${Math.floor(Math.random() * 1000000)}`;
-                                      row[cIdx] = randomSku;
-                                      strVal = randomSku;
-                                      currentActionsLog[r].push(`Generated Missing Pack ${packNum} SKU`);
-                                  }
-                              }
-                          }
-                      } else {
-                          if (/[^a-zA-Z0-9\-_|\u0600-\u06FF\s]/.test(strVal)) {
-                              rowErrors.push(`[${headers[cIdx]}]: Invalid characters`);
-                          }
-                          // Keyed by MEANING, not spelling: invisible marks (a trailing
-                          // kasra, a zero-width space) are ignored, so they no longer hide
-                          // a duplicate. Leading zeros and visible punctuation still count
-                          // (D7). The cell value itself is left untouched.
-                          const idKey = identifierKey(strVal);
-                          if (idKey && field.key === 'sku') {
-                              if (!skuSet.has(idKey)) skuSet.set(idKey, []);
-                              skuSet.get(idKey)!.push({ r, c: cIdx });
-                          } else if (idKey && field.key === 'barcode') {
-                              if (!barcodeSet.has(idKey)) barcodeSet.set(idKey, []);
-                              barcodeSet.get(idKey)!.push({ r, c: cIdx });
-                          }
-                      }
-                  }
-                  else if (field.type === 'number') {
-                      if (strVal === "") {
-                      } else {
-                          const clean = strVal.replace(/,/g, '.');
-                          if (clean !== strVal) {
-                              row[cIdx] = clean;
-                              strVal = clean;
-                              currentActionsLog[r].push(`Fixed Number Format (${field.label})`);
-                          }
-                          const num = Number(strVal);
-                          if (isNaN(num)) {
-                              rowErrors.push(`[${headers[cIdx]}]: Not a number`);
-                          } else if (num < 0) {
-                              row[cIdx] = 0;
-                              currentActionsLog[r].push(`Fixed Negative Value (${field.label})`);
-                          }
-                      }
-                  }
-                  else if (field.type === 'boolean') {
-                      const status = normalizeBoolean(val);
-                      if (status === 'Invalid') {
-                          rowErrors.push(`[${headers[cIdx]}]: Invalid Boolean`);
-                      } else {
-                          if (row[cIdx] !== status && status !== 'Empty') {
-                              row[cIdx] = status;
-                              currentActionsLog[r].push(`Normalized Boolean (${field.label})`);
-                          } else if (status === 'Empty') {
-                              row[cIdx] = '';
-                          }
-                      }
-                  }
-                  else if (field.key === 'tax') {
-                      if (strVal !== "" && strVal !== "S" && strVal !== "VATEX-SA-OOS") {
-                          if (strVal.toUpperCase() === "S") {
-                              row[cIdx] = "S";
-                              currentActionsLog[r].push(`Capitalized Tax value`);
-                          } else if (strVal.toUpperCase() === "VATEX-SA-OOS") {
-                              row[cIdx] = "VATEX-SA-OOS";
-                              currentActionsLog[r].push(`Capitalized Tax value`);
-                          } else {
-                              rowErrors.push(`[${headers[cIdx]}]: Invalid Tax value (must be empty, 'S', or 'VATEX-SA-OOS')`);
-                          }
-                      }
-                  }
-              });
-          }
-
-          const origCat = getVal('category');
-          const origSubCat = getVal('subcategory');
-          const origSubSubCat = getVal('sub_subcategory');
-          
-          const catLow = origCat.toLowerCase();
-          const subCatLow = origSubCat.toLowerCase();
-          const subSubCatLow = origSubSubCat.toLowerCase();
-          
-          if (origCat || origSubCat || origSubSubCat) {
-              if (catLow && catLow === subCatLow) {
-                  rowErrors.push(`Category and Subcategory cannot have the same name ('${origCat}')`);
-              }
-              if (subCatLow && subCatLow === subSubCatLow) {
-                  rowErrors.push(`Subcategory and Sub-Subcategory cannot have the same name ('${origSubCat}')`);
-              }
-              if (catLow && catLow === subSubCatLow) {
-                  rowErrors.push(`Category and Sub-Subcategory cannot have the same name ('${origCat}')`);
-              }
-          
-              if (origSubCat) {
-                  if (!origCat) {
-                      rowErrors.push(`Subcategory ('${origSubCat}') requires a main Category`);
-                  } else {
-                      if (subcategoryParents.has(subCatLow)) {
-                          if (subcategoryParents.get(subCatLow)?.toLowerCase() !== catLow) {
-                              rowErrors.push(`Subcategory '${origSubCat}' was previously seen under Category '${subcategoryParents.get(subCatLow)}'. It cannot belong to '${origCat}'.`);
-                          }
-                      } else {
-                          subcategoryParents.set(subCatLow, origCat);
-                      }
-                  }
-              }
-          
-              if (origSubSubCat) {
-                  if (!origSubCat) {
-                      rowErrors.push(`Sub-Subcategory ('${origSubSubCat}') requires a Subcategory`);
-                  } else {
-                      if (subsubcategoryParents.has(subSubCatLow)) {
-                          if (subsubcategoryParents.get(subSubCatLow)?.toLowerCase() !== subCatLow) {
-                              rowErrors.push(`Sub-Subcategory '${origSubSubCat}' was previously seen under Subcategory '${subsubcategoryParents.get(subSubCatLow)}'. It cannot belong to '${origSubCat}'.`);
-                          }
-                      } else {
-                          subsubcategoryParents.set(subSubCatLow, origSubCat);
-                      }
-                  }
-              }
-          }
-
-          for (let i = 1; i <= 3; i++) {
-              const labelKey = `pack_${i}_label` as FieldKey;
-              const sizeKey = `pack_${i}_size` as FieldKey;
-              const labelVal = getVal(labelKey);
-              const sizeVal = getVal(sizeKey);
-              
-              if ((labelVal && !sizeVal) || (!labelVal && sizeVal)) {
-                  rowErrors.push(`Pack ${i} Mismatch: Label and Size must both be present or empty.`);
-              }
-          }
-
-          const costValStr = getVal('cost');
-          const retailValStr = getVal('retail_price');
-          
-          if (costValStr && retailValStr) {
-              const cost = parseFloat(costValStr.replace(/,/g, '.'));
-              const retail = parseFloat(retailValStr.replace(/,/g, '.'));
-              
-              if (!isNaN(cost) && !isNaN(retail)) {
-                  const finalCost = costIncVat ? cost : cost * 1.15;
-                  const finalRetail = retailIncVat ? retail : retail * 1.15;
-                  
-                  if (finalCost > finalRetail) {
-                      rowErrors.push(`Loss Alert: Cost (${finalCost.toFixed(2)}) > Retail (${finalRetail.toFixed(2)}) (VAT Corrected)`);
-                  }
-              }
-          }
-
-          if (rowErrors.length > 0) {
-              row[errorDescColIndex] = (row[errorDescColIndex] || "") + rowErrors.join("; ");
-              rowErrors.forEach(msg => reportErrors.push({ rowIndex: r, colIndex: errorDescColIndex, msg }));
-          }
-
-          if (r % 500 === 0) {
-              setProgress(Math.round((r / totalRows) * 50));
+      const result = await validateRows(rawData, headers, mapping, {
+          costIncVat,
+          retailIncVat,
+          onProgress: async (fraction) => {
+              setProgress(Math.round(fraction * 50));
               await new Promise(res => setTimeout(res, 0));
-          }
-      }
-
-      // Every identifier already in the file. A resolution suffix is never one
-      // of these, so fixing a duplicate can no longer CREATE one — previously
-      // `X`, `X` became `X`, `X-1` even when the file already held an `X-1`.
-      const taken = new Set<string>([...skuSet.keys(), ...barcodeSet.keys()]);
-
-      // The first occurrence keeps the SKU; each later one is renamed IN ITS OWN
-      // CELL. This used to write the new SKU into every column mapped to the SKU
-      // field — which includes `Pack1 SKU`… — overwriting the row's pack SKUs.
-      skuSet.forEach((cells, sku) => {
-          cells.forEach((cell, i) => {
-              if (i === 0) return;
-              newRows[cell.r][cell.c] = nextFreeSuffix(sku, taken);
-              if (!currentActionsLog[cell.r].includes(`Resolved Duplicate SKU`)) currentActionsLog[cell.r].push(`Resolved Duplicate SKU`);
-          });
+          },
       });
 
-      // Barcodes are now RESOLVED rather than only reported. A duplicate keeps
-      // its first holder and suffixes the rest, as SKUs already did; a barcode
-      // equal to an SKU is suffixed on every row, because the SKU claims the
-      // base code. Only the barcode cell that actually collided is rewritten.
-      for (const fix of resolveBarcodes(barcodeSet, new Set(skuSet.keys()), taken)) {
-          newRows[fix.at.r][fix.at.c] = fix.newValue; // exactly the colliding cell
-          const action = fix.reason === 'duplicate' ? `Resolved Duplicate Barcode` : `Resolved Barcode = SKU`;
-          if (!currentActionsLog[fix.at.r].includes(action)) currentActionsLog[fix.at.r].push(action);
-      }
-
-      setProcessedData(newRows);
-      setErrors(reportErrors);
-      setActionsLog(currentActionsLog);
-      setUniqueSuppliers(foundSuppliers);
+      setProcessedData(result.rows as any[][]);
+      setErrors(result.errors);
+      setActionsLog(result.actions);
+      setUniqueSuppliers(result.suppliers);
       setProgress(100);
       setStatus(ProcessingStatus.COMPLETED);
       setActiveTab('results');
-      if (reportErrors.length > 0) setViewFilter('errors');
+      if (result.errors.length > 0) setViewFilter('errors');
       else setViewFilter('all');
-      
-      addLog(`${t.common.completed}. Found ${reportErrors.length} issues (auto-fixes applied).`, reportErrors.length > 0 ? 'warning' : 'success');
+
+      addLog(`${t.common.completed}. Found ${result.errors.length} issues (auto-fixes applied).`, result.errors.length > 0 ? 'warning' : 'success');
   };
 
   // One sheet per distinct error and per distinct fix, holding exactly the rows

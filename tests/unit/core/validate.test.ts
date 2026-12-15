@@ -1,0 +1,247 @@
+import { describe, it, expect } from 'vitest';
+import {
+  validateRows, normalizeBoolean, normalizeTax, hasInvalidIdChars, lossAlert, RULES, FIELDS,
+  type ValidationOptions,
+} from '../../../utils/core/validate';
+
+const OPTS: ValidationOptions = { costIncVat: false, retailIncVat: true };
+
+/** Build headers + mapping from `{ header: fieldKey }`. */
+function setup(cols: Record<string, string>) {
+  const headers = Object.keys(cols);
+  const mapping: Record<string, number[]> = {};
+  headers.forEach((h, i) => (mapping[cols[h]] ??= []).push(i));
+  return { headers, mapping };
+}
+
+async function run(cols: Record<string, string>, rows: unknown[][], opts: Partial<ValidationOptions> = {}) {
+  const { headers, mapping } = setup(cols);
+  const res = await validateRows(rows, headers, mapping, { ...OPTS, ...opts });
+  const col = (name: string) => res.rows.map((r) => r[headers.indexOf(name)]);
+  const rules = res.findings.map((f) => f.rule);
+  return { ...res, col, rules };
+}
+
+describe('rule catalogue', () => {
+  it('every rule has a severity and both languages', () => {
+    for (const [id, r] of Object.entries(RULES)) {
+      expect(['auto', 'confirm', 'block'], id).toContain(r.severity);
+      expect(r.en && r.ar, id).toBeTruthy();
+    }
+  });
+  it('fields have unique keys', () => {
+    expect(new Set(FIELDS.map((f) => f.key)).size).toBe(FIELDS.length);
+  });
+});
+
+describe('single-value helpers', () => {
+  it('normalizeBoolean', () => {
+    expect(normalizeBoolean('Yes')).toBe('yes');
+    expect(normalizeBoolean('نعم')).toBe('yes');
+    expect(normalizeBoolean(0)).toBe('no');
+    expect(normalizeBoolean('')).toBe('Empty');
+    expect(normalizeBoolean('maybe')).toBe('Invalid');
+  });
+  it('normalizeTax', () => {
+    expect(normalizeTax('s')).toBe('S');
+    expect(normalizeTax('vatex-sa-oos')).toBe('VATEX-SA-OOS');
+    expect(normalizeTax('')).toBe('');
+    expect(normalizeTax('15%')).toBeNull();
+  });
+  it('hasInvalidIdChars', () => {
+    expect(hasInvalidIdChars('SKU-1_a|ب 2')).toBe(false);
+    expect(hasInvalidIdChars('SKU#1')).toBe(true);
+  });
+  it('lossAlert compares VAT-inclusive and reads locale numbers', () => {
+    const loss = lossAlert('100', '110', OPTS);
+    expect(loss?.cost).toBeCloseTo(115);
+    expect(loss?.retail).toBe(110);
+    expect(lossAlert('1,000', '1,200', OPTS)).toBeNull();
+    expect(lossAlert('x', '5', OPTS)).toBeNull();
+  });
+});
+
+describe('names', () => {
+  it('empty name is an error', async () => {
+    const r = await run({ Name: 'name' }, [['']]);
+    expect(r.errors.map((e) => e.msg)).toEqual(['[Name]: Empty Name']);
+    expect(r.rules).toEqual(['name-empty']);
+  });
+
+  it('line breaks are removed in every file', async () => {
+    const r = await run({ Name: 'name' }, [['شاي كرك\nكوب']]);
+    expect(r.col('Name')).toEqual(['شاي كرك كوب']);
+    expect(r.actions[0]).toEqual(['Removed Line Break (Product Name)']);
+  });
+
+  it('hyphens stay in a simple file and are replaced in a variable file', async () => {
+    const simple = await run({ Name: 'name' }, [['Coca-Cola']]);
+    expect(simple.col('Name')).toEqual(['Coca-Cola']);
+    const variable = await run({ Name: 'name' }, [['برجر - كبير']], { productKind: 'variable' });
+    expect(variable.col('Name')).toEqual(['برجر | كبير']);
+    expect(variable.rules).toEqual(['name-hyphen-variable']);
+  });
+});
+
+describe('identifiers', () => {
+  it('a numeric barcode is written in plain ASCII digits', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [['A', 'S1', 6287013210006], ['B', 'S2', 1e21]]);
+    expect(r.col('Barcode')).toEqual(['6287013210006', '1000000000000000000000']);
+    expect(r.actions[1]).toContain('Fixed Scientific Notation/Trim Space (Barcode)');
+  });
+
+  it('Arabic-Indic digits in a SKU become ASCII', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku' }, [['A', '٠٠١٢٣']]);
+    expect(r.col('SKU')).toEqual(['00123']);
+    expect(r.actions[0]).toEqual(['Converted Arabic Digits (SKU)']);
+  });
+
+  it('text already in scientific notation is reported, not expanded', async () => {
+    const r = await run({ Name: 'name', Barcode: 'barcode' }, [['A', '6.28701E+12']]);
+    expect(r.col('Barcode')).toEqual(['6.28701E+12']);
+    expect(r.errors[0].msg).toBe('[Barcode]: Scientific notation (digits lost)');
+  });
+
+  it('invalid characters are an error', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku' }, [['A', 'S#1']]);
+    expect(r.rules).toEqual(['id-invalid-chars']);
+  });
+
+  it('leading zeros make different codes (D7)', async () => {
+    const r = await run({ Name: 'name', Barcode: 'barcode' }, [['A', '00123'], ['B', '123']]);
+    expect(r.col('Barcode')).toEqual(['00123', '123']);
+    expect(r.findings).toEqual([]);
+  });
+
+  it('duplicate SKU: the first keeps it, later ones get the next free suffix', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku' }, [['A', 'X'], ['B', 'X'], ['C', 'X-1']]);
+    expect(r.col('SKU')).toEqual(['X', 'X-2', 'X-1']);
+    expect(r.actions[1]).toEqual(['Resolved Duplicate SKU']);
+  });
+
+  it('duplicate barcode and barcode = SKU', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [['A', 'S1', 'B1'], ['B', 'S2', 'B1'], ['C', 'S3', 'S1']]);
+    expect(r.col('Barcode')).toEqual(['B1', 'B1-1', 'S1-1']);
+    expect(r.rules).toEqual(['barcode-duplicate', 'barcode-equals-sku']);
+  });
+});
+
+describe('generated SKUs (no more random numbers)', () => {
+  it('are sequential and skip every code already in the file, wherever it appears', async () => {
+    const r = await run(
+      { Name: 'name', SKU: 'sku', Barcode: 'barcode' },
+      [['A', '', ''], ['B', '', ''], ['C', 'Rewaa-1', ''], ['D', 'S4', 'Rewaa-2']],
+    );
+    // Rewaa-1 is a real SKU further down; Rewaa-2 is a barcode.
+    expect(r.col('SKU')).toEqual(['Rewaa-3', 'Rewaa-4', 'Rewaa-1', 'S4']);
+    expect(r.actions[0]).toEqual(['Generated Missing SKU']);
+  });
+
+  it('are deterministic: the same file gives the same SKUs', async () => {
+    const rows = [['A', ''], ['B', '']];
+    const a = await run({ Name: 'name', SKU: 'sku' }, rows);
+    const b = await run({ Name: 'name', SKU: 'sku' }, rows);
+    expect(a.col('SKU')).toEqual(b.col('SKU'));
+  });
+
+  it('an empty column named like a pack SKU is not a missing product SKU', async () => {
+    const r = await run({ Name: 'name', 'Pack1 SKU': 'sku' }, [['A', '']]);
+    expect(r.col('Pack1 SKU')).toEqual(['']);
+  });
+
+  it('a missing pack SKU derives from the product SKU, and avoids taken codes', async () => {
+    const r = await run(
+      { Name: 'name', SKU: 'sku', 'Pack1 Label': 'pack_1_label', 'Pack1 Size': 'pack_1_size', 'Pack1 SKU': 'pack_1_sku' },
+      [['A', 'T1', 'Box', 6, ''], ['B', 'T1-P1', 'Box', 6, ''], ['C', 'T3', '', '', '']],
+    );
+    expect(r.col('Pack1 SKU')).toEqual(['T1-P1-1', 'T1-P1-P1', '']);
+    expect(r.actions[0]).toContain('Generated Missing Pack 1 SKU');
+  });
+});
+
+describe('numbers', () => {
+  it('1,234 is a thousand, 12,5 is twelve and a half, Arabic digits are numbers', async () => {
+    const r = await run({ Name: 'name', Price: 'retail_price' }, [['A', '1,234'], ['B', '12,5'], ['C', '١٥'], ['D', 9]]);
+    expect(r.col('Price')).toEqual([1234, 12.5, 15, 9]);
+    expect(r.actions.map((a) => a.length)).toEqual([1, 1, 1, 0]);
+  });
+
+  it('not a number is an error; a negative becomes 0', async () => {
+    const r = await run({ Name: 'name', Qty: 'qty' }, [['A', 'ten'], ['B', '-4']]);
+    expect(r.errors[0].msg).toBe('[Qty]: Not a number');
+    expect(r.col('Qty')[1]).toBe(0);
+    expect(r.actions[1]).toEqual(['Fixed Negative Value (Quantity)']);
+  });
+
+  it('a plain number written as text is stored as a number without a fix entry', async () => {
+    const r = await run({ Name: 'name', Price: 'retail_price' }, [['A', '25']]);
+    expect(r.col('Price')).toEqual([25]);
+    expect(r.actions[0]).toEqual([]);
+  });
+});
+
+describe('yes/no and tax', () => {
+  it('normalizes, blanks Empty, reports invalid', async () => {
+    const r = await run({ Name: 'name', Sellable: 'sellable' }, [['A', 'Y'], ['B', ''], ['C', 'perhaps']]);
+    expect(r.col('Sellable')).toEqual(['yes', '', 'perhaps']);
+    expect(r.rules).toEqual(['boolean-normalized', 'boolean-invalid']);
+  });
+
+  it('tax: capitalizes the two valid codes, rejects anything else', async () => {
+    const r = await run({ Name: 'name', Tax: 'tax' }, [['A', 's'], ['B', 'S'], ['C', '15%']]);
+    expect(r.col('Tax')).toEqual(['S', 'S', '15%']);
+    expect(r.rules).toEqual(['tax-normalized', 'tax-invalid']);
+  });
+});
+
+describe('categories', () => {
+  const cols = { Name: 'name', Cat: 'category', Sub: 'subcategory', SubSub: 'sub_subcategory' };
+
+  it('levels cannot share a name', async () => {
+    const r = await run(cols, [['A', 'Drinks', 'drinks', '']]);
+    expect(r.rules).toEqual(['category-same-name']);
+  });
+
+  it('a subcategory needs a parent', async () => {
+    const r = await run(cols, [['A', '', 'Hot', ''], ['B', 'Drinks', '', 'Tea']]);
+    expect(r.rules).toEqual(['category-missing-parent', 'category-missing-parent']);
+  });
+
+  it('a subcategory cannot move to another parent', async () => {
+    const r = await run(cols, [['A', 'Drinks', 'Hot', ''], ['B', 'Food', 'Hot', '']]);
+    expect(r.rules).toEqual(['category-parent-conflict']);
+    expect(r.errors[0].rowIndex).toBe(1);
+  });
+});
+
+describe('packs and loss alert', () => {
+  it('pack label without size is an error', async () => {
+    const r = await run({ Name: 'name', 'Pack1 Label': 'pack_1_label', 'Pack1 Size': 'pack_1_size' }, [['A', 'Box', '']]);
+    expect(r.errors[0].msg).toBe('Pack 1 Mismatch: Label and Size must both be present or empty.');
+  });
+
+  it('cost above retail (VAT-corrected)', async () => {
+    const r = await run({ Name: 'name', Cost: 'cost', Price: 'retail_price' }, [['A', '100', '110'], ['B', '50', '110']]);
+    expect(r.errors.map((e) => e.rowIndex)).toEqual([0]);
+    expect(r.errors[0].msg).toBe('Loss Alert: Cost (115.00) > Retail (110.00) (VAT Corrected)');
+  });
+});
+
+describe('result shape', () => {
+  it('does not mutate the input and writes errors into the column after the headers', async () => {
+    const rows = [['', 'X']];
+    const r = await run({ Name: 'name', SKU: 'sku' }, rows);
+    expect(rows).toEqual([['', 'X']]);
+    expect(r.rows[0][2]).toBe('[Name]: Empty Name');
+    expect(r.errors[0].colIndex).toBe(2);
+  });
+
+  it('collects suppliers and reports progress', async () => {
+    const seen: number[] = [];
+    const r = await run({ Name: 'name', Supplier: 'supplier' }, [['A', 'Acme'], ['B', 'Acme'], ['C', 'Beta']], {
+      onProgress: (f) => void seen.push(f),
+    });
+    expect([...r.suppliers]).toEqual(['Acme', 'Beta']);
+    expect(seen).toEqual([0]);
+  });
+});

@@ -1,0 +1,73 @@
+/**
+ * One way to turn a sheet into headers + rows, for every tool that reads a
+ * product file.
+ *
+ * Each tool used to assume the headers are on row 1. They are not when the
+ * file is a Rewaa Quick Import template (a "required / optional" legend sits
+ * above them) or a client sheet with a title and blank rows on top. This finds
+ * the header row, drops blank rows, and says which Rewaa template — if any —
+ * the sheet is.
+ *
+ * Works on the array-of-arrays `getSheetData(wb, sheet, true)` returns, so it
+ * stays pure and testable; the cell-level fixes (scientific notation, dates)
+ * stay in that reader.
+ */
+import { detectTemplate, type TemplateMatch } from './templates';
+
+export interface ProductSheet {
+  headers: string[];
+  /** Data rows only: after the header row, blank rows removed. */
+  rows: unknown[][];
+  /** 0-based index of the header row in the original sheet. */
+  headerRow: number;
+  /** For each entry of `rows`, its 0-based row in the original sheet. */
+  sourceRows: number[];
+  template: TemplateMatch | null;
+}
+
+const isBlank = (v: unknown) => v === null || v === undefined || String(v).trim() === '';
+
+export function isBlankRow(row: readonly unknown[] | undefined): boolean {
+  return !row || row.every(isBlank);
+}
+
+/**
+ * The row most likely to hold headers, among the first `scanRows`.
+ *
+ * A header row is mostly text and is followed by data. Scored by the number of
+ * non-blank TEXT cells; a row whose cells are mostly numbers is data. Ties go
+ * to the earlier row. A single-cell row (a title) never wins over a wider one.
+ */
+export function findHeaderRow(rows: readonly (readonly unknown[])[], scanRows = 10): number {
+  let best = 0;
+  let bestScore = -1;
+  for (let r = 0; r < Math.min(scanRows, rows.length); r++) {
+    const row = rows[r] ?? [];
+    const filled = row.filter((v) => !isBlank(v));
+    const text = filled.filter((v) => typeof v === 'string' && !/^[\d\s.,+-]+$/.test(v)).length;
+    if (filled.length < 2 || text < filled.length / 2) continue;
+    // A legend row ("Required *", "", "Optional", …) is sparse; the headers under it are not.
+    if (text > bestScore) {
+      best = r;
+      bestScore = text;
+    }
+  }
+  return best;
+}
+
+export function readProductSheet(rows: readonly (readonly unknown[])[]): ProductSheet {
+  const template = detectTemplate(rows);
+  const headerRow = template ? template.headerRow : findHeaderRow(rows);
+  const headerCells = rows[headerRow] ?? [];
+  const headers = headerCells.map((h) => String(h ?? '').trim());
+
+  const data: unknown[][] = [];
+  const sourceRows: number[] = [];
+  for (let r = headerRow + 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (isBlankRow(row)) continue;
+    data.push([...row]);
+    sourceRows.push(r);
+  }
+  return { headers, rows: data, headerRow, sourceRows, template };
+}

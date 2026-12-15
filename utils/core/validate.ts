@@ -1,0 +1,438 @@
+/**
+ * Files Validation's rules, moved out of the component so they can be tested
+ * and reused by the one-file pipeline.
+ *
+ * Behaviour is the component's, message for message (the `Err_`/`Fix_` sheets
+ * group on the message text — see `issueSheets.ts`), except for these
+ * deliberate changes:
+ *
+ *   - Numbers: `1,234` is one thousand two hundred and thirty-four, not 1.234,
+ *     and Arabic-Indic digits are numbers (`parseLocaleNumber`).
+ *   - Identifiers: never written in Arabic-Indic digits; Arabic-Indic digits
+ *     typed into a SKU or barcode become ASCII. A TEXT cell already in
+ *     scientific notation is reported, not "expanded" — its digits are gone and
+ *     expanding them invented zeros.
+ *   - Missing SKUs are no longer random. They are generated AFTER the whole
+ *     file is read, so they can never take a code that appears later in the
+ *     file, and never one used as a pack SKU or a barcode: `Rewaa-1`,
+ *     `Rewaa-2`… Missing pack SKUs derive from the product: `<SKU>-P1`.
+ *   - Names: line breaks are removed (Rewaa rejects them everywhere); for a
+ *     variable-product file, hyphens are replaced too (rejected there only).
+ */
+import { identifierKey, nextFreeSuffix, resolveBarcodes } from '../identifiers';
+import { identifierText, isLostScientificText, parseLocaleNumber } from './numbers';
+import { hasHyphen, hasLineBreak, removeLineBreaks, variableSafeName } from './text';
+
+// --- Fields ------------------------------------------------------------------
+
+export type FieldKey =
+  | 'name' | 'sku' | 'barcode' | 'qty' | 'retail_price' | 'cost' | 'buy_price' | 'supplier'
+  | 'sellable' | 'purchasable' | 'stock_mgmt' | 'weighted' | 'batch' | 'serial'
+  | 'pack_1_label' | 'pack_1_size' | 'pack_1_sku' | 'pack_1_barcode'
+  | 'pack_2_label' | 'pack_2_size' | 'pack_2_sku' | 'pack_2_barcode'
+  | 'pack_3_label' | 'pack_3_size' | 'pack_3_sku' | 'pack_3_barcode'
+  | 'tax' | 'category' | 'subcategory' | 'sub_subcategory';
+
+export interface FieldDef {
+  key: FieldKey;
+  label: string;
+  type: 'text' | 'number' | 'boolean' | 'id';
+  description: string;
+}
+
+export const FIELDS: readonly FieldDef[] = [
+  { key: 'name', label: 'Product Name', type: 'text', description: 'Empty, line breaks; hyphens in variable files' },
+  { key: 'sku', label: 'SKU', type: 'id', description: 'Unique, Arabic/English OK, No Sci-Notation' },
+  { key: 'barcode', label: 'Barcode', type: 'id', description: 'Unique, Arabic/English OK, No Sci-Notation' },
+  { key: 'qty', label: 'Quantity', type: 'number', description: 'No negatives, 1,234 / ١٢٣ / 12,5 understood' },
+  { key: 'retail_price', label: 'Retail Price', type: 'number', description: 'No negatives, 1,234 / ١٢٣ / 12,5 understood' },
+  { key: 'cost', label: 'Cost', type: 'number', description: 'No negatives, number check' },
+  { key: 'buy_price', label: 'Buy Price', type: 'number', description: 'No negatives, number check' },
+  { key: 'supplier', label: 'Supplier', type: 'text', description: 'Clones to Code, creates Suppliers sheet' },
+  { key: 'tax', label: 'Tax', type: 'text', description: "Empty, 'S', or 'VATEX-SA-OOS' only" },
+  { key: 'category', label: 'Category', type: 'text', description: 'Main category' },
+  { key: 'subcategory', label: 'Sub Category', type: 'text', description: 'Must have unique parent category' },
+  { key: 'sub_subcategory', label: 'Sub-Sub Category', type: 'text', description: 'Must have unique parent subcategory' },
+  { key: 'sellable', label: 'Sellable', type: 'boolean', description: 'yes/no/Empty only' },
+  { key: 'purchasable', label: 'Purchasable', type: 'boolean', description: 'yes/no/Empty only' },
+  { key: 'stock_mgmt', label: 'Enable Stock Management', type: 'boolean', description: 'yes/no/Empty only' },
+  { key: 'weighted', label: 'Weighted', type: 'boolean', description: 'yes/no/Empty only' },
+  { key: 'batch', label: 'Tracked by Batch', type: 'boolean', description: 'yes/no/Empty only' },
+  { key: 'serial', label: 'Tracked by Serial', type: 'boolean', description: 'yes/no/Empty only' },
+  ...([1, 2, 3] as const).flatMap((n): FieldDef[] => [
+    { key: `pack_${n}_label`, label: `Pack ${n} Label`, type: 'text', description: 'Must have size if present' },
+    { key: `pack_${n}_size`, label: `Pack ${n} Size`, type: 'number', description: 'Must have label if present' },
+    { key: `pack_${n}_sku`, label: `Pack ${n} SKU`, type: 'id', description: 'Generated from the product SKU if Label exists' },
+    { key: `pack_${n}_barcode`, label: `Pack ${n} Barcode`, type: 'id', description: 'Optional' },
+  ]),
+];
+
+// --- Rule catalogue ----------------------------------------------------------
+
+/**
+ * How a finding is handled:
+ *   - `auto`: fixed without asking — the fix cannot change what the value means;
+ *   - `confirm`: fixed with a default the user should review;
+ *   - `block`: cannot be fixed safely; the user has to.
+ */
+export type Severity = 'auto' | 'confirm' | 'block';
+
+export const RULES = {
+  'name-empty': { severity: 'block', en: 'Empty product name', ar: 'اسم المنتج فاضي' },
+  'name-line-break': { severity: 'auto', en: 'Line break in name', ar: 'سطر جديد داخل الاسم' },
+  'name-hyphen-variable': { severity: 'auto', en: 'Hyphen in a variable product name', ar: 'شرطة في اسم منتج متعدد' },
+  'id-normalized': { severity: 'auto', en: 'SKU/barcode written in plain ASCII digits', ar: 'رمز/باركود حُوّل لأرقام إنجليزية' },
+  'id-lost-scientific': { severity: 'block', en: 'SKU/barcode stored as scientific notation — digits lost', ar: 'رمز/باركود بصيغة علمية وضاعت أرقامه' },
+  'id-invalid-chars': { severity: 'block', en: 'Invalid characters in SKU/barcode', ar: 'رموز غير مسموحة في الرمز/الباركود' },
+  'sku-missing': { severity: 'confirm', en: 'Missing SKU — generated', ar: 'SKU ناقص — تم توليده' },
+  'pack-sku-missing': { severity: 'confirm', en: 'Missing pack SKU — generated', ar: 'SKU الحزمة ناقص — تم توليده' },
+  'sku-duplicate': { severity: 'confirm', en: 'Duplicate SKU — suffixed', ar: 'SKU مكرر — أضيفت لاحقة' },
+  'barcode-duplicate': { severity: 'confirm', en: 'Duplicate barcode — suffixed', ar: 'باركود مكرر — أضيفت لاحقة' },
+  'barcode-equals-sku': { severity: 'confirm', en: 'Barcode equals a SKU — suffixed', ar: 'باركود يساوي SKU — أضيفت لاحقة' },
+  'number-format': { severity: 'auto', en: 'Number format fixed', ar: 'تنسيق رقم أُصلح' },
+  'number-invalid': { severity: 'block', en: 'Not a number', ar: 'ليس رقماً' },
+  'number-negative': { severity: 'auto', en: 'Negative value set to 0', ar: 'قيمة سالبة صارت 0' },
+  'boolean-normalized': { severity: 'auto', en: 'Yes/no value normalized', ar: 'قيمة نعم/لا وُحّدت' },
+  'boolean-invalid': { severity: 'block', en: 'Invalid yes/no value', ar: 'قيمة نعم/لا غير صحيحة' },
+  'tax-normalized': { severity: 'auto', en: 'Tax code capitalized', ar: 'رمز الضريبة صُحّح' },
+  'tax-invalid': { severity: 'block', en: "Tax must be empty, 'S' or 'VATEX-SA-OOS'", ar: 'رمز الضريبة غير صحيح' },
+  'category-same-name': { severity: 'block', en: 'Category levels share a name', ar: 'مستويات التصنيف بنفس الاسم' },
+  'category-missing-parent': { severity: 'block', en: 'Subcategory without a parent', ar: 'تصنيف فرعي بدون أب' },
+  'category-parent-conflict': { severity: 'block', en: 'Subcategory under two parents', ar: 'تصنيف فرعي تحت أبوين' },
+  'pack-mismatch': { severity: 'block', en: 'Pack label and size must come together', ar: 'اسم الحزمة وحجمها لازم يكونوا مع بعض' },
+  'loss-alert': { severity: 'confirm', en: 'Cost higher than retail price', ar: 'التكلفة أعلى من سعر البيع' },
+} as const satisfies Record<string, { severity: Severity; en: string; ar: string }>;
+
+export type RuleId = keyof typeof RULES;
+
+// --- Single-value checks -----------------------------------------------------
+
+export type BooleanStatus = 'yes' | 'no' | 'Empty' | 'Invalid';
+
+export function normalizeBoolean(val: unknown): BooleanStatus {
+  if (val === null || val === undefined || String(val).trim() === '') return 'Empty';
+  const s = String(val).trim().toLowerCase();
+  if (['yes', 'y', 'true', '1', 'نعم', 'صحيح'].includes(s)) return 'yes';
+  if (['no', 'n', 'false', '0', 'لا', 'خطأ'].includes(s)) return 'no';
+  return 'Invalid';
+}
+
+export const TAX_CODES = ['S', 'VATEX-SA-OOS'] as const;
+
+/** The tax code written correctly, `''` for empty, or `null` when invalid. */
+export function normalizeTax(val: unknown): string | null {
+  const s = String(val ?? '').trim();
+  if (s === '') return '';
+  const upper = s.toUpperCase();
+  return (TAX_CODES as readonly string[]).includes(upper) ? upper : null;
+}
+
+/** Characters a SKU or barcode may contain (unchanged from the component). */
+const ID_ALLOWED = /^[a-zA-Z0-9\-_|؀-ۿ\s]*$/;
+
+export function hasInvalidIdChars(id: string): boolean {
+  return !ID_ALLOWED.test(id);
+}
+
+/** Cost above retail, both compared VAT-inclusive. Returns the compared values, or null. */
+export function lossAlert(
+  cost: unknown,
+  retail: unknown,
+  opts: { costIncVat: boolean; retailIncVat: boolean },
+): { cost: number; retail: number } | null {
+  const c = parseLocaleNumber(cost);
+  const r = parseLocaleNumber(retail);
+  if (c === null || r === null) return null;
+  const finalCost = opts.costIncVat ? c : c * 1.15;
+  const finalRetail = opts.retailIncVat ? r : r * 1.15;
+  return finalCost > finalRetail ? { cost: finalCost, retail: finalRetail } : null;
+}
+
+// --- Whole-file validation ---------------------------------------------------
+
+export interface ValidationOptions {
+  costIncVat: boolean;
+  retailIncVat: boolean;
+  /** A variable-product file: hyphens in names are replaced. Default `simple`. */
+  productKind?: 'simple' | 'variable';
+  /** Called every 500 rows with the fraction done; awaited, so the UI can paint. */
+  onProgress?: (fraction: number) => void | Promise<void>;
+}
+
+export interface Finding {
+  rowIndex: number;
+  colIndex: number;
+  rule: RuleId;
+}
+
+export interface ValidationError {
+  rowIndex: number;
+  /** The "Error Description" column — one past the last header. */
+  colIndex: number;
+  msg: string;
+}
+
+export interface ValidationResult {
+  rows: unknown[][];
+  /** Per row: the fixes applied, as the `Fix_` sheets name them. */
+  actions: string[][];
+  errors: ValidationError[];
+  suppliers: Set<string>;
+  /** Every finding, by rule — the structured view of `actions` and `errors`. */
+  findings: Finding[];
+}
+
+type Cell = { r: number; c: number };
+
+const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v).trim());
+
+/**
+ * Validate and fix every row. `rows` excludes the header row and is not
+ * mutated. `mapping` maps each field to the columns it was matched to.
+ */
+export async function validateRows(
+  rows: readonly (readonly unknown[])[],
+  headers: readonly string[],
+  mapping: Readonly<Record<string, readonly number[] | undefined>>,
+  opts: ValidationOptions,
+): Promise<ValidationResult> {
+  const newRows = rows.map((row) => [...row]);
+  const actions: string[][] = newRows.map(() => []);
+  const errors: ValidationError[] = [];
+  const findings: Finding[] = [];
+  const errorCol = headers.length;
+  const variable = opts.productKind === 'variable';
+
+  const skuSet = new Map<string, Cell[]>();
+  const barcodeSet = new Map<string, Cell[]>();
+  /** Pack SKUs and pack barcodes: not duplicate-checked here, but never reused. */
+  const otherIds = new Set<string>();
+  const missingSkus: Cell[] = [];
+  const missingPackSkus: { cell: Cell; pack: number }[] = [];
+  const suppliers = new Set<string>();
+  const subcategoryParents = new Map<string, string>();
+  const subsubcategoryParents = new Map<string, string>();
+
+  const act = (r: number, c: number, rule: RuleId, text: string) => {
+    actions[r].push(text);
+    findings.push({ rowIndex: r, colIndex: c, rule });
+  };
+
+  for (let r = 0; r < newRows.length; r++) {
+    const row = newRows[r];
+    const rowErrors: string[] = [];
+    const fail = (c: number, rule: RuleId, text: string) => {
+      rowErrors.push(text);
+      findings.push({ rowIndex: r, colIndex: c, rule });
+    };
+    const getVal = (key: FieldKey): string => {
+      const idxs = mapping[key];
+      return idxs && idxs.length ? str(row[idxs[0]]) : '';
+    };
+
+    const supplierVal = getVal('supplier');
+    if (supplierVal) suppliers.add(supplierVal);
+
+    for (const field of FIELDS) {
+      for (const cIdx of mapping[field.key] || []) {
+        const val = row[cIdx];
+        const header = headers[cIdx];
+        let strVal = str(val);
+
+        if (field.key === 'name') {
+          if (!strVal) {
+            fail(cIdx, 'name-empty', `[${header}]: Empty Name`);
+            continue;
+          }
+          if (hasLineBreak(strVal)) {
+            strVal = removeLineBreaks(strVal);
+            row[cIdx] = strVal;
+            act(r, cIdx, 'name-line-break', `Removed Line Break (${field.label})`);
+          }
+          if (variable && hasHyphen(strVal)) {
+            strVal = variableSafeName(strVal);
+            row[cIdx] = strVal;
+            act(r, cIdx, 'name-hyphen-variable', `Replaced Hyphen (${field.label})`);
+          }
+        } else if (field.type === 'id') {
+          const isPack = field.key.startsWith('pack_');
+          if (isLostScientificText(val)) {
+            fail(cIdx, 'id-lost-scientific', `[${header}]: Scientific notation (digits lost)`);
+            continue;
+          }
+          const text = identifierText(val);
+          if (typeof val === 'number' && String(val) !== text) {
+            act(r, cIdx, 'id-normalized', `Fixed Scientific Notation/Trim Space (${field.label})`);
+          } else if (typeof val === 'string' && text !== val.trim()) {
+            act(r, cIdx, 'id-normalized', `Converted Arabic Digits (${field.label})`);
+          }
+          if (val !== text && !(val === undefined || val === null)) row[cIdx] = text;
+          strVal = text;
+
+          if (!strVal) {
+            if (field.key === 'sku') {
+              // The auto-mapper can map a `Pack1 SKU` column to the SKU field;
+              // an empty pack column is not a product without a SKU.
+              if (!(header ?? '').toLowerCase().includes('pack')) missingSkus.push({ r, c: cIdx });
+            } else if (isPack && field.key.endsWith('_sku')) {
+              const pack = Number(field.key.split('_')[1]);
+              if (getVal(`pack_${pack}_label` as FieldKey)) missingPackSkus.push({ cell: { r, c: cIdx }, pack });
+            }
+            continue;
+          }
+
+          if (hasInvalidIdChars(strVal)) fail(cIdx, 'id-invalid-chars', `[${header}]: Invalid characters`);
+          // Keyed by MEANING, not spelling: invisible marks are ignored; leading
+          // zeros and visible punctuation still count (D7).
+          const idKey = identifierKey(strVal);
+          if (!idKey) continue;
+          const groups = field.key === 'sku' ? skuSet : field.key === 'barcode' ? barcodeSet : null;
+          if (groups) {
+            if (!groups.has(idKey)) groups.set(idKey, []);
+            groups.get(idKey)!.push({ r, c: cIdx });
+          } else {
+            otherIds.add(idKey);
+          }
+        } else if (field.type === 'number') {
+          if (strVal === '') continue;
+          const num = parseLocaleNumber(val);
+          if (num === null) {
+            fail(cIdx, 'number-invalid', `[${header}]: Not a number`);
+            continue;
+          }
+          if (num < 0) {
+            row[cIdx] = 0;
+            act(r, cIdx, 'number-negative', `Fixed Negative Value (${field.label})`);
+          } else if (typeof val !== 'number') {
+            row[cIdx] = num;
+            if (String(num) !== strVal) act(r, cIdx, 'number-format', `Fixed Number Format (${field.label})`);
+          }
+        } else if (field.type === 'boolean') {
+          const status = normalizeBoolean(val);
+          if (status === 'Invalid') {
+            fail(cIdx, 'boolean-invalid', `[${header}]: Invalid Boolean`);
+          } else if (status === 'Empty') {
+            row[cIdx] = '';
+          } else if (row[cIdx] !== status) {
+            row[cIdx] = status;
+            act(r, cIdx, 'boolean-normalized', `Normalized Boolean (${field.label})`);
+          }
+        } else if (field.key === 'tax') {
+          const tax = normalizeTax(val);
+          if (tax === null) {
+            fail(cIdx, 'tax-invalid', `[${header}]: Invalid Tax value (must be empty, 'S', or 'VATEX-SA-OOS')`);
+          } else if (tax !== strVal) {
+            row[cIdx] = tax;
+            act(r, cIdx, 'tax-normalized', `Capitalized Tax value`);
+          }
+        }
+      }
+    }
+
+    // Category hierarchy.
+    const origCat = getVal('category');
+    const origSubCat = getVal('subcategory');
+    const origSubSubCat = getVal('sub_subcategory');
+    const catLow = origCat.toLowerCase();
+    const subCatLow = origSubCat.toLowerCase();
+    const subSubCatLow = origSubSubCat.toLowerCase();
+    const catCol = mapping.subcategory?.[0] ?? mapping.category?.[0] ?? errorCol;
+
+    if (origCat || origSubCat || origSubSubCat) {
+      if (catLow && catLow === subCatLow) fail(catCol, 'category-same-name', `Category and Subcategory cannot have the same name ('${origCat}')`);
+      if (subCatLow && subCatLow === subSubCatLow) fail(catCol, 'category-same-name', `Subcategory and Sub-Subcategory cannot have the same name ('${origSubCat}')`);
+      if (catLow && catLow === subSubCatLow) fail(catCol, 'category-same-name', `Category and Sub-Subcategory cannot have the same name ('${origCat}')`);
+
+      if (origSubCat) {
+        if (!origCat) {
+          fail(catCol, 'category-missing-parent', `Subcategory ('${origSubCat}') requires a main Category`);
+        } else if (subcategoryParents.has(subCatLow)) {
+          if (subcategoryParents.get(subCatLow)?.toLowerCase() !== catLow) {
+            fail(catCol, 'category-parent-conflict', `Subcategory '${origSubCat}' was previously seen under Category '${subcategoryParents.get(subCatLow)}'. It cannot belong to '${origCat}'.`);
+          }
+        } else {
+          subcategoryParents.set(subCatLow, origCat);
+        }
+      }
+
+      if (origSubSubCat) {
+        if (!origSubCat) {
+          fail(catCol, 'category-missing-parent', `Sub-Subcategory ('${origSubSubCat}') requires a Subcategory`);
+        } else if (subsubcategoryParents.has(subSubCatLow)) {
+          if (subsubcategoryParents.get(subSubCatLow)?.toLowerCase() !== subCatLow) {
+            fail(catCol, 'category-parent-conflict', `Sub-Subcategory '${origSubSubCat}' was previously seen under Subcategory '${subsubcategoryParents.get(subSubCatLow)}'. It cannot belong to '${origSubCat}'.`);
+          }
+        } else {
+          subsubcategoryParents.set(subSubCatLow, origSubCat);
+        }
+      }
+    }
+
+    // Pack label and size come together.
+    for (let i = 1; i <= 3; i++) {
+      const labelVal = getVal(`pack_${i}_label` as FieldKey);
+      const sizeVal = getVal(`pack_${i}_size` as FieldKey);
+      if (Boolean(labelVal) !== Boolean(sizeVal)) {
+        const col = mapping[`pack_${i}_label`]?.[0] ?? mapping[`pack_${i}_size`]?.[0] ?? errorCol;
+        fail(col, 'pack-mismatch', `Pack ${i} Mismatch: Label and Size must both be present or empty.`);
+      }
+    }
+
+    // Loss alert.
+    const costValStr = getVal('cost');
+    const retailValStr = getVal('retail_price');
+    if (costValStr && retailValStr) {
+      const loss = lossAlert(costValStr, retailValStr, opts);
+      if (loss) fail(mapping.cost?.[0] ?? errorCol, 'loss-alert', `Loss Alert: Cost (${loss.cost.toFixed(2)}) > Retail (${loss.retail.toFixed(2)}) (VAT Corrected)`);
+    }
+
+    if (rowErrors.length > 0) {
+      row[errorCol] = String(row[errorCol] || '') + rowErrors.join('; ');
+      for (const msg of rowErrors) errors.push({ rowIndex: r, colIndex: errorCol, msg });
+    }
+
+    if (opts.onProgress && r % 500 === 0) await opts.onProgress(r / newRows.length);
+  }
+
+  // Every identifier already in the file. Nothing generated or suffixed below
+  // may equal one of these, so a fix can never CREATE a duplicate.
+  const taken = new Set<string>([...skuSet.keys(), ...barcodeSet.keys(), ...otherIds]);
+
+  // Missing SKUs, generated only now that every real code is known.
+  for (const cell of missingSkus) {
+    const sku = nextFreeSuffix('Rewaa', taken);
+    newRows[cell.r][cell.c] = sku;
+    skuSet.set(sku, [cell]);
+    act(cell.r, cell.c, 'sku-missing', `Generated Missing SKU`);
+  }
+
+  // The first occurrence keeps the SKU; each later one is renamed in its own cell.
+  skuSet.forEach((cells, sku) => {
+    cells.forEach((cell, i) => {
+      if (i === 0) return;
+      newRows[cell.r][cell.c] = nextFreeSuffix(sku, taken);
+      if (!actions[cell.r].includes(`Resolved Duplicate SKU`)) act(cell.r, cell.c, 'sku-duplicate', `Resolved Duplicate SKU`);
+    });
+  });
+
+  // Missing pack SKUs: `<product SKU>-P<n>`, after duplicates are resolved so
+  // the product SKU is final.
+  for (const { cell, pack } of missingPackSkus) {
+    const productSku = mapping.sku?.length ? identifierText(newRows[cell.r][mapping.sku[0]]) : '';
+    const base = productSku ? `${productSku}-P${pack}` : `Pack${pack}`;
+    const sku = taken.has(base) || !productSku ? nextFreeSuffix(base, taken) : (taken.add(base), base);
+    newRows[cell.r][cell.c] = sku;
+    act(cell.r, cell.c, 'pack-sku-missing', `Generated Missing Pack ${pack} SKU`);
+  }
+
+  // Barcodes: a duplicate keeps its first holder; a barcode equal to a SKU is
+  // renamed everywhere, because the SKU claims the code.
+  for (const fix of resolveBarcodes(barcodeSet, new Set(skuSet.keys()), taken)) {
+    newRows[fix.at.r][fix.at.c] = fix.newValue;
+    const dup = fix.reason === 'duplicate';
+    const text = dup ? `Resolved Duplicate Barcode` : `Resolved Barcode = SKU`;
+    if (!actions[fix.at.r].includes(text)) act(fix.at.r, fix.at.c, dup ? 'barcode-duplicate' : 'barcode-equals-sku', text);
+  }
+
+  return { rows: newRows, actions, errors, suppliers, findings };
+}
