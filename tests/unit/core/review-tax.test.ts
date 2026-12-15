@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import {
+  toValidationMapping, applyEdits, runChecks, groupFindings, finalRows, readiness, decisionFor, issueReport,
+  NO_DECISIONS, NO_EDITS, cellKey, type CheckInput,
+} from '../../../utils/core/review';
+import {
+  isValidVatNumber, readTaxMark, taxMarks, summarizeTaxColumn, knownVat, planTax, TAX_OOS, TAX_S, ZOHO_NOTE,
+} from '../../../utils/core/tax';
+
+// Synthetic data only.
+const headers = ['الاسم', 'SKU', 'السعر', 'التكلفة', 'التصنيف', 'التصنيف الفرعي'];
+const fields = { name: [0], sku: [1], retail_price: [2], cost: [3], category: [4], subcategory: [5] };
+const rows: unknown[][] = [
+  ['شاي كرك', '', '5', '2', 'مشروبات', 'ساخن'],          // 0: missing SKU
+  ['برجر - كبير', 'B-1', '25', '10', 'وجبات', 'برجر'],   // 1: hyphen (variable only)
+  ['', 'X-1', '3', '1', 'مشروبات', 'ساخن'],              // 2: empty name (block)
+  ['ماء\nصغير', 'B-1', '1,250.5', '0.5', 'مياه', 'مياه صغيرة'], // 3: line break, dup SKU, number format
+  ['كيك', 'K-1', '18', '23', 'حلا', 'ساخن'],             // 4: loss + subcategory under two parents (block)
+];
+const input: CheckInput = { rows, headers, fields, variableRows: new Set([1]) };
+
+describe('toValidationMapping', () => {
+  it('renames packs, drops tax and unknown fields', () => {
+    expect(toValidationMapping({ name: [0], pack1_sku: [3], pack2_label: [4], pack4_sku: [9], tax: [5], option1_value: [6], brand: [7] }))
+      .toEqual({ name: [0], pack_1_sku: [3], pack_2_label: [4] });
+  });
+});
+
+describe('applyEdits', () => {
+  it('copies and applies typed values', () => {
+    const out = applyEdits(rows, { cells: { [cellKey(2, 0)]: 'ماء صحتين' }, deleted: [] });
+    expect(out[2][0]).toBe('ماء صحتين');
+    expect(rows[2][0]).toBe('');
+  });
+});
+
+describe('runChecks + groupFindings', () => {
+  it('groups by rule, worst first', async () => {
+    const run = await runChecks(input);
+    const groups = groupFindings(run);
+    const rules = groups.map((g) => g.rule);
+    expect(groups[0].severity).toBe('block');
+    expect(rules).toEqual(expect.arrayContaining(['name-empty', 'category-parent-conflict', 'sku-missing', 'sku-duplicate', 'loss-alert', 'name-line-break', 'name-hyphen-variable', 'number-format']));
+    const sevs = groups.map((g) => g.severity);
+    expect(sevs.indexOf('auto')).toBeGreaterThan(sevs.lastIndexOf('block'));
+    expect(groups.find((g) => g.rule === 'loss-alert')!.changes).toBe(false);
+    expect(groups.find((g) => g.rule === 'sku-missing')!.changes).toBe(true);
+  });
+
+  it('replaces hyphens in variable rows only', async () => {
+    const run = await runChecks({ ...input, rows: [...rows, ['عصير - برتقال', 'J-1', '9', '3', 'مشروبات', 'بارد']] });
+    expect(run.result.rows[1][0]).not.toContain('-');
+    expect(run.result.rows[5][0]).toBe('عصير - برتقال');
+  });
+
+  it('an edit fixes a blocking issue; a deleted row is not checked', async () => {
+    const edits = { cells: { [cellKey(2, 0)]: 'ماء صحتين' }, deleted: [4] };
+    const groups = groupFindings(await runChecks(input, edits));
+    expect(groups.some((g) => g.severity === 'block')).toBe(false);
+    expect(readiness(groups, rows.length, edits)).toMatchObject({ rows: 4, block: 0, ready: true });
+  });
+
+  it('a deleted row frees its SKU', async () => {
+    const run = await runChecks(input, { cells: {}, deleted: [1] });
+    expect(groupFindings(run).some((g) => g.rule === 'sku-duplicate')).toBe(false);
+  });
+});
+
+describe('decisions and finalRows', () => {
+  it('keeps every fix by default, without the error column and deleted rows', async () => {
+    const run = await runChecks(input);
+    const out = finalRows(run, headers.length, NO_DECISIONS, { cells: {}, deleted: [2] });
+    expect(out.source).toEqual([0, 1, 3, 4]);
+    expect(out.rows.every((r) => r.length === headers.length)).toBe(true);
+    expect(out.rows[0][1]).toBe('Rewaa-1');
+    expect(out.rows[2][0]).toBe('ماء صغير');
+    expect(out.rows[2][2]).toBe(1250.5);
+  });
+
+  it('a rejected rule restores the client value', async () => {
+    const run = await runChecks(input);
+    const out = finalRows(run, headers.length, { rules: { 'sku-missing': 'reject', 'number-format': 'reject' }, rows: {} });
+    expect(out.rows[0][1]).toBe('');
+    expect(out.rows[3][2]).toBe('1,250.5');
+  });
+
+  it('a per-row decision overrides the rule', async () => {
+    const run = await runChecks(input);
+    const d = { rules: { 'sku-missing': 'reject' as const }, rows: { 'sku-missing:0': 'accept' as const } };
+    expect(decisionFor(d, 'sku-missing', 0)).toBe('accept');
+    expect(finalRows(run, headers.length, d).rows[0][1]).toBe('Rewaa-1');
+  });
+
+  it('blocking rules are never rejected', () => {
+    expect(decisionFor({ rules: { 'name-empty': 'reject' }, rows: {} }, 'name-empty', 2)).toBe('accept');
+  });
+
+  it('undoing one of two fixes on a name keeps the other', async () => {
+    const r = [['شاي -\nكرك', 'T-1', '5', '2', 'مشروبات', 'ساخن']];
+    const run = await runChecks({ rows: r, headers, fields, variableRows: new Set([0]) });
+    const keepBreakFix = finalRows(run, headers.length, { rules: { 'name-hyphen-variable': 'reject' }, rows: {} });
+    expect(keepBreakFix.rows[0][0]).toBe('شاي - كرك');
+    const keepHyphenFix = finalRows(run, headers.length, { rules: { 'name-line-break': 'reject' }, rows: {} });
+    // The variable-safe name has no line breaks either: Rewaa rejects both.
+    expect(keepHyphenFix.rows[0][0]).toBe('شاي | كرك');
+  });
+});
+
+describe('issueReport', () => {
+  it('one line per finding, with Excel row numbers', async () => {
+    const run = await runChecks(input);
+    const groups = groupFindings(run);
+    const rep = issueReport(run, groups, headers, NO_DECISIONS, 'ar', (r) => r + 2);
+    expect(rep[0][0]).toBe('الصف');
+    expect(rep.length - 1).toBe(run.result.findings.length);
+    expect(rep.find((l) => l[1] === 'اسم المنتج فاضي')![0]).toBe(4);
+  });
+});
+
+describe('tax', () => {
+  it('validates Saudi VAT numbers', () => {
+    expect(isValidVatNumber('300000000000003')).toBe(true);
+    expect(isValidVatNumber('٣٠٠٠٠٠٠٠٠٠٠٠٠٠٣')).toBe(true);
+    expect(isValidVatNumber('300 000 000 000 003')).toBe(true);
+    expect(isValidVatNumber('30000000000000')).toBe(false);
+    expect(isValidVatNumber('100000000000003')).toBe(false);
+    expect(isValidVatNumber('')).toBe(false);
+  });
+
+  it('reads what clients write in a tax column', () => {
+    expect(['S', 's', 'VATEX-SA-OOS', 'نعم', 'yes', '15%', '0.15', 'لا', 'no', '0', '', 'معفي', 'abc'].map(readTaxMark))
+      .toEqual(['S', 'S', 'OOS', 'yes', 'yes', 'yes', 'yes', 'no', 'no', 'no', 'empty', 'no', 'invalid']);
+  });
+
+  it('summarizes the column; the first non-empty column wins', () => {
+    const r = [['نعم', ''], ['', 'لا'], ['', ''], ['S', 'لا']];
+    expect(taxMarks(r, [0, 1])).toEqual(['yes', 'no', 'empty', 'S']);
+    expect(summarizeTaxColumn(r, [0, 1]).counts).toMatchObject({ yes: 1, no: 1, empty: 1, S: 1 });
+    expect(summarizeTaxColumn(r, []).hasColumn).toBe(false);
+  });
+
+  it('a VAT number on the task decides: S', () => {
+    expect(knownVat({ task: 'x', platform: '300000000000003' })).toBe('300000000000003');
+    const plan = planTax({ sources: { task: '311111111111113' }, marks: ['empty', 'yes'] });
+    expect(plan).toMatchObject({ ready: true, vat: '311111111111113', from: 'task', codes: [TAX_S, TAX_S] });
+  });
+
+  it('no VAT number and no decision: upload blocked — never assumes OOS', () => {
+    expect(planTax({ sources: {}, marks: ['empty'] })).toMatchObject({ ready: false, blocked: 'no-decision' });
+  });
+
+  it('ask the customer: blocked, Zoho note and FLAG', () => {
+    expect(planTax({ sources: {}, decision: { kind: 'ask' }, marks: [] }))
+      .toEqual({ ready: false, blocked: 'waiting-customer', zohoNote: ZOHO_NOTE.ar, flag: true });
+  });
+
+  it('typed VAT number: must be valid; "no" products follow the choice', () => {
+    expect(planTax({ sources: {}, decision: { kind: 'vat', number: '123' }, marks: [] }).blocked).toBe('invalid-vat');
+    const marks = ['yes', 'no', 'empty', 'OOS'] as const;
+    expect(planTax({ sources: {}, decision: { kind: 'vat', number: '300000000000003' }, marks: [...marks] }).codes)
+      .toEqual([TAX_S, TAX_OOS, TAX_S, TAX_OOS]);
+    expect(planTax({ sources: {}, decision: { kind: 'vat', number: '300000000000003' }, marks: [...marks], noProducts: 's' }).codes)
+      .toEqual([TAX_S, TAX_S, TAX_S, TAX_OOS]);
+  });
+
+  it('not subject to tax: every product OOS', () => {
+    expect(planTax({ sources: {}, decision: { kind: 'oos' }, marks: ['S', 'yes'] }).codes).toEqual([TAX_OOS, TAX_OOS]);
+  });
+});
+
+describe('NO_EDITS', () => {
+  it('is empty', () => expect(NO_EDITS).toEqual({ cells: {}, deleted: [] }));
+});

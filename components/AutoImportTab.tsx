@@ -8,12 +8,13 @@
  *   C. Product grouping — simple / packs / variable / composite, with the
  *      few uncertain groups left to the user.
  *
+ * Then phase 3 (ReviewStep): check & fix, tax.
+ *
  * All decisions come from utils/core (tested there); this file only shows them
- * and records the user's edits. Validation, tax, review and upload are the
- * next phases.
+ * and records the user's edits. Output files and upload are the next phases.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, AlertTriangle, FileSpreadsheet, Save, RotateCcw, Layers, ArrowLeft, ArrowRight } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, FileSpreadsheet, Save, RotateCcw, ShieldCheck, ArrowLeft, ArrowRight } from 'lucide-react';
 import type { FileData, LogEntry } from '../types';
 import type { Language } from '../utils/translations';
 import { getSheetData } from '../services/excelService';
@@ -24,12 +25,16 @@ import {
   PICKABLE_FIELDS, HIGH_CONFIDENCE, type ColumnMapping, type TargetField, type ProfileStore, type Reason,
 } from '../utils/core/mapping';
 import { classifyProducts, applyDecisions, type GroupKind } from '../utils/core/classify';
+import type { VatSources } from '../utils/core/tax';
+import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
 
 interface Props {
   fileData?: FileData | null;
   addLog: (msg: string, type?: LogEntry['type']) => void;
   onReset?: () => void;
   language?: Language;
+  /** VAT numbers from the Zoho task / platform (extension, phase 5). */
+  vatSources?: VatSources;
 }
 
 interface SheetState {
@@ -38,6 +43,8 @@ interface SheetState {
   headers: string[];
   rows: unknown[][];
   headerRow: number;
+  /** Row in the file of each data row. */
+  sourceRows: number[];
   mapping: ColumnMapping[];
   autoMapping: ColumnMapping[];
   included: boolean;
@@ -63,7 +70,8 @@ const T = {
     savedBadge: 'ربط محفوظ لهذه الأعمدة', sheet: 'الشيت',
     simple: 'بسيط', packs: 'بسيط مع حزم', variable: 'متعدد', variants: 'متغير', composite: 'مركّب', uncertain: 'تحتاج قرارك',
     decide: 'الأداة مو متأكدة — اختر', variableGroups: 'المنتجات المتعددة', packsList: 'بسيط مع حزم', compositeList: 'المنتجات المركّبة',
-    more: (n: number) => `+ ${n} أخرى`, next: 'التالي', back: 'رجوع', nextPhase: 'الفحص والإصلاح — المرحلة 3',
+    more: (n: number) => `+ ${n} أخرى`, next: 'التالي', back: 'رجوع', nextPhase: 'التالي: الفحص والإصلاح',
+    phases: [['الملف', 'رفع'], ['فهم الملف', 'الشيتات · الأعمدة · التقسيم'], ['الفحص والإصلاح', 'القواعد + الضريبة'], ['المراجعة', 'الملفات الناتجة'], ['الرفع', 'والنتيجة']],
     how: 'كيف قسّمت؟',
     howList: ['أعمدة مكونات → مركّب', 'صف منتج تحته صفوف خيار (سلة) → متعدد', 'عمود خيار فيه قيمة → متعدد', 'أعمدة حزمة → بسيط مع حزم', 'نفس الاسم + كلمة حجم أو حار/بارد → متعدد', 'غير كذا → بسيط'],
     kinds: { simple: 'منتجات بسيطة', variable: 'منتج متعدد', packs: 'بسيط مع حزم', composite: 'مركّب' } as Record<GroupKind, string>,
@@ -81,7 +89,8 @@ const T = {
     savedBadge: 'Saved mapping for these columns', sheet: 'Sheet',
     simple: 'Simple', packs: 'Simple with packs', variable: 'Variable', variants: 'variants', composite: 'Composite', uncertain: 'Need your decision',
     decide: 'The tool is not sure — choose', variableGroups: 'Variable products', packsList: 'Simple with packs', compositeList: 'Composite products',
-    more: (n: number) => `+ ${n} more`, next: 'Next', back: 'Back', nextPhase: 'Validate & fix — phase 3',
+    more: (n: number) => `+ ${n} more`, next: 'Next', back: 'Back', nextPhase: 'Next: check & fix',
+    phases: [['File', 'upload'], ['Understand', 'sheets · columns · grouping'], ['Check & fix', 'rules + tax'], ['Review', 'output files'], ['Upload', 'and result']],
     how: 'How were they grouped?',
     howList: ['Ingredient columns → composite', 'Product row with option rows below (Salla) → variable', 'An option column with a value → variable', 'Pack columns → simple with packs', 'Same name + size or hot/cold word → variable', 'Otherwise → simple'],
     kinds: { simple: 'Simple products', variable: 'One variable product', packs: 'Simple with packs', composite: 'Composite' } as Record<GroupKind, string>,
@@ -119,20 +128,24 @@ function buildSheet(workbook: unknown, name: string): SheetState {
   const autoMapping = mapColumns(sheet.headers, sheet.rows, { fromTemplate: source.source === 'rewaa-template' });
   const mapping = saved ? mapColumns(sheet.headers, sheet.rows, { saved }) : autoMapping;
   return {
-    name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow,
+    name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow, sourceRows: sheet.sourceRows,
     mapping, autoMapping, included: source.source !== 'not-products' && sheet.rows.length > 0,
   };
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en' }) => {
+const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources }) => {
   const lang: 'ar' | 'en' = language === 'ar' ? 'ar' : 'en';
   const t = T[lang];
   const [sheets, setSheets] = useState<SheetState[]>([]);
   const [step, setStep] = useState<'a' | 'b' | 'c'>('a');
   const [activeSheet, setActiveSheet] = useState(0);
   const [decisions, setDecisions] = useState<Map<string, GroupKind>>(new Map());
+  const [phase, setPhase] = useState<2 | 3>(2);
+  /** Phase 3 edits and decisions, per sheet. */
+  const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
+  const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
 
   useEffect(() => {
     if (!fileData?.workbook) { setSheets([]); return; }
@@ -140,7 +153,10 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en' }) =
       const built = fileData.sheets.map((n) => buildSheet(fileData.workbook, n));
       setSheets(built);
       setStep('a');
+      setPhase(2);
       setDecisions(new Map());
+      setReviews({});
+      setTax(DEFAULT_TAX);
       const first = built.findIndex((s) => s.included);
       setActiveSheet(first >= 0 ? first : 0);
       addLog(`${fileData.name}: ${built.filter((s) => s.included).length}/${built.length} sheets with products`, 'info');
@@ -166,6 +182,12 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en' }) =
     }
     return { base, applied: applyDecisions(base, mine, nameOf) };
   }, [current, decisions, activeSheet]);
+
+  const variableRows = useMemo(
+    () => new Set(classification?.applied.groups.filter((g) => g.kind === 'variable').flatMap((g) => g.rows) ?? []),
+    [classification],
+  );
+  const fieldIndex = useMemo(() => (current ? toFieldIndex(current.mapping) : {}), [current]);
 
   const updateSheet = (i: number, patch: Partial<SheetState>) =>
     setSheets((prev) => prev.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -193,6 +215,45 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en' }) =
 
   return (
     <div className="space-y-4" data-testid="auto-import">
+      {/* Phases */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-2" data-testid="phase-stepper">
+        {t.phases.map(([title, sub], i) => {
+          const n = i + 1;
+          const reachable = n === 2 || n === 3;
+          const on = n === phase;
+          const done = n === 1 || n < phase;
+          return (
+            <button key={n} disabled={!reachable} onClick={() => reachable && setPhase(n as 2 | 3)} data-testid={`phase-${n}`}
+              className={`text-start rounded-xl border px-3 py-2 ${on ? 'border-indigo-500 ring-2 ring-indigo-100 bg-white' : reachable || done ? 'border-slate-200 bg-white hover:bg-slate-50' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
+              <div className="text-sm font-bold">{done && !on ? <span className="text-emerald-600">✓ </span> : null}{n}. {title}</div>
+              <div className="text-xs text-slate-500">{sub}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      {phase === 3 && current && (
+        <ReviewStep
+          key={activeSheet}
+          fileName={fileData.name}
+          headers={current.headers}
+          rows={current.rows}
+          sourceRows={current.sourceRows}
+          fields={fieldIndex}
+          variableRows={variableRows}
+          review={reviews[activeSheet] ?? EMPTY_REVIEW}
+          onReview={(next) => setReviews((prev) => ({ ...prev, [activeSheet]: next }))}
+          tax={tax}
+          onTax={setTax}
+          vatSources={vatSources}
+          lang={lang}
+          addLog={addLog}
+          onBack={() => { setPhase(2); setStep('c'); }}
+          sheetPicker={<SheetPicker />}
+        />
+      )}
+
+      {phase === 2 && <>
       {/* Tabs */}
       <div className="flex gap-2 flex-wrap">
         {(['a', 'b', 'c'] as const).map((k) => (
@@ -418,13 +479,14 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en' }) =
 
             <div className="flex justify-between">
               <button onClick={() => setStep('b')} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
-              <button disabled className="bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" title={t.nextPhase}>
-                <Layers size={16} /> {t.nextPhase}
+              <button onClick={() => setPhase(3)} className="bg-indigo-600 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" data-testid="to-phase-3">
+                <ShieldCheck size={16} /> {t.nextPhase} <Arrow size={16} />
               </button>
             </div>
           </div>
         );
       })()}
+      </>}
     </div>
   );
 };

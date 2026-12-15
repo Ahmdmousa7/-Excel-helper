@@ -155,6 +155,10 @@ export interface ValidationOptions {
   retailIncVat: boolean;
   /** A variable-product file: hyphens in names are replaced. Default `simple`. */
   productKind?: 'simple' | 'variable';
+  /** Rows of variable products in a mixed file: hyphens are replaced in these only. */
+  variableRows?: ReadonlySet<number>;
+  /** Rows the user deleted: not checked, not counted, and their codes are free. */
+  skipRows?: ReadonlySet<number>;
   /** Called every 500 rows with the fraction done; awaited, so the UI can paint. */
   onProgress?: (fraction: number) => void | Promise<void>;
 }
@@ -219,6 +223,7 @@ export async function validateRows(
   };
 
   for (let r = 0; r < newRows.length; r++) {
+    if (opts.skipRows?.has(r)) continue;
     const row = newRows[r];
     const rowErrors: string[] = [];
     const fail = (c: number, rule: RuleId, text: string) => {
@@ -249,7 +254,7 @@ export async function validateRows(
             row[cIdx] = strVal;
             act(r, cIdx, 'name-line-break', `Removed Line Break (${field.label})`);
           }
-          if (variable && hasHyphen(strVal)) {
+          if ((variable || opts.variableRows?.has(r)) && hasHyphen(strVal)) {
             strVal = variableSafeName(strVal);
             row[cIdx] = strVal;
             act(r, cIdx, 'name-hyphen-variable', `Replaced Hyphen (${field.label})`);

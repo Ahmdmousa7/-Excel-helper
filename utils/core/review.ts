@@ -1,0 +1,239 @@
+/**
+ * Phase 3 — check, fix, and let the user decide.
+ *
+ *   1. `runChecks` applies the user's cell edits and deleted rows to the sheet
+ *      and runs the tested rules (`validateRows`) on it, with the phase 2
+ *      mapping and grouping (hyphens are replaced in variable products only).
+ *   2. `groupFindings` turns the findings into one group per rule, worst
+ *      first: block (the user must fix) → confirm (a default fix the user can
+ *      reject) → auto (a safe fix the user can undo).
+ *   3. `finalRows` builds the rows that go on to the output files: each fix
+ *      kept or undone as the user decided, deleted rows left out.
+ *
+ * Edits are applied BEFORE the checks, so a fixed cell is checked like any
+ * other; decisions are applied AFTER, so undoing one fix never re-runs the rest.
+ */
+import { identifierText } from './numbers';
+import { removeLineBreaks, variableSafeName } from './text';
+import { FIELDS, RULES, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
+
+type Rows = readonly (readonly unknown[])[];
+type FieldIndex = Readonly<Record<string, readonly number[] | undefined>>;
+
+// --- Mapping bridge --------------------------------------------------------------
+
+const VALIDATED = new Set<string>(FIELDS.map((f) => f.key));
+
+/**
+ * The phase 2 mapping (`pack1_sku`, …) in the shape `validateRows` reads
+ * (`pack_1_sku`). Tax is left out: the tax decision (`tax.ts`) sets it.
+ */
+export function toValidationMapping(fields: FieldIndex): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  for (const [key, cols] of Object.entries(fields)) {
+    if (!cols?.length || key === 'tax') continue;
+    const m = key.match(/^pack([1-3])_(label|size|sku|barcode)$/);
+    const target = m ? `pack_${m[1]}_${m[2]}` : key;
+    if (VALIDATED.has(target)) out[target] = [...cols];
+  }
+  return out;
+}
+
+// --- Edits and checks --------------------------------------------------------------
+
+export interface ReviewEdits {
+  /** `"row:col"` → the value the user typed. */
+  cells: Readonly<Record<string, string>>;
+  /** Row indices the user deleted. */
+  deleted: readonly number[];
+}
+
+export const NO_EDITS: ReviewEdits = { cells: {}, deleted: [] };
+
+export const cellKey = (r: number, c: number) => `${r}:${c}`;
+
+/** A copy of `rows` with the typed values in place. */
+export function applyEdits(rows: Rows, edits: ReviewEdits): unknown[][] {
+  const out = rows.map((row) => [...row]);
+  for (const [key, value] of Object.entries(edits.cells)) {
+    const [r, c] = key.split(':').map(Number);
+    if (out[r]) out[r][c] = value;
+  }
+  return out;
+}
+
+export interface CheckInput {
+  rows: Rows;
+  headers: readonly string[];
+  /** The phase 2 mapping, `{ field: [column] }`. */
+  fields: FieldIndex;
+  /** Rows that belong to variable products. */
+  variableRows?: ReadonlySet<number>;
+  costIncVat?: boolean;
+  retailIncVat?: boolean;
+}
+
+export interface CheckRun {
+  /** The rows the checks ran on: the sheet with the user's edits. */
+  input: unknown[][];
+  result: ValidationResult;
+}
+
+export async function runChecks(check: CheckInput, edits: ReviewEdits = NO_EDITS): Promise<CheckRun> {
+  const input = applyEdits(check.rows, edits);
+  const result = await validateRows(input, check.headers, toValidationMapping(check.fields), {
+    costIncVat: check.costIncVat ?? false,
+    retailIncVat: check.retailIncVat ?? true,
+    variableRows: check.variableRows,
+    skipRows: new Set(edits.deleted),
+  });
+  return { input, result };
+}
+
+// --- Groups --------------------------------------------------------------------------
+
+export interface IssueGroup {
+  rule: RuleId;
+  severity: Severity;
+  findings: Finding[];
+  /** Distinct rows, in file order. */
+  rows: number[];
+  /** The rule rewrites values (a fix), rather than only reporting them. */
+  changes: boolean;
+}
+
+const SEVERITY_ORDER: Record<Severity, number> = { block: 0, confirm: 1, auto: 2 };
+
+export const cellText = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
+
+export function groupFindings(run: CheckRun): IssueGroup[] {
+  const byRule = new Map<RuleId, Finding[]>();
+  for (const f of run.result.findings) {
+    if (!byRule.has(f.rule)) byRule.set(f.rule, []);
+    byRule.get(f.rule)!.push(f);
+  }
+  const groups: IssueGroup[] = [];
+  for (const [rule, findings] of byRule) {
+    groups.push({
+      rule,
+      severity: RULES[rule].severity,
+      findings,
+      rows: [...new Set(findings.map((f) => f.rowIndex))].sort((a, b) => a - b),
+      changes: findings.some((f) => cellText(before(run, f)) !== cellText(after(run, f))),
+    });
+  }
+  return groups.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.findings.length - a.findings.length);
+}
+
+/** The cell as the client wrote it (with the user's edits). */
+export const before = (run: CheckRun, f: Finding): unknown => run.input[f.rowIndex]?.[f.colIndex];
+/** The cell after every fix. */
+export const after = (run: CheckRun, f: Finding): unknown => run.result.rows[f.rowIndex]?.[f.colIndex];
+
+// --- Decisions ---------------------------------------------------------------------
+
+export type Decision = 'accept' | 'reject';
+
+export interface Decisions {
+  /** Per rule; a missing rule is accepted. */
+  rules: Partial<Record<RuleId, Decision>>;
+  /** Per row, overriding the rule: `"rule:row"`. */
+  rows: Readonly<Record<string, Decision>>;
+}
+
+export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
+
+/** What applies to one finding. Blocking findings change nothing, so they are never "rejected". */
+export function decisionFor(d: Decisions, rule: RuleId, row: number): Decision {
+  if (RULES[rule].severity === 'block') return 'accept';
+  return d.rows[`${rule}:${row}`] ?? d.rules[rule] ?? 'accept';
+}
+
+/**
+ * The value of a cell when only some of its fixes are kept — the only cells
+ * with more than one fix are names (line break + hyphen) and identifiers
+ * (digits normalised + generated/suffixed).
+ */
+function partialValue(original: unknown, kept: ReadonlySet<RuleId>): unknown {
+  if (kept.has('name-line-break') || kept.has('name-hyphen-variable')) {
+    let v = cellText(original);
+    if (kept.has('name-line-break')) v = removeLineBreaks(v);
+    if (kept.has('name-hyphen-variable')) v = variableSafeName(v);
+    return v;
+  }
+  if (kept.has('id-normalized')) return identifierText(original);
+  return original;
+}
+
+export interface FinalRows {
+  rows: unknown[][];
+  /** For each output row, its index in the sheet. */
+  source: number[];
+}
+
+/** The rows for the output files: fixes kept or undone, deleted rows out, no error column. */
+export function finalRows(run: CheckRun, width: number, decisions: Decisions, edits: ReviewEdits = NO_EDITS): FinalRows {
+  const byCell = new Map<string, Finding[]>();
+  for (const f of run.result.findings) {
+    if (cellText(before(run, f)) === cellText(after(run, f))) continue;
+    const k = cellKey(f.rowIndex, f.colIndex);
+    if (!byCell.has(k)) byCell.set(k, []);
+    byCell.get(k)!.push(f);
+  }
+  const rows = run.result.rows.map((row) => row.slice(0, width));
+  for (const [k, findings] of byCell) {
+    const kept = new Set(findings.filter((f) => decisionFor(decisions, f.rule, f.rowIndex) === 'accept').map((f) => f.rule));
+    if (kept.size === findings.length) continue;
+    const [r, c] = k.split(':').map(Number);
+    rows[r][c] = kept.size === 0 ? run.input[r][c] : partialValue(run.input[r][c], kept);
+  }
+  const deleted = new Set(edits.deleted);
+  const out: FinalRows = { rows: [], source: [] };
+  rows.forEach((row, i) => {
+    if (deleted.has(i)) return;
+    out.rows.push(row);
+    out.source.push(i);
+  });
+  return out;
+}
+
+// --- Summary -----------------------------------------------------------------------
+
+export interface Readiness {
+  rows: number;
+  block: number;
+  confirm: number;
+  auto: number;
+  /** No blocking finding left. */
+  ready: boolean;
+}
+
+export function readiness(groups: readonly IssueGroup[], rowCount: number, edits: ReviewEdits = NO_EDITS): Readiness {
+  const n = (s: Severity) => groups.filter((g) => g.severity === s).reduce((sum, g) => sum + g.findings.length, 0);
+  const block = n('block');
+  return { rows: rowCount - edits.deleted.length, block, confirm: n('confirm'), auto: n('auto'), ready: block === 0 };
+}
+
+/** The issues report: one line per finding, worst first. `excelRow` maps a row index to its row in the file. */
+export function issueReport(run: CheckRun, groups: readonly IssueGroup[], headers: readonly string[], decisions: Decisions, lang: 'ar' | 'en', excelRow: (r: number) => number): unknown[][] {
+  const head = lang === 'ar'
+    ? ['الصف', 'المشكلة', 'النوع', 'العمود', 'قبل', 'بعد', 'القرار']
+    : ['Row', 'Issue', 'Severity', 'Column', 'Before', 'After', 'Decision'];
+  const sev: Record<Severity, { ar: string; en: string }> = {
+    block: { ar: 'لازم تصلحها', en: 'Must fix' },
+    confirm: { ar: 'تحتاج موافقة', en: 'Confirm' },
+    auto: { ar: 'تلقائي', en: 'Automatic' },
+  };
+  const dec: Record<Decision, { ar: string; en: string }> = { accept: { ar: 'مقبول', en: 'Accepted' }, reject: { ar: 'مرفوض', en: 'Rejected' } };
+  const out: unknown[][] = [head];
+  for (const g of groups) {
+    for (const f of g.findings) {
+      out.push([
+        excelRow(f.rowIndex), RULES[g.rule][lang], sev[g.severity][lang], headers[f.colIndex] ?? '',
+        cellText(before(run, f)), g.severity === 'block' ? '' : cellText(after(run, f)),
+        g.severity === 'block' ? '' : dec[decisionFor(decisions, g.rule, f.rowIndex)][lang],
+      ]);
+    }
+  }
+  return out;
+}

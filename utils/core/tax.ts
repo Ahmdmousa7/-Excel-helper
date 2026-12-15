@@ -1,0 +1,129 @@
+/**
+ * The tax decision — required before upload.
+ *
+ *   - A VAT number on the Zoho task (or on the platform account) → the
+ *     merchant is registered: products are `S`.
+ *   - No VAT number anywhere → we do NOT assume "not subject to tax"; the
+ *     number is often just not written down. The user picks:
+ *       · "has VAT" and types the number → `S`;
+ *       · "not subject to tax" (only if the client confirmed) → `VATEX-SA-OOS`;
+ *       · "ask the customer" → a Zoho note + FLAG, and upload waits.
+ *   - Products the client marked "no" in a tax column, for a registered
+ *     merchant: `VATEX-SA-OOS` by default, or `S` like the rest.
+ */
+import { toAsciiDigits } from './numbers';
+import { normalizeBoolean } from './validate';
+
+export const TAX_S = 'S';
+export const TAX_OOS = 'VATEX-SA-OOS';
+
+/** A Saudi VAT number: 15 digits, starting and ending with 3. */
+export function isValidVatNumber(v: unknown): boolean {
+  return /^3\d{13}3$/.test(normalizeVat(v));
+}
+
+export function normalizeVat(v: unknown): string {
+  return toAsciiDigits(String(v ?? '')).replace(/[\s-]/g, '');
+}
+
+export type TaxMark = 'S' | 'OOS' | 'yes' | 'no' | 'empty' | 'invalid';
+
+/** What a client wrote in a tax column (`S`, `نعم`, `15%`, `لا`, …). */
+export function readTaxMark(v: unknown): TaxMark {
+  const s = toAsciiDigits(String(v ?? '')).trim();
+  if (s === '') return 'empty';
+  const up = s.toUpperCase();
+  if (up === 'S') return 'S';
+  if (up === TAX_OOS || up === 'OOS') return 'OOS';
+  if (/^(15|15%|0?\.15|15\.0+%?)$/.test(s)) return 'yes';
+  if (/^(0+(\.0+)?%?)$/.test(s)) return 'no';
+  const b = normalizeBoolean(s);
+  if (b === 'yes' || b === 'no') return b;
+  if (['خاضع', 'خاضعه', 'مع ضريبه', 'مع ضريبة'].includes(s)) return 'yes';
+  if (['غير خاضع', 'غير خاضعه', 'معفي', 'معفى', 'بدون ضريبه', 'بدون ضريبة'].includes(s)) return 'no';
+  return 'invalid';
+}
+
+export interface TaxColumnSummary {
+  hasColumn: boolean;
+  counts: Record<TaxMark, number>;
+}
+
+type Rows = readonly (readonly unknown[])[];
+
+/** One mark per row: the first non-empty tax column wins. */
+export function taxMarks(rows: Rows, cols: readonly number[]): TaxMark[] {
+  return rows.map((row) => {
+    for (const c of cols) {
+      const m = readTaxMark(row[c]);
+      if (m !== 'empty') return m;
+    }
+    return 'empty';
+  });
+}
+
+export function summarizeTaxColumn(rows: Rows, cols: readonly number[]): TaxColumnSummary {
+  const counts: Record<TaxMark, number> = { S: 0, OOS: 0, yes: 0, no: 0, empty: 0, invalid: 0 };
+  for (const m of taxMarks(rows, cols)) counts[m]++;
+  return { hasColumn: cols.length > 0, counts };
+}
+
+export interface VatSources {
+  /** From the Zoho task (phase 5, extension). */
+  task?: string;
+  /** From the platform account (phase 5, extension). */
+  platform?: string;
+}
+
+/** The first valid VAT number found, task first. */
+export function knownVat(s: VatSources): string | undefined {
+  for (const v of [s.task, s.platform]) if (isValidVatNumber(v)) return normalizeVat(v);
+  return undefined;
+}
+
+export type TaxDecision = { kind: 'vat'; number: string } | { kind: 'oos' } | { kind: 'ask' };
+
+export interface TaxPlan {
+  ready: boolean;
+  /** Why upload is blocked. */
+  blocked?: 'no-decision' | 'invalid-vat' | 'waiting-customer';
+  /** The merchant's VAT number, when registered. */
+  vat?: string;
+  /** Where the VAT number came from. */
+  from?: 'task' | 'platform' | 'user';
+  /** One code per row, when ready. */
+  codes?: string[];
+  /** A Zoho note to add, and whether to FLAG the task. */
+  zohoNote?: string;
+  flag: boolean;
+}
+
+export const ZOHO_NOTE = {
+  ar: 'الرجاء تأكيد الرقم الضريبي للتاجر — غير موجود في التاسك ولا في المنصة. الرفع متوقف لحين الرد.',
+  en: "Please confirm the merchant's VAT number — it is not on the task or the platform. Upload is on hold until we hear back.",
+};
+
+export interface TaxInput {
+  sources: VatSources;
+  decision?: TaxDecision;
+  marks: readonly TaxMark[];
+  /** For a registered merchant: products the client marked "no". Default OOS. */
+  noProducts?: 'oos' | 's';
+  lang?: 'ar' | 'en';
+}
+
+export function planTax(input: TaxInput): TaxPlan {
+  const lang = input.lang ?? 'ar';
+  const found = knownVat(input.sources);
+  const decision: TaxDecision | undefined = found ? { kind: 'vat', number: found } : input.decision;
+  const from: TaxPlan['from'] = found ? (isValidVatNumber(input.sources.task) ? 'task' : 'platform') : 'user';
+
+  if (!decision) return { ready: false, blocked: 'no-decision', flag: false };
+  if (decision.kind === 'ask') return { ready: false, blocked: 'waiting-customer', zohoNote: ZOHO_NOTE[lang], flag: true };
+  if (decision.kind === 'oos') return { ready: true, codes: input.marks.map(() => TAX_OOS), flag: false };
+  if (!isValidVatNumber(decision.number)) return { ready: false, blocked: 'invalid-vat', flag: false };
+
+  const noCode = (input.noProducts ?? 'oos') === 'oos' ? TAX_OOS : TAX_S;
+  const codes = input.marks.map((m) => (m === 'OOS' ? TAX_OOS : m === 'no' ? noCode : TAX_S));
+  return { ready: true, vat: normalizeVat(decision.number), from, codes, flag: false };
+}
