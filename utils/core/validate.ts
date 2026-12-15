@@ -128,7 +128,7 @@ export function normalizeTax(val: unknown): string | null {
 }
 
 /** Characters a SKU or barcode may contain (unchanged from the component). */
-const ID_ALLOWED = /^[a-zA-Z0-9\-_|؀-ۿ\s]*$/;
+const ID_ALLOWED = /^[a-zA-Z0-9\-_|\u0600-\u06FF\s]*$/;
 
 export function hasInvalidIdChars(id: string): boolean {
   return !ID_ALLOWED.test(id);
