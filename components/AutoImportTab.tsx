@@ -1,0 +1,451 @@
+/**
+ * Auto Import — step 2 of the one-file pipeline: understand the file.
+ *
+ *   A. Sheets & source — which sheets hold products, where they came from,
+ *      which row holds the headers.
+ *   B. Column mapping — the Rewaa field of every column, with confidence and
+ *      the reasons, editable; a confirmed mapping is saved per header set.
+ *   C. Product grouping — simple / packs / variable / composite, with the
+ *      few uncertain groups left to the user.
+ *
+ * All decisions come from utils/core (tested there); this file only shows them
+ * and records the user's edits. Validation, tax, review and upload are the
+ * next phases.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, AlertTriangle, FileSpreadsheet, Save, RotateCcw, Layers, ArrowLeft, ArrowRight } from 'lucide-react';
+import type { FileData, LogEntry } from '../types';
+import type { Language } from '../utils/translations';
+import { getSheetData } from '../services/excelService';
+import { detectSource, type SourceMatch } from '../utils/core/source';
+import { readProductSheet } from '../utils/core/reader';
+import {
+  mapColumns, setColumnField, fieldLabel, toFieldIndex, loadProfile, saveProfile,
+  PICKABLE_FIELDS, HIGH_CONFIDENCE, type ColumnMapping, type TargetField, type ProfileStore, type Reason,
+} from '../utils/core/mapping';
+import { classifyProducts, applyDecisions, type GroupKind } from '../utils/core/classify';
+
+interface Props {
+  fileData?: FileData | null;
+  addLog: (msg: string, type?: LogEntry['type']) => void;
+  onReset?: () => void;
+  language?: Language;
+}
+
+interface SheetState {
+  name: string;
+  source: SourceMatch;
+  headers: string[];
+  rows: unknown[][];
+  headerRow: number;
+  mapping: ColumnMapping[];
+  autoMapping: ColumnMapping[];
+  included: boolean;
+}
+
+/** localStorage, failing quietly (private mode, quota). */
+const STORE: ProfileStore = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
+};
+
+const T = {
+  ar: {
+    noFile: 'ارفع ملف المنتجات من الأعلى — والأداة تتعرف عليه وتربط أعمدته وتقسّم منتجاته.',
+    tabA: 'أ. الشيتات والمصدر', tabB: 'ب. ربط الأعمدة', tabC: 'ج. تقسيم المنتجات',
+    sheets: (n: number, k: number) => `${n} شيت — ${k} فيها منتجات.`,
+    headerRow: 'صف العناوين', rows: 'الصفوف', confidence: 'الثقة', source: 'المصدر',
+    notProducts: 'ليس منتجات', row: 'الصف',
+    mapped: 'عمود انربط', high: 'ثقة عالية', review: 'راجعها', ignored: 'متجاهلة',
+    column: 'عمود العميل', samples: 'أمثلة من الملف', field: 'حقل رواء', why: 'ليش؟', ignore: '— تجاهل —',
+    required: 'الحقول المطلوبة', missing: (n: number) => `ناقص في ${n} صف`, notMapped: 'غير مربوط',
+    save: 'احفظ الربط', reset: 'رجّع التلقائي', saved: 'تم حفظ الربط — الملف الجاي بنفس الأعمدة ينربط لحاله.',
+    savedBadge: 'ربط محفوظ لهذه الأعمدة', sheet: 'الشيت',
+    simple: 'بسيط', packs: 'بسيط مع حزم', variable: 'متعدد', variants: 'متغير', composite: 'مركّب', uncertain: 'تحتاج قرارك',
+    decide: 'الأداة مو متأكدة — اختر', variableGroups: 'المنتجات المتعددة', packsList: 'بسيط مع حزم', compositeList: 'المنتجات المركّبة',
+    more: (n: number) => `+ ${n} أخرى`, next: 'التالي', back: 'رجوع', nextPhase: 'الفحص والإصلاح — المرحلة 3',
+    how: 'كيف قسّمت؟',
+    howList: ['أعمدة مكونات → مركّب', 'صف منتج تحته صفوف خيار (سلة) → متعدد', 'عمود خيار فيه قيمة → متعدد', 'أعمدة حزمة → بسيط مع حزم', 'نفس الاسم + كلمة حجم أو حار/بارد → متعدد', 'غير كذا → بسيط'],
+    kinds: { simple: 'منتجات بسيطة', variable: 'منتج متعدد', packs: 'بسيط مع حزم', composite: 'مركّب' } as Record<GroupKind, string>,
+  },
+  en: {
+    noFile: 'Upload a product file above — the tool identifies it, maps its columns and groups its products.',
+    tabA: 'A. Sheets & source', tabB: 'B. Column mapping', tabC: 'C. Product grouping',
+    sheets: (n: number, k: number) => `${n} sheet(s) — ${k} with products.`,
+    headerRow: 'Header row', rows: 'Rows', confidence: 'Confidence', source: 'Source',
+    notProducts: 'Not products', row: 'Row',
+    mapped: 'columns mapped', high: 'high confidence', review: 'to review', ignored: 'ignored',
+    column: 'Client column', samples: 'Samples', field: 'Rewaa field', why: 'Why?', ignore: '— ignore —',
+    required: 'Required fields', missing: (n: number) => `missing in ${n} rows`, notMapped: 'not mapped',
+    save: 'Save mapping', reset: 'Reset to automatic', saved: 'Mapping saved — the next file with these columns maps itself.',
+    savedBadge: 'Saved mapping for these columns', sheet: 'Sheet',
+    simple: 'Simple', packs: 'Simple with packs', variable: 'Variable', variants: 'variants', composite: 'Composite', uncertain: 'Need your decision',
+    decide: 'The tool is not sure — choose', variableGroups: 'Variable products', packsList: 'Simple with packs', compositeList: 'Composite products',
+    more: (n: number) => `+ ${n} more`, next: 'Next', back: 'Back', nextPhase: 'Validate & fix — phase 3',
+    how: 'How were they grouped?',
+    howList: ['Ingredient columns → composite', 'Product row with option rows below (Salla) → variable', 'An option column with a value → variable', 'Pack columns → simple with packs', 'Same name + size or hot/cold word → variable', 'Otherwise → simple'],
+    kinds: { simple: 'Simple products', variable: 'One variable product', packs: 'Simple with packs', composite: 'Composite' } as Record<GroupKind, string>,
+  },
+};
+
+const REASON_TEXT: Record<Reason, { ar: string; en: string; tone: string }> = {
+  header: { ar: 'اسم العمود', en: 'header', tone: 'bg-blue-50 text-blue-700' },
+  'header-close': { ar: 'اسم العمود (قريب)', en: 'header (close)', tone: 'bg-blue-50 text-blue-700' },
+  template: { ar: 'قالب رواء', en: 'Rewaa template', tone: 'bg-violet-50 text-violet-700' },
+  saved: { ar: 'ربط محفوظ', en: 'saved', tone: 'bg-violet-50 text-violet-700' },
+  manual: { ar: 'اختيارك', en: 'your choice', tone: 'bg-violet-50 text-violet-700' },
+  numbered: { ar: 'عمود مرقّم', en: 'numbered column', tone: 'bg-blue-50 text-blue-700' },
+  numbers: { ar: 'أرقام', en: 'numbers', tone: 'bg-emerald-50 text-emerald-700' },
+  'barcode-digits': { ar: '8–14 رقم = باركود', en: '8–14 digits = barcode', tone: 'bg-emerald-50 text-emerald-700' },
+  urls: { ar: 'روابط', en: 'URLs', tone: 'bg-emerald-50 text-emerald-700' },
+  'tax-codes': { ar: 'رموز ضريبة', en: 'tax codes', tone: 'bg-emerald-50 text-emerald-700' },
+  'yes-no': { ar: 'نعم/لا', en: 'yes/no', tone: 'bg-emerald-50 text-emerald-700' },
+  'arabic-text': { ar: 'نص عربي', en: 'Arabic text', tone: 'bg-emerald-50 text-emerald-700' },
+  'english-text': { ar: 'نص إنجليزي', en: 'English text', tone: 'bg-emerald-50 text-emerald-700' },
+  'unique-values': { ar: 'قيم مميزة', en: 'unique values', tone: 'bg-emerald-50 text-emerald-700' },
+  empty: { ar: 'عمود فاضي', en: 'empty column', tone: 'bg-slate-100 text-slate-600' },
+  'row-number': { ar: 'ترقيم تسلسلي', en: 'row numbers', tone: 'bg-slate-100 text-slate-600' },
+  unknown: { ar: 'ما عرفته', en: 'not recognised', tone: 'bg-slate-100 text-slate-600' },
+};
+
+const REQUIRED: TargetField[] = ['name', 'retail_price', 'sku', 'category'];
+const LIST_LIMIT = 25;
+
+function buildSheet(workbook: unknown, name: string): SheetState {
+  const raw = getSheetData(workbook, name, true) as unknown[][];
+  const source = detectSource(name, raw);
+  const sheet = readProductSheet(raw);
+  const saved = loadProfile(STORE, sheet.headers);
+  const autoMapping = mapColumns(sheet.headers, sheet.rows, { fromTemplate: source.source === 'rewaa-template' });
+  const mapping = saved ? mapColumns(sheet.headers, sheet.rows, { saved }) : autoMapping;
+  return {
+    name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow,
+    mapping, autoMapping, included: source.source !== 'not-products' && sheet.rows.length > 0,
+  };
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en' }) => {
+  const lang: 'ar' | 'en' = language === 'ar' ? 'ar' : 'en';
+  const t = T[lang];
+  const [sheets, setSheets] = useState<SheetState[]>([]);
+  const [step, setStep] = useState<'a' | 'b' | 'c'>('a');
+  const [activeSheet, setActiveSheet] = useState(0);
+  const [decisions, setDecisions] = useState<Map<string, GroupKind>>(new Map());
+
+  useEffect(() => {
+    if (!fileData?.workbook) { setSheets([]); return; }
+    try {
+      const built = fileData.sheets.map((n) => buildSheet(fileData.workbook, n));
+      setSheets(built);
+      setStep('a');
+      setDecisions(new Map());
+      const first = built.findIndex((s) => s.included);
+      setActiveSheet(first >= 0 ? first : 0);
+      addLog(`${fileData.name}: ${built.filter((s) => s.included).length}/${built.length} sheets with products`, 'info');
+    } catch (e) {
+      addLog(`Auto Import: ${(e as Error).message}`, 'error');
+    }
+    // Re-read only when the file changes; addLog is a fresh function every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileData]);
+
+  const included = sheets.map((s, i) => ({ s, i })).filter((x) => x.s.included);
+  const current = sheets[activeSheet];
+
+  const classification = useMemo(() => {
+    if (!current) return null;
+    const base = classifyProducts(current.rows, toFieldIndex(current.mapping), current.headers);
+    const nameIdx = current.mapping.find((m) => m.field === 'name')?.index;
+    const nameOf = (r: number) => (nameIdx === undefined ? '' : String(current.rows[r]?.[nameIdx] ?? ''));
+    const mine = new Map<number, GroupKind>();
+    for (const [k, v] of decisions) {
+      const [sheet, gi] = k.split(':');
+      if (Number(sheet) === activeSheet) mine.set(Number(gi), v);
+    }
+    return { base, applied: applyDecisions(base, mine, nameOf) };
+  }, [current, decisions, activeSheet]);
+
+  const updateSheet = (i: number, patch: Partial<SheetState>) =>
+    setSheets((prev) => prev.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+
+  if (!fileData || sheets.length === 0) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500" data-testid="auto-import-empty">
+        <FileSpreadsheet className="mx-auto mb-3 text-slate-300" size={40} />
+        {t.noFile}
+      </div>
+    );
+  }
+
+  const Arrow = lang === 'ar' ? ArrowLeft : ArrowRight;
+  const BackArrow = lang === 'ar' ? ArrowRight : ArrowLeft;
+
+  const SheetPicker = () => included.length > 1 ? (
+    <div className="flex items-center gap-2 text-sm">
+      <span className="text-slate-500">{t.sheet}:</span>
+      <select className="border border-slate-200 rounded-md px-2 py-1" value={activeSheet} onChange={(e) => setActiveSheet(Number(e.target.value))} data-testid="sheet-picker">
+        {included.map(({ s, i }) => <option key={i} value={i}>{s.name}</option>)}
+      </select>
+    </div>
+  ) : null;
+
+  return (
+    <div className="space-y-4" data-testid="auto-import">
+      {/* Tabs */}
+      <div className="flex gap-2 flex-wrap">
+        {(['a', 'b', 'c'] as const).map((k) => (
+          <button key={k} onClick={() => setStep(k)} data-testid={`step-${k}`}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold border ${step === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>
+            {k === 'a' ? t.tabA : k === 'b' ? t.tabB : t.tabC}
+          </button>
+        ))}
+      </div>
+
+      {/* ===== A: sheets & source ===== */}
+      {step === 'a' && (
+        <div className="space-y-4">
+          <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 text-sm text-blue-900">
+            📄 <b>{fileData.name}</b> — {t.sheets(sheets.length, included.length)}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {sheets.map((s, i) => (
+              <div key={s.name} data-testid={`sheet-card-${i}`}
+                className={`bg-white rounded-xl border p-4 ${s.included ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200 opacity-60'}`}>
+                <div className="flex justify-between items-center">
+                  <b className="truncate" title={s.name}>{s.name}</b>
+                  <input type="checkbox" checked={s.included} onChange={(e) => updateSheet(i, { included: e.target.checked })} />
+                </div>
+                <div className="my-2">
+                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${s.source.source === 'not-products' ? 'bg-slate-100 text-slate-600' : 'bg-indigo-50 text-indigo-700'}`} data-testid={`sheet-source-${i}`}>
+                    {s.source.source === 'not-products' ? `${t.notProducts} — ${s.source.why}` : s.source.why}
+                  </span>
+                </div>
+                <table className="w-full text-sm">
+                  <tbody>
+                    <tr><td className="text-slate-500 py-0.5">{t.headerRow}</td><td>{t.row} {s.headerRow + 1}</td></tr>
+                    <tr><td className="text-slate-500 py-0.5">{t.rows}</td><td>{s.rows.length.toLocaleString('en')}</td></tr>
+                    <tr><td className="text-slate-500 py-0.5">{t.confidence}</td><td>{pct(s.source.confidence)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end">
+            <button onClick={() => setStep('b')} disabled={included.length === 0} className="bg-indigo-600 disabled:bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2">
+              {t.next} <Arrow size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ===== B: column mapping ===== */}
+      {step === 'b' && current && (() => {
+        const withData = current.mapping.filter((m) => m.profile.filled > 0);
+        const mapped = current.mapping.filter((m) => m.field);
+        const high = mapped.filter((m) => m.confidence >= HIGH_CONFIDENCE).length;
+        const review = mapped.length - high;
+        const ignored = withData.length - mapped.length;
+        const fi = toFieldIndex(current.mapping);
+        const isSaved = current.mapping.some((m) => m.reasons.includes('saved'));
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <Kpi n={`${mapped.length} / ${withData.length}`} l={t.mapped} />
+              <Kpi n={high} l={t.high} tone="text-emerald-700" />
+              <Kpi n={review} l={t.review} tone="text-amber-700" />
+              <Kpi n={ignored} l={t.ignored} tone="text-slate-500" />
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="flex justify-between items-center flex-wrap gap-2 mb-3">
+                <SheetPicker />
+                {isSaved && <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700">✓ {t.savedBadge}</span>}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm" data-testid="mapping-table">
+                  <thead>
+                    <tr className="text-slate-500 bg-slate-50">
+                      <th className="text-start p-2">{t.column}</th><th className="text-start p-2">{t.samples}</th>
+                      <th className="text-start p-2">{t.field}</th><th className="text-start p-2">{t.confidence}</th><th className="text-start p-2">{t.why}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {current.mapping.map((m) => (
+                      <tr key={m.index} className={`border-t border-slate-100 ${m.field ? '' : 'bg-amber-50/40'}`} data-testid={`map-row-${m.index}`}>
+                        <td className="p-2 font-semibold whitespace-pre-line max-w-[200px]">{m.header || <i className="text-slate-400">({m.index + 1})</i>}</td>
+                        <td className="p-2 text-xs text-slate-500 max-w-[220px] truncate" title={m.profile.samples.join(' · ')}>{m.profile.samples.join(' · ') || '—'}</td>
+                        <td className="p-2">
+                          <select className="border border-slate-200 rounded-md px-2 py-1 max-w-[220px]" value={m.field ?? ''} data-testid={`map-select-${m.index}`}
+                            onChange={(e) => { setDecisions(new Map()); updateSheet(activeSheet, { mapping: setColumnField(current.mapping, m.index, (e.target.value || null) as TargetField | null) }); }}>
+                            <option value="">{t.ignore}</option>
+                            {[...new Set([...(m.field ? [m.field] : []), ...PICKABLE_FIELDS])].map((f) => <option key={f} value={f}>{fieldLabel(f, lang)}</option>)}
+                          </select>
+                        </td>
+                        <td className="p-2">
+                          {m.field ? (
+                            <div className="flex items-center gap-2 text-xs font-bold">
+                              <div className="w-14 h-1.5 bg-slate-100 rounded overflow-hidden">
+                                <div className={`h-full ${m.confidence >= HIGH_CONFIDENCE ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: pct(m.confidence) }} />
+                              </div>
+                              {pct(m.confidence)}
+                            </div>
+                          ) : <span className="text-slate-400">—</span>}
+                        </td>
+                        <td className="p-2">
+                          <div className="flex gap-1 flex-wrap">
+                            {m.reasons.map((r) => <span key={r} className={`text-[11px] px-1.5 py-0.5 rounded ${REASON_TEXT[r].tone}`}>{REASON_TEXT[r][lang]}</span>)}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white rounded-xl border border-slate-200 p-4">
+                <h3 className="font-semibold mb-2">{t.required}</h3>
+                <div className="flex gap-2 flex-wrap" data-testid="required-fields">
+                  {REQUIRED.map((f) => {
+                    const col = fi[f]?.[0];
+                    const missing = col === undefined ? -1 : current.rows.filter((r) => String(r[col] ?? '').trim() === '').length;
+                    const ok = missing === 0;
+                    return (
+                      <span key={f} className={`text-xs font-semibold px-2 py-1 rounded-full ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                        {ok ? '✓' : '⚠'} {fieldLabel(f, lang)}{missing === -1 ? ` — ${t.notMapped}` : missing > 0 ? ` — ${t.missing(missing)}` : ''}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-2 flex-wrap">
+                <button className="border border-slate-200 rounded-md px-3 py-1.5 text-sm font-semibold flex items-center gap-1 hover:bg-slate-50" data-testid="save-mapping"
+                  onClick={() => { saveProfile(STORE, current.mapping); addLog(t.saved, 'success'); }}>
+                  <Save size={14} /> {t.save}
+                </button>
+                <button className="border border-slate-200 rounded-md px-3 py-1.5 text-sm font-semibold flex items-center gap-1 hover:bg-slate-50"
+                  onClick={() => { setDecisions(new Map()); updateSheet(activeSheet, { mapping: current.autoMapping }); }}>
+                  <RotateCcw size={14} /> {t.reset}
+                </button>
+              </div>
+            </div>
+            <div className="flex justify-between">
+              <button onClick={() => setStep('a')} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
+              <button onClick={() => setStep('c')} className="bg-indigo-600 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2">{t.next} <Arrow size={16} /></button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ===== C: product grouping ===== */}
+      {step === 'c' && current && classification && (() => {
+        const { base, applied } = classification;
+        const c = applied.counts;
+        const rowName = (r: number) => {
+          const idx = current.mapping.find((m) => m.field === 'name')?.index;
+          return idx === undefined ? `#${r + 1}` : String(current.rows[r]?.[idx] ?? '');
+        };
+        const uncertain = base.groups.map((g, i) => ({ g, i })).filter((x) => x.g.uncertain);
+        const variable = applied.groups.filter((g) => g.kind === 'variable');
+        const packs = applied.groups.filter((g) => g.kind === 'packs');
+        const composite = applied.groups.filter((g) => g.kind === 'composite');
+        return (
+          <div className="space-y-4">
+            <div className="flex justify-end"><SheetPicker /></div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="group-counts">
+              <Kpi n={c.simple} l={t.simple} />
+              <Kpi n={<>{c.variable} <span className="text-sm text-slate-500">→ {c.variants} {t.variants}</span></>} l={t.variable} />
+              <Kpi n={c.packs} l={t.packs} />
+              <Kpi n={c.composite} l={t.composite} />
+              <Kpi n={uncertain.filter((x) => !decisions.has(`${activeSheet}:${x.i}`)).length} l={t.uncertain} tone="text-amber-700" />
+            </div>
+
+            {uncertain.length > 0 && (
+              <Section title={t.uncertain} hint={t.decide}>
+                {uncertain.map(({ g, i }) => {
+                  const key = `${activeSheet}:${i}`;
+                  return (
+                    <div key={key} className="border border-amber-200 bg-amber-50 rounded-lg p-3 flex justify-between items-center flex-wrap gap-2 mb-2" data-testid="uncertain-group">
+                      <b>{g.rows.map(rowName).join(' · ')}</b>
+                      <div className="flex items-center gap-2 text-sm">
+                        <span className="text-slate-600">{g.uncertain!.reason}</span>
+                        <select className="border border-slate-200 rounded-md px-2 py-1 bg-white" value={decisions.get(key) ?? g.uncertain!.choices[0]}
+                          onChange={(e) => setDecisions((prev) => new Map(prev).set(key, e.target.value as GroupKind))}>
+                          {g.uncertain!.choices.map((k) => <option key={k} value={k}>{t.kinds[k]}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
+              </Section>
+            )}
+
+            {variable.length > 0 && (
+              <Section title={t.variableGroups}>
+                {variable.slice(0, LIST_LIMIT).map((g, gi) => (
+                  <div key={gi} className="border border-slate-200 rounded-lg mb-2 overflow-hidden" data-testid="variable-group">
+                    <div className="flex justify-between items-center bg-slate-50 px-3 py-2 border-b border-slate-200">
+                      <b>{g.name}</b>
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{(g.options ?? []).join(' · ')}</span>
+                    </div>
+                    <div className="px-3 py-2 text-sm text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+                      {g.rows.map((r, k) => <span key={r}>{(g.values?.[k] ?? []).filter(Boolean).join(' / ') || rowName(r)}</span>)}
+                    </div>
+                  </div>
+                ))}
+                {variable.length > LIST_LIMIT && <div className="text-sm text-slate-500">{t.more(variable.length - LIST_LIMIT)}</div>}
+              </Section>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {packs.length > 0 && (
+                <Section title={t.packsList}>
+                  <ul className="text-sm space-y-1">{packs.slice(0, LIST_LIMIT).map((g, k) => <li key={k}>{g.name}</li>)}</ul>
+                  {packs.length > LIST_LIMIT && <div className="text-sm text-slate-500 mt-1">{t.more(packs.length - LIST_LIMIT)}</div>}
+                </Section>
+              )}
+              {composite.length > 0 && (
+                <Section title={t.compositeList}>
+                  <ul className="text-sm space-y-1">{composite.slice(0, LIST_LIMIT).map((g, k) => <li key={k}>{g.name}</li>)}</ul>
+                  {composite.length > LIST_LIMIT && <div className="text-sm text-slate-500 mt-1">{t.more(composite.length - LIST_LIMIT)}</div>}
+                </Section>
+              )}
+              <Section title={t.how}>
+                <ul className="text-sm text-slate-600 list-disc ps-5 space-y-1">{t.howList.map((x) => <li key={x}>{x}</li>)}</ul>
+              </Section>
+            </div>
+
+            <div className="flex justify-between">
+              <button onClick={() => setStep('b')} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
+              <button disabled className="bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" title={t.nextPhase}>
+                <Layers size={16} /> {t.nextPhase}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+    </div>
+  );
+};
+
+const Kpi: React.FC<{ n: React.ReactNode; l: string; tone?: string }> = ({ n, l, tone = 'text-slate-900' }) => (
+  <div className="bg-white rounded-xl border border-slate-200 p-3">
+    <div className={`text-2xl font-bold ${tone}`}>{n}</div>
+    <div className="text-xs text-slate-500">{l}</div>
+  </div>
+);
+
+const Section: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
+  <div className="bg-white rounded-xl border border-slate-200 p-4">
+    <div className="flex justify-between items-center mb-3">
+      <h3 className="font-semibold flex items-center gap-2">
+        {hint ? <AlertTriangle size={16} className="text-amber-600" /> : <CheckCircle2 size={16} className="text-emerald-600" />} {title}
+      </h3>
+      {hint && <span className="text-sm text-slate-500">{hint}</span>}
+    </div>
+    {children}
+  </div>
+);
+
+export default AutoImportTab;

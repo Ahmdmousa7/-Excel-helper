@@ -124,7 +124,7 @@ describe('mapColumns — client sheets', () => {
 
   it('maps by header and by content', () => {
     expect(by['اسم الصنف'].field).toBe('name');
-    expect(by['Item Name'].field).not.toBe('name'); // name already taken by the Arabic column
+    expect(by['Item Name'].field).toBe('name_en'); // the Arabic column is the product name
     expect(by['الكود'].field).toBe('sku');
     expect(by['السعر'].field).toBe('retail_price');
     expect(by['التكلفه'].field).toBe('cost');
@@ -154,6 +154,18 @@ describe('mapColumns — client sheets', () => {
   it('one field per column, one column per field', () => {
     const fields = result.map((m) => m.field).filter(Boolean);
     expect(new Set(fields).size).toBe(fields.length);
+  });
+
+  it('an English-only name column is the product name when it is the only one', () => {
+    const m = mapColumns(['Item Name', 'Price'], [['Tea', 5], ['Coffee', 7]]);
+    expect(m[0].field).toBe('name');
+  });
+
+  it('a size column holds option values, and names the option', () => {
+    const headers = ['الاسم', 'الحجم', 'السعر'];
+    const rows = [['برجر', 'صغير', 22], ['برجر', 'كبير', 29]];
+    const m = mapColumns(headers, rows);
+    expect(m[1].field).toBe('option1_value');
   });
 
   it('a Pack SKU column never becomes the product SKU', () => {

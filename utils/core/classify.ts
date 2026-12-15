@@ -66,7 +66,11 @@ function filled(row: readonly unknown[], fields: FieldIndex, pattern: RegExp): b
   return Object.entries(fields).some(([k, idx]) => pattern.test(k) && cell(row, idx) !== '');
 }
 
-export function classifyProducts(rows: readonly (readonly unknown[])[], fields: FieldIndex): Classification {
+/**
+ * `headers`, when given, names an option after its column (`الحجم`) when the
+ * sheet has no separate option-name column.
+ */
+export function classifyProducts(rows: readonly (readonly unknown[])[], fields: FieldIndex, headers?: readonly string[]): Classification {
   const groups: ProductGroup[] = [];
   const assigned = new Set<number>();
   const nameOf = (r: number) => cell(rows[r], fields.name);
@@ -120,7 +124,7 @@ export function classifyProducts(rows: readonly (readonly unknown[])[], fields: 
       byParent.get(parent)!.push(r);
     });
     for (const [name, rs] of byParent) {
-      const options = optionKeys.map((k) => cell(rows[rs[0]], fields[k.replace('_value', '_name')]) || `خيار ${k[6]}`);
+      const options = optionKeys.map((k) => cell(rows[rs[0]], fields[k.replace('_value', '_name')]) || (headers && fields[k]?.length ? String(headers[fields[k]![0]] ?? '').trim() : '') || `خيار ${k[6]}`);
       const values = rs.map((r) => optionKeys.map((k) => cell(rows[r], fields[k])));
       groups.push({ kind: 'variable', name, rows: rs, options, values, why: 'أعمدة خيارات فيها قيم' });
       rs.forEach((r) => assigned.add(r));
@@ -179,6 +183,34 @@ export function classifyProducts(rows: readonly (readonly unknown[])[], fields: 
   });
 
   groups.sort((a, b) => a.rows[0] - b.rows[0]);
+  const counts = { simple: 0, packs: 0, variable: 0, variants: 0, composite: 0, uncertain: 0 };
+  for (const g of groups) {
+    counts[g.kind] += 1;
+    if (g.kind === 'variable') counts.variants += g.rows.length;
+    if (g.uncertain) counts.uncertain += 1;
+  }
+  return { groups, counts };
+}
+
+/**
+ * Apply the user's answer to an uncertain group: keep it as it is, or split a
+ * variable group into one simple product per row. Returns the new groups and
+ * recomputed counts; groups that were not asked about are untouched.
+ */
+export function applyDecisions(c: Classification, decisions: ReadonlyMap<number, GroupKind>, nameOfRow: (r: number) => string): Classification {
+  const groups: ProductGroup[] = [];
+  c.groups.forEach((g, i) => {
+    const choice = decisions.get(i);
+    if (!g.uncertain || !choice || choice === g.kind) {
+      groups.push(choice && g.uncertain ? { ...g, uncertain: undefined } : g);
+      return;
+    }
+    if (choice === 'simple') {
+      for (const r of g.rows) groups.push({ kind: 'simple', name: nameOfRow(r), rows: [r], why: 'قرارك: منتجات بسيطة' });
+    } else {
+      groups.push({ ...g, kind: choice, uncertain: undefined, why: 'قرارك' });
+    }
+  });
   const counts = { simple: 0, packs: 0, variable: 0, variants: 0, composite: 0, uncertain: 0 };
   for (const g of groups) {
     counts[g.kind] += 1;

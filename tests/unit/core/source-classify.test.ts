@@ -90,6 +90,13 @@ describe('classifyProducts', () => {
     expect(c.groups[1].kind).toBe('simple');
   });
 
+  it('options take the name of their column when there is no option-name column', () => {
+    const headers = ['الاسم', 'الحجم', 'السعر'];
+    const rows = [['برجر', 'صغير', 22], ['برجر', 'كبير', 29]];
+    const c = classifyProducts(rows, toFieldIndex(mapColumns(headers, rows)), headers);
+    expect(c.groups[0]).toMatchObject({ kind: 'variable', name: 'برجر', options: ['الحجم'], values: [['صغير'], ['كبير']] });
+  });
+
   it('Salla rows: خيار rows belong to the منتج above; a منتج alone is simple', () => {
     const c = classify(['النوع', 'الاسم', 'السعر'], [
       ['منتج', 'تيشيرت', 50], ['خيار', 'أسود', 50], ['خيار', 'أبيض', 50], ['منتج', 'كاب', 30],

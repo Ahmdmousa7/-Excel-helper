@@ -30,6 +30,7 @@ const WebScraperTab = lazy(() => import('./components/WebScraperTab'));
 const OcrTab = lazy(() => import('./components/OcrTab'));
 const GoogleSheetsTab = lazy(() => import('./components/GoogleSheetsTab'));
 const FileValidationTab = lazy(() => import('./components/FileValidationTab'));
+const AutoImportTab = lazy(() => import('./components/AutoImportTab'));
 const VariableBalanceTabV2 = lazy(() => import('./components/VariableBalanceTabV2'));
 const UnpivotTab = lazy(() => import('./components/UnpivotTab'));
 const SmartLookupTab = lazy(() => import('./components/SmartLookupTab'));
@@ -54,7 +55,7 @@ import {
   Image as ImageIcon, Scissors, FileImage, Zap, QrCode, FileText, RefreshCw, AlertTriangle, 
   Package, Globe, ScanText, ChevronRight, Hexagon, Palette, ChevronLeft, Info, HelpCircle, RotateCcw,
   Languages, PanelBottomOpen, PanelBottomClose, Terminal, Store, Network, Link as LinkIcon, ArrowRight, UserPlus, Home, Mic, MicOff, ShieldCheck, ArrowDownRight, Search, Bot, Building2, Lightbulb,
-  Eraser, GitCompare, Filter, Combine, SplitSquareHorizontal, Loader2
+  Eraser, GitCompare, Filter, Combine, SplitSquareHorizontal, Loader2, Wand2
 } from 'lucide-react';
 
 declare let google: any;
@@ -383,6 +384,7 @@ const App: React.FC = () => {
 
   const tabs = [
     { id: -1, title: t.tabs.home, icon: <Home size={18} />, description: t.toolInfo.home.desc, instructions: t.toolInfo.home.instr, component: <HomeTab onNavigate={setActiveTab} recentFiles={recentFiles} onLoadGSheet={handleGSheetLoad} fileData={fileData} /> },
+    { id: 40, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 23, title: t.tabs.smartLookup, icon: <Search size={18} />, description: t.toolInfo.smartLookup.desc, instructions: t.toolInfo.smartLookup.instr, component: <SmartLookupTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 0, title: t.tabs.translator, icon: <Layers size={18} />, description: t.toolInfo.translator.desc, instructions: t.toolInfo.translator.instr, component: <TranslateTab fileData={fileData} addLog={addLog} keyCount={keyCount} onReset={handleReset} googleClientId={googleClientId} /> },
     { id: 16, title: t.tabs.fileValidation, icon: <ShieldCheck size={18} />, description: t.toolInfo.fileValidation.desc, instructions: t.toolInfo.fileValidation.instr, component: <FileValidationTab fileData={fileData} addLog={addLog} onReset={handleReset} /> }, 
@@ -410,6 +412,7 @@ const App: React.FC = () => {
 
   const menuGroups = [
     { title: 'Dashboard', items: [-1] },
+    { title: 'Rewaa Helper', items: [40] },
     { title: 'New Solid Data Tools', items: [30, 31, 32, 33, 34] },
     { title: t.menu.excelTools, items: [23, 16, 0, 22, 2, 14, 5, 13, 4] },
     { title: t.menu.aiTools, items: [12, 3] }, 
@@ -432,7 +435,7 @@ const App: React.FC = () => {
   }, [searchQuery, language]); // Re-run when search or language changes
 
   const activeTabObj = tabs.find(t => t.id === activeTab);
-  const isExcelTool = [0, 2, 4, 5, 13, 14, 16, 22, 23, 30, 31, 32, 33, 34].includes(activeTab);
+  const isExcelTool = [0, 2, 4, 5, 13, 14, 16, 22, 23, 30, 31, 32, 33, 34, 40].includes(activeTab);
 
   return (
     <div className="flex h-screen bg-slate-50 font-sans text-slate-900 overflow-hidden" dir={language === 'ar' ? 'rtl' : 'ltr'}>

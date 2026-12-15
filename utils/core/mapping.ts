@@ -286,7 +286,7 @@ function contentOnly(p: ColumnProfile): [TargetField, number, Reason] | null {
 // --- Mapping -----------------------------------------------------------------
 
 export type Reason =
-  | 'header' | 'header-close' | 'template' | 'saved' | 'numbered'
+  | 'header' | 'header-close' | 'template' | 'saved' | 'numbered' | 'manual'
   | 'numbers' | 'barcode-digits' | 'urls' | 'tax-codes' | 'yes-no' | 'arabic-text' | 'english-text' | 'unique-values'
   | 'empty' | 'row-number' | 'unknown';
 
@@ -301,6 +301,9 @@ export interface ColumnMapping {
 }
 
 export const HIGH_CONFIDENCE = 0.85;
+
+/** Headers of a column that holds variant option values (`صغير`, `أحمر`). */
+const OPTION_HEADERS = new Set(['الحجم', 'حجم', 'المقاس', 'مقاس', 'اللون', 'لون', 'النكهه', 'size', 'color', 'colour', 'flavor', 'flavour'].map((h) => normalizeArabicHeader(h)));
 export const MIN_CONFIDENCE = 0.6;
 
 export interface MapOptions {
@@ -336,10 +339,22 @@ export function mapColumns(headers: readonly unknown[], rows: readonly (readonly
       continue;
     }
     for (const [field, hs] of headerScores(header)) {
-      const [score, why] = contentAdjust(field, opts.fromTemplate && hs === 1 ? 1 : hs, profile);
+      const [adjusted, why] = contentAdjust(field, opts.fromTemplate && hs === 1 ? 1 : hs, profile);
+      let score = adjusted;
       const reasons: Reason[] = [opts.fromTemplate && hs === 1 ? 'template' : hs === 1 ? 'header' : 'header-close'];
+      if (field === 'name' && profile.latin >= 0.6 && profile.arabic < 0.2) {
+        // An English-only name column: the Arabic one should be the product
+        // name, and this one the alternate name.
+        score *= 0.9;
+        // Below the 0.9 of `name`, so a sheet with only this column still gets a product name.
+        candidates.push({ col: index, field: 'name_en', score: Math.min(1, hs) * 0.85, reasons: [reasons[0], 'english-text'] });
+      }
       if (why) reasons.push(why);
       candidates.push({ col: index, field, score, reasons });
+    }
+    // A size / colour column holds the values of a variant option.
+    if (OPTION_HEADERS.has(normalizeArabicHeader(header)) && profile.filled > 0 && profile.numeric < 0.5) {
+      candidates.push({ col: index, field: 'option1_value', score: 0.8, reasons: ['header-close'] });
     }
     const guess = contentOnly(profile);
     if (guess) candidates.push({ col: index, field: guess[0], score: guess[1], reasons: [guess[2]] });
@@ -361,6 +376,41 @@ export function mapColumns(headers: readonly unknown[], rows: readonly (readonly
     return { index, header, field: null, confidence: 0, reasons, profile };
   });
 }
+
+/**
+ * The user picks a field for a column. Any other column holding that field
+ * loses it, so a field still belongs to at most one column.
+ */
+export function setColumnField(mapping: readonly ColumnMapping[], index: number, field: TargetField | null): ColumnMapping[] {
+  return mapping.map((m) => {
+    if (m.index === index) return { ...m, field, confidence: field ? 1 : 0, reasons: field ? ['manual'] : ['manual'] };
+    if (field && m.field === field) return { ...m, field: null, confidence: 0, reasons: ['manual'] };
+    return m;
+  });
+}
+
+/** A field's display name; numbered fields read "Pack 2 — SKU", "خيار 1 — القيمة". */
+export function fieldLabel(field: TargetField, lang: 'ar' | 'en'): string {
+  if (field in FIELD_LABELS) return FIELD_LABELS[field as BaseField][lang];
+  const m = /^(pack|option|ingredient)(\d+)_(.+)$/.exec(field);
+  if (!m) return field;
+  const [, group, n, part] = m;
+  const groups = { pack: { ar: 'حزمة', en: 'Pack' }, option: { ar: 'خيار', en: 'Option' }, ingredient: { ar: 'مكوّن', en: 'Ingredient' } } as const;
+  const parts: Record<string, { ar: string; en: string }> = {
+    label: { ar: 'الاسم', en: 'label' }, size: { ar: 'الحجم', en: 'size' }, sku: { ar: 'الرمز', en: 'SKU' },
+    barcode: { ar: 'الباركود', en: 'barcode' }, price: { ar: 'سعر البيع', en: 'retail price' }, buy_price: { ar: 'سعر الشراء', en: 'buy price' },
+    sellable: { ar: 'قابل للبيع', en: 'sellable' }, purchasable: { ar: 'قابل للشراء', en: 'purchasable' },
+    name: { ar: 'الاسم', en: 'name' }, value: { ar: 'القيمة', en: 'value' }, rate: { ar: 'المقدار', en: 'rate' },
+  };
+  return `${groups[group as keyof typeof groups][lang]} ${n} — ${parts[part]?.[lang] ?? part}`;
+}
+
+/** Every field the mapping dropdown offers: base fields, then packs 1–3 and options 1–3. */
+export const PICKABLE_FIELDS: readonly TargetField[] = [
+  ...(Object.keys(FIELD_LABELS) as BaseField[]),
+  ...[1, 2, 3].flatMap((n) => (['label', 'size', 'sku', 'barcode', 'price'] as const).map((p) => `pack${n}_${p}` as NumberedField)),
+  ...[1, 2, 3].flatMap((n) => (['name', 'value'] as const).map((p) => `option${n}_${p}` as NumberedField)),
+];
 
 /** `{ field: [columnIndex] }`, the shape `validateRows` and the exporters use. */
 export function toFieldIndex(mapping: readonly ColumnMapping[]): Record<string, number[]> {
