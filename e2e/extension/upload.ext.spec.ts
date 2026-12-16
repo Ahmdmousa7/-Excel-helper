@@ -1,6 +1,7 @@
 /**
- * Phase 5 in the real extension: Zoho task → backdoor link → login → plan →
- * upload → rejected rows → Zoho note with attachments.
+ * Phases 5 and 6 in the real extension: Zoho task → backdoor link → login →
+ * plan → upload → rejected rows → Zoho note with attachments; and the
+ * manufactured products (recipes) created one request each, then matched.
  *
  * Zoho, Cognito, the platform and S3 are fakes (Playwright routes). Synthetic
  * data only; nothing leaves the machine.
@@ -15,7 +16,8 @@ const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url
 const LINK = `https://platform.rewaatech.com/magic-link-login?code=${b64url({ alg: 'none' })}.${b64url({ email: 'owner@demo.test', exp: Math.floor(Date.now() / 1000) + 7200 })}.sig`;
 const TASK_URL = 'https://crm.zoho.com/crm/org123/tab/CustomModule41/456';
 
-interface Variant { id: number; productId: number; sku: string; productName: string; name?: string; retailPrice?: number; taxType?: string; productType?: string; createdAt: string }
+interface Variant { id: number; productId: number; sku: string; productName: string; name?: string; retailPrice?: number; taxType?: string; productType?: string; createdAt: string; cost?: number; sourcing?: string }
+interface Detail { id: number; name: string; category: { id: number; name: string } | null; variants: { id: number; sku: string; sourcing: string; ingredients: { productSku: string; quantity: number; unit: string }[]; locations: { locationId: number; retailPrice: string; tax: { code: string } }[] }[] }
 
 interface World {
   variants: Variant[];
@@ -27,6 +29,10 @@ interface World {
   lastFile: Buffer | null;
   taskVat: string;
   deleted: number[];
+  /** Phase 6: products by id as GET /products/{id} returns them, the bodies posted, the categories. */
+  details: Map<number, Detail>;
+  posted: Record<string, unknown>[];
+  categories: { id: number; name: string }[];
 }
 
 const test = base.extend<{ ctx: BrowserContext; extId: string; world: World }>({
@@ -38,6 +44,7 @@ const test = base.extend<{ ctx: BrowserContext; extId: string; world: World }>({
         { id: 2, productId: 2, sku: 'OLD-1', productName: 'قديم', retailPrice: 3, taxType: 'S', createdAt: '2020-01-01T00:00:00Z' },
       ],
       vat: '300000000000003', taxId: 1, notes: [], imports: [], bulk: [], lastFile: null, taskVat: '', deleted: [],
+      details: new Map(), posted: [], categories: [{ id: 1, name: 'مشروبات ساخنة | Hot drinks' }],
     });
   },
   ctx: async ({ world }, use) => {
@@ -173,11 +180,39 @@ async function fakePlatform(ctx: BrowserContext, w: World) {
       return json(route, { importStarted: true });
     }
     if (p === '/api/inventory-service/products/import/progress') return json(route, { processedRows: 999, importResultUrl: 'https://s3.ap-south-1.amazonaws.com/fake-bucket/result.csv' });
+    // Phase 6: the "new product" form's requests.
+    if (p === '/api/inventory-service/categories') {
+      if (m === 'POST') { const c = { id: nextId++, name: req.postDataJSON().name }; w.categories.push(c); return json(route, { data: c }, 201); }
+      return json(route, { data: w.categories });
+    }
+    if (p === '/api/inventory-service/products' && m === 'POST') {
+      const b = req.postDataJSON();
+      w.posted.push(b);
+      const v = b.variants[0];
+      if (w.variants.some((x) => x.sku === v.sku)) return json(route, { message: `Sku must be unique: ${v.sku}` }, 400);
+      const ids = new Map(w.variants.map((x) => [x.id, x.sku]));
+      if ((v.ingredients ?? []).some((x: { ingredientVariantId: number }) => !ids.has(x.ingredientVariantId))) return json(route, { message: 'Something went wrong' }, 500);
+      const productId = nextId++; const variantId = nextId++;
+      w.variants.push({ id: variantId, productId, sku: v.sku, productName: b.name, productType: 'simple', sourcing: v.sourcing, cost: v.locations[0].cost, createdAt: new Date().toISOString() });
+      w.details.set(productId, {
+        id: productId, name: b.name, category: w.categories.find((c) => c.id === b.categoryId) ?? null,
+        variants: [{ id: variantId, sku: v.sku, sourcing: v.sourcing,
+          ingredients: (v.ingredients ?? []).map((x: { ingredientVariantId: number; quantity: number; unit: string }) => ({ productSku: ids.get(x.ingredientVariantId)!, quantity: x.quantity, unit: x.unit })),
+          locations: [{ locationId: 1, retailPrice: String(v.locations[0].retailPrice), tax: { code: v.locations[0].taxId === 1 ? 'S' : 'VATEX-SA-OOS' } }] }],
+      });
+      return json(route, { data: { id: productId, variants: [{ id: variantId }] } }, 201);
+    }
+    const one = p.match(/^\/api\/inventory-service\/products\/(\d+)$/);
+    if (one && m === 'GET') {
+      const d = w.details.get(Number(one[1]));
+      return d ? json(route, { data: d }) : json(route, { message: 'not found' }, 404);
+    }
     if (p === '/api/inventory-service/bulk-update-variants') {
       const b = req.postDataJSON();
       // Like the live platform: every row needs a numeric taxId.
       if (b.products.some((x: { taxId?: unknown }) => typeof x.taxId !== 'number')) return json(route, { message: 'products.0.taxId must be a number conforming to the specified constraints' }, 400);
       w.bulk.push(...b.products);
+      for (const x of b.products) for (const d of w.details.values()) for (const v of d.variants) if (v.id === x.productVariantId) v.locations[0].retailPrice = String(x.retailPrice);
       return json(route, { successCount: b.products.length, errors: [] });
     }
     return json(route, { message: `fake platform: ${m} ${p}` }, 404);
@@ -368,4 +403,163 @@ test('phase 5: dry run reads everything and changes nothing', async ({ ctx, extI
   expect(world.notes).toEqual([]);
   expect(world.bulk).toEqual([]);
   expect(world.variants).toHaveLength(2);
+});
+
+// ---------------- Phase 6: manufactured products ----------------
+
+function recipeWorkbook(): Buffer {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['اسم المادة الخام + اسم الوحدة المستخدمة', 'الرقم التعريفي للمنتج (SKU)', 'سعر التكلفة غير شامل الضريبة للوحدة', 'الكمية حسب الوحدة المستخدمة', 'الفئة', 'الضريبة'],
+    ['إسبريسو (شوت)', 'RM-1', 1.5, 1, 'خام', 'S'],
+    ['حليب (مل)', 'RM-2', 0.01, 1, 'خام', 'S'],      // the account has another cost → reported
+    ['شاي (كيس)', 'RM-3', 0.3, 1, 'خام', 'S'],       // new → created
+  ]), 'المواد الخام');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['اسم المنتج المجمع', 'رمز المنتج المجمع', 'فئة المنتج', 'سعر البيع', 'الرمز التعريفي للمادة الخام رقم 1', 'مقدار الاستخدام من المادة 1', 'الرمز التعريفي للمادة الخام رقم 2', 'مقدار الاستخدام من المادة 2'],
+    ['لاتيه', 'M-1', 'مشروبات ساخنة', 16, 'RM-1', 2, 'RM-2', 200],
+    ['شاي', 'M-2', 'مشروبات ساخنة', 5, 'RM-3', null, null, null],   // no quantity → fixed on screen
+    ['موكا مثلجة', 'M-3', 'مشروبات باردة', 19, 'RM-1', 1, 'RM-1', 1], // repeated → merged; new category
+    ['كابتشينو', 'M-4', 'مشروبات ساخنة', 15, 'RM-1', 2, null, null],  // exists, same recipe → price + tax
+    ['فلات وايت', 'M-5', 'مشروبات ساخنة', 17, 'RM-1', 3, null, null], // exists, other recipe → left
+  ]), 'المنتج النهائي');
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+}
+
+/** The account before phase 6: RM-1, RM-2 (cost 0.02), M-4 (same recipe), M-5 (other recipe). */
+function seedRecipes(w: World) {
+  const t0 = '2020-01-01T00:00:00Z';
+  w.variants.push(
+    { id: 11, productId: 11, sku: 'RM-1', productName: 'إسبريسو', cost: 1.5, sourcing: 'purchased', createdAt: t0 },
+    { id: 12, productId: 12, sku: 'RM-2', productName: 'حليب', cost: 0.02, sourcing: 'purchased', createdAt: t0 },
+    { id: 14, productId: 14, sku: 'M-4', productName: 'كابتشينو', cost: 3, sourcing: 'produced', createdAt: t0 },
+    { id: 15, productId: 15, sku: 'M-5', productName: 'فلات وايت', cost: 3, sourcing: 'produced', createdAt: t0 },
+  );
+  const loc = (price: number) => [{ locationId: 1, retailPrice: String(price), tax: { code: 'S' } }];
+  w.details.set(14, { id: 14, name: 'كابتشينو', category: w.categories[0], variants: [{ id: 14, sku: 'M-4', sourcing: 'produced', ingredients: [{ productSku: 'RM-1', quantity: 2, unit: 'piece' }], locations: loc(12) }] });
+  w.details.set(15, { id: 15, name: 'فلات وايت', category: w.categories[0], variants: [{ id: 15, sku: 'M-5', sourcing: 'produced', ingredients: [{ productSku: 'RM-1', quantity: 2, unit: 'piece' }], locations: loc(17) }] });
+}
+
+async function toRecipes(page: Page, extId: string, ar = false) {
+  if (ar) await page.addInitScript(() => localStorage.setItem('app_lang', 'ar'));
+  const app = new AppShell(page);
+  await app.goto(`chrome-extension://${extId}/index.html`);
+  await app.openToolMatching(ar ? /تجهيز ملف منتجات/ : /Auto Import/);
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'منيو التجربة.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: recipeWorkbook() });
+  await expect(page.getByTestId('recipe-step')).toBeVisible({ timeout: 30_000 });
+}
+
+async function recipeConnect(page: Page, save = 'Save') {
+  await page.getByTestId('recipe-to-plan').click();
+  await page.getByTestId('recipe-connect').click();
+  await expect(page.getByTestId('rconn-login')).toHaveAttribute('data-state', 'error');
+  await page.locator('#recipe-client-id').fill('e2e-client');
+  await page.getByRole('button', { name: save, exact: true }).click();
+  await expect(page.getByTestId('rconn-products')).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
+}
+
+test('phase 6: recipes are checked, fixed, created one by one, matched and noted', async ({ ctx, extId, world }) => {
+  seedRecipes(world);
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  await toRecipes(page, extId);
+
+  // A. The layout and the checks; the two fixes clear the blocking errors.
+  await expect(page.getByTestId('recipe-layout')).toContainText('المنتج النهائي');
+  await expect(page.getByTestId('issue-no-qty')).toBeVisible();
+  await expect(page.getByTestId('issue-dup-ing')).toBeVisible();
+  await page.getByTestId('fix-qty-M-2-0').fill('1');
+  await page.getByTestId('fix-merge').click();
+  await expect(page.getByTestId('issue-no-qty')).toHaveCount(0);
+  await expect(page.getByTestId('issue-dup-ing')).toHaveCount(0);
+
+  // B. Connect and plan: 1 new raw, 1 new category, 2 existing, 1 cost difference; VAT → S.
+  await recipeConnect(page);
+  await expect(page.getByTestId('plan-raws')).toContainText('1 of 3');
+  await expect(page.getByTestId('plan-cats')).toContainText('مشروبات باردة');
+  await expect(page.getByTestId('plan-existing')).toContainText('2 manufactured');
+  await expect(page.getByTestId('plan-costdiff')).toContainText('1 raw');
+  await expect(page.getByTestId('recipe-dry')).toBeChecked();
+  await page.getByTestId('recipe-dry').uncheck();
+  await page.getByTestId('recipe-first').uncheck();
+  await page.getByTestId('recipe-start').click();
+
+  // C. Result.
+  await expect(page.getByTestId('recipe-note')).toBeVisible({ timeout: 60_000 });
+  const posted = world.posted.map((b) => (b.variants as { sku: string; sourcing: string }[])[0]).map((v) => `${v.sku}:${v.sourcing}`);
+  expect(posted).toEqual(['RM-3:purchased', 'M-1:produced', 'M-2:produced', 'M-3:produced']);
+  const m3 = world.posted[3];
+  expect(m3.categoryId).toBe(world.categories.find((c) => c.name === 'مشروبات باردة')!.id);
+  expect((m3.variants as { ingredients: unknown[] }[])[0].ingredients).toEqual([{ ingredientVariantId: 11, quantity: 2, unit: 'piece', yieldPercentage: 100 }]);
+  expect(world.bulk).toEqual([{ productVariantId: 14, retailPrice: 15, taxId: 1 }]);
+  await expect(page.getByTestId('recipe-left')).toContainText('M-5');
+  await expect(page.getByTestId('recipe-match')).toContainText('4/4');
+  const note = page.getByTestId('recipe-note-text');
+  await expect(note).toHaveValue(/⚠️ رفع المنتجات المصنّعة – يحتاج مراجعة/);
+  await expect(note).toHaveValue(/1 منتج موجود في الحساب بوصفة مختلفة/);
+  await expect(note).toHaveValue(/1 مادة خام تكلفتها في الملف تختلف عن الحساب/);
+  await expect(note).toHaveValue(/منتجات مصنّعة بالوصفات: 3 من 3/);
+  const [report] = await Promise.all([page.waitForEvent('download'), page.getByTestId('recipe-report').click()]);
+  const wb = XLSX.read(await (await import('node:fs/promises')).readFile(await report.path()), { type: 'buffer' });
+  expect(wb.SheetNames).toEqual(['الملخص', 'مقارنة المنتجات', 'مقارنة المكونات', 'ما تغيّر']);
+
+  await page.getByTestId('recipe-post').click();
+  await expect(page.getByTestId('recipe-post')).toHaveText('Note added ✓');
+  expect(world.notes).toHaveLength(1);
+  expect(world.notes[0].title).toBe('رفع المنتجات المصنّعة');
+  expect(world.notes[0].attachments[0]).toMatch(/^manufactured-report-T-1042-/);
+
+  // Re-running is safe: the account is read again, nothing new is created.
+  await page.getByRole('button', { name: 'Back' }).last().click();
+  await expect(page.getByTestId('plan-create')).toContainText('0 new');
+});
+
+test('phase 6: a dry run reads and writes nothing; first-N creates only N', async ({ ctx, extId, world }) => {
+  seedRecipes(world);
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  await toRecipes(page, extId);
+  await page.getByTestId('fix-qty-M-2-0').fill('1');
+  await page.getByTestId('fix-merge').click();
+  await recipeConnect(page);
+  await page.getByTestId('recipe-start').click();
+  await expect(page.getByTestId('recipe-note')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('recipe-note-text')).toHaveValue(/^🧪 رفع المنتجات المصنّعة – تجربة فقط/);
+  await expect(page.getByTestId('recipe-post')).toHaveCount(0);
+  expect(world.posted).toEqual([]);
+  expect(world.bulk).toEqual([]);
+  expect(world.categories).toHaveLength(1);
+
+  // First 1 only, for real.
+  await page.getByRole('button', { name: 'Back' }).last().click();
+  await page.getByTestId('recipe-dry').uncheck();
+  await page.getByTestId('recipe-first-n').fill('1');
+  await page.getByTestId('recipe-start').click();
+  await expect(page.getByTestId('recipe-note')).toBeVisible({ timeout: 30_000 });
+  expect(world.posted.map((b) => (b.variants as { sku: string }[])[0].sku)).toEqual(['M-1']);
+});
+
+test('phase 6: screenshots (Arabic)', async ({ ctx, extId, world }) => {
+  test.skip(!process.env.SHOTS, 'only with SHOTS=<dir>');
+  const dir = process.env.SHOTS!;
+  seedRecipes(world);
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 1400, height: 1500 });
+  await toRecipes(page, extId, true);
+  await page.getByTestId('recipe-table').locator('tbody tr').first().click();
+  await page.screenshot({ path: path.join(dir, 'real6-a.png'), fullPage: true });
+  await page.getByTestId('fix-qty-M-2-0').fill('1');
+  await page.getByTestId('fix-merge').click();
+  await recipeConnect(page, 'حفظ');
+  await page.getByTestId('recipe-dry').uncheck();
+  await page.getByTestId('recipe-first').uncheck();
+  await page.screenshot({ path: path.join(dir, 'real6-b.png'), fullPage: true });
+  await page.getByTestId('recipe-start').click();
+  await expect(page.getByTestId('recipe-note')).toBeVisible({ timeout: 60_000 });
+  await page.setViewportSize({ width: 1400, height: 1900 });
+  await page.screenshot({ path: path.join(dir, 'real6-c.png'), fullPage: true });
 });

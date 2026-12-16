@@ -21,11 +21,10 @@ import {
   existingReport, matchExisting, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp,
   NO_CHOICES, type AccountProduct, type UploadChoices, type UploadStep as PlanStep,
 } from '../utils/core/upload';
-import { findBackdoorLink, linkInfo } from '../utils/core/backdoor';
 import { isValidVatNumber } from '../utils/core/tax';
-import { isExtension, zohoTaskTabs, adminToken, getPlatformClientId, setPlatformClientId, detectPlatformClientId, type ZohoTaskTab } from '../services/rewaa/chromeBridge';
-import { Zoho, tabTransport, MAX_NOTE_ATTACHMENTS, type ZohoTask, type ZohoFile } from '../services/rewaa/zoho';
-import { loginWithLink, adminBacklink, Platform, type Variant } from '../services/rewaa/platform';
+import { isExtension, zohoTaskTabs, setPlatformClientId, type ZohoTaskTab } from '../services/rewaa/chromeBridge';
+import { MAX_NOTE_ATTACHMENTS, type ZohoFile } from '../services/rewaa/zoho';
+import { connectAccount, NeedClientId, type Conn, type ConnStep, type Dot } from '../services/rewaa/connect';
 import { runUpload, dryRunUpload, addedRows, type RunEvent, type RunOutput, type StepState, type Rejected } from '../services/rewaa/runUpload';
 import { summaryJpeg } from '../services/summaryImage';
 import { rowsWorkbook, workbookBytes } from '../services/outputWorkbook';
@@ -52,19 +51,6 @@ interface Props {
   onFixTax: () => void;
 }
 
-type ConnStep = 'task' | 'link' | 'login' | 'settings' | 'products';
-type Dot = 'wait' | 'run' | 'done' | 'error';
-
-interface Conn {
-  task: ZohoTask;
-  zoho: Zoho;
-  platform: Platform;
-  platformVat: string;
-  taxCode: string;
-  branches: string[];
-  products: AccountProduct[];
-  variants: Variant[];
-}
 
 const T = {
   ar: {
@@ -246,47 +232,22 @@ const UploadStep: React.FC<Props> = (p) => {
     const tabInfo = tasks.find((x) => x.tabId === taskTab);
     if (!tabInfo) return;
     setConnErr(''); setConn(null); setNeedClientId(false); setChoices(NO_CHOICES); setOut(null); setPosted(false);
-    const d: Record<ConnStep, Dot> = { task: 'run', link: 'wait', login: 'wait', settings: 'wait', products: 'wait' };
-    const set = (k: ConnStep, v: Dot) => { d[k] = v; setDots({ ...d }); };
+    const d: Record<ConnStep, Dot> = { task: 'wait', link: 'wait', login: 'wait', settings: 'wait', products: 'wait' };
     setDots({ ...d });
-    let step: ConnStep = 'task';
     try {
-      const zoho = new Zoho(tabTransport(tabInfo.tabId));
-      const task = await zoho.task(tabInfo.recordId);
-      if (!task.email) throw new Error(p.lang === 'ar' ? 'التاسك ما فيه Super admin email' : 'The task has no Super admin email');
-      set('task', 'done'); step = 'link'; set('link', 'run');
-      const notes = await zoho.notes(task.id);
-      const found = findBackdoorLink(notes, task.email);
-      let link = found.found?.link;
-      if (!link) {
-        // A dry run changes nothing — not even the admin site's backdoor access.
-        if (dry) throw new Error(`${t.linkProblem[found.problem]} ${t.linkHelpDry}`.trim());
-        const admin = await adminToken().catch(() => null);
-        if (!admin) throw new Error(`${t.linkProblem[found.problem]} ${t.linkHelp}`.trim());
-        link = await adminBacklink(task.email, admin);
-        const exp = linkInfo(link)?.exp;
-        await zoho.addNote(task.id, `🔑 رابط الدخول (Backdoor)${exp ? ` – صالح حتى ${arStamp(new Date(exp))}` : ''}`, link);
-      }
-      set('link', 'done'); step = 'login'; set('login', 'run');
-      let cid = await getPlatformClientId();
-      if (!cid) { cid = await detectPlatformClientId(); if (cid) await setPlatformClientId(cid); }
-      if (!cid) { setNeedClientId(true); throw new Error(t.clientId); }
-      const platform = await loginWithLink(link, task.email, cid);
-      set('login', 'done'); step = 'settings'; set('settings', 'run');
-      const [platformVat, cfg, locations] = await Promise.all([platform.vatNumber(), platform.taxConfig(), platform.locations().catch(() => [])]);
-      const branches = locations.map((l) => String(l.name ?? '').trim()).filter(Boolean);
-      set('settings', 'done'); step = 'products'; set('products', 'run');
-      const variants = await platform.allVariants();
-      const products: AccountProduct[] = variants.map((v) => ({ id: v.id, sku: v.sku ?? '', name: [v.productName, v.name && v.name !== v.productName ? v.name : ''].filter(Boolean).join(' | '), barcode: v.barcode, price: v.retailPrice ?? null, taxType: v.taxType, altNames: [v.productName ?? '', v.name ?? ''].filter(Boolean) }));
-      set('products', 'done');
-      const taskVat = isValidVatNumber(task.vat) ? task.vat : '';
-      setConn({ task, zoho, platform, platformVat, taxCode: String(cfg.value.tax?.code ?? ''), branches, products, variants });
-      setCopyVat(!taskVat && isValidVatNumber(platformVat));
-      p.onAccount({ taskVat, platformVat: isValidVatNumber(platformVat) ? platformVat : '', branches });
-      if (task.ownerId) void zoho.mention(task.ownerId, task.ownerName).then(setMention);
-      p.addLog(`${task.name}: ${fmt(variants.length)} products in the account`, 'info');
+      const c = await connectAccount(tabInfo, {
+        dry,
+        text: { noEmail: p.lang === 'ar' ? 'التاسك ما فيه Super admin email' : 'The task has no Super admin email', noLink: (pr, isDry) => `${t.linkProblem[pr]} ${isDry ? t.linkHelpDry : t.linkHelp}`.trim() },
+        onStep: (k, v) => { d[k] = v; setDots({ ...d }); },
+      });
+      const taskVat = isValidVatNumber(c.task.vat) ? c.task.vat : '';
+      setConn(c);
+      setCopyVat(!taskVat && isValidVatNumber(c.platformVat));
+      p.onAccount({ taskVat, platformVat: isValidVatNumber(c.platformVat) ? c.platformVat : '', branches: c.branches });
+      if (c.task.ownerId) void c.zoho.mention(c.task.ownerId, c.task.ownerName).then(setMention);
+      p.addLog(`${c.task.name}: ${fmt(c.variants.length)} products in the account`, 'info');
     } catch (e) {
-      set(step, 'error');
+      if (e instanceof NeedClientId) { setNeedClientId(true); setConnErr(t.clientId); return; }
       const msg = (e as Error).message;
       setConnErr(msg === 'email-mismatch' ? (p.lang === 'ar' ? 'إيميل الرابط غير إيميل التاسك — ما نكمل.' : 'The link email is not the task email — stopped.') : msg);
       p.addLog(`Connect: ${msg}`, 'error');

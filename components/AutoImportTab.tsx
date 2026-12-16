@@ -10,6 +10,9 @@
  *
  * Then phase 3 (ReviewStep): check & fix, tax.
  *
+ * A menu with recipes (manufactured products) takes its own path — phase 6,
+ * RecipeStep — unless the user chooses to treat it as an ordinary file.
+ *
  * All decisions come from utils/core (tested there); this file only shows them
  * and records the user's edits. Output files and upload are the next phases.
  */
@@ -30,6 +33,8 @@ import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState 
 import OutputStep, { type BuiltOutputs } from './OutputStep';
 import UploadStep, { type AccountInfo } from './UploadStep';
 import type { CheckRun } from '../utils/core/review';
+import { detectRecipes, type RecipeFile } from '../utils/core/recipes';
+import RecipeStep from './RecipeStep';
 
 interface Props {
   fileData?: FileData | null;
@@ -77,6 +82,7 @@ const T = {
     decide: 'الأداة مو متأكدة — اختر', variableGroups: 'المنتجات المتعددة', packsList: 'بسيط مع حزم', compositeList: 'المنتجات المركّبة',
     more: (n: number) => `+ ${n} أخرى`, next: 'التالي', back: 'رجوع', nextPhase: 'التالي: الفحص والإصلاح',
     phases: [['الملف', 'رفع'], ['فهم الملف', 'الشيتات · الأعمدة · التقسيم'], ['الفحص والإصلاح', 'القواعد + الضريبة'], ['المراجعة', 'الملفات الناتجة'], ['الرفع', 'والنتيجة']],
+    recipeBanner: 'الملف فيه وصفات (منتجات مصنّعة بمكوناتها).', recipeOpen: 'افتح مسار المنتجات المصنّعة',
     how: 'كيف قسّمت؟',
     howList: ['أعمدة مكونات → مركّب', 'صف منتج تحته صفوف خيار (سلة) → متعدد', 'عمود خيار فيه قيمة → متعدد', 'أعمدة حزمة → بسيط مع حزم', 'نفس الاسم + كلمة حجم أو حار/بارد → متعدد', 'غير كذا → بسيط'],
     kinds: { simple: 'منتجات بسيطة', variable: 'منتج متعدد', packs: 'بسيط مع حزم', composite: 'مركّب' } as Record<GroupKind, string>,
@@ -96,6 +102,7 @@ const T = {
     decide: 'The tool is not sure — choose', variableGroups: 'Variable products', packsList: 'Simple with packs', compositeList: 'Composite products',
     more: (n: number) => `+ ${n} more`, next: 'Next', back: 'Back', nextPhase: 'Next: check & fix',
     phases: [['File', 'upload'], ['Understand', 'sheets · columns · grouping'], ['Check & fix', 'rules + tax'], ['Review', 'output files'], ['Upload', 'and result']],
+    recipeBanner: 'The file holds recipes (manufactured products with ingredients).', recipeOpen: 'Open the manufactured-products path',
     how: 'How were they grouped?',
     howList: ['Ingredient columns → composite', 'Product row with option rows below (Salla) → variable', 'An option column with a value → variable', 'Pack columns → simple with packs', 'Same name + size or hot/cold word → variable', 'Otherwise → simple'],
     kinds: { simple: 'Simple products', variable: 'One variable product', packs: 'Simple with packs', composite: 'Composite' } as Record<GroupKind, string>,
@@ -167,12 +174,19 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   /** Phase 3 edits and decisions, per sheet. */
   const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
   const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
+  /** A recipe file found in the workbook (phase 6) and whether its path is open. */
+  const [recipes, setRecipes] = useState<RecipeFile | null>(null);
+  const [recipeMode, setRecipeMode] = useState(false);
 
   useEffect(() => {
     if (!fileData?.workbook) { setSheets([]); return; }
     try {
       const built = fileData.sheets.map((n) => buildSheet(fileData.workbook, n));
       setSheets(built);
+      const rec = detectRecipes(fileData.sheets.map((n) => ({ name: n, rows: getSheetData(fileData.workbook, n, true) as unknown[][] })));
+      setRecipes(rec);
+      setRecipeMode(!!rec);
+      if (rec) addLog(`${fileData.name}: ${rec.products.length} manufactured products (recipes)`, 'info');
       setStep('a');
       setPhase(2);
       setDecisions(new Map());
@@ -240,8 +254,20 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     </div>
   ) : null;
 
+  if (recipes && recipeMode) {
+    return (
+      <RecipeStep lang={lang} addLog={addLog} fileName={fileData.name} file={recipes} onBusy={setBusy} onExit={() => setRecipeMode(false)} />
+    );
+  }
+
   return (
     <div className="space-y-4" data-testid="auto-import">
+      {recipes && !busy && (
+        <div className="bg-violet-50 border border-violet-200 rounded-lg p-3 text-sm text-violet-900 flex justify-between items-center flex-wrap gap-2" data-testid="recipe-banner">
+          <span>🍽 {t.recipeBanner}</span>
+          <button onClick={() => setRecipeMode(true)} className="border border-violet-300 bg-white rounded-md px-3 py-1 font-semibold">{t.recipeOpen}</button>
+        </div>
+      )}
       {/* Phases */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2" data-testid="phase-stepper">
         {t.phases.map(([title, sub], i) => {

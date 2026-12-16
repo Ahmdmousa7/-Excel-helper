@@ -33,6 +33,24 @@ export interface Variant {
   retailPrice?: number | null;
   taxType?: string;
   createdAt?: string;
+  /** Cost per unit (ex. VAT). */
+  cost?: number | string | null;
+  /** 'purchased' | 'produced'. */
+  sourcing?: string;
+}
+
+/** One product as GET /products/{id} returns it (the fields phase 6 reads). */
+export interface ProductDetail {
+  id: number | string;
+  name?: string;
+  category?: { id?: number | string; name?: string } | null;
+  variants?: {
+    id: number | string;
+    sku?: string;
+    sourcing?: string;
+    ingredients?: { productSku?: string; productName?: string; quantity?: number; unit?: string }[];
+    locations?: { locationId?: number | string; retailPrice?: number | string; tax?: { code?: string; name?: string } | null }[];
+  }[];
 }
 
 export interface TaxCode { id: number | string; code?: string; rate?: number; name?: string }
@@ -245,6 +263,28 @@ export class Platform {
       if (same >= 100) throw new PlatformError('the import stopped');
     }
     throw new PlatformError('the import took too long');
+  }
+
+  // --- Phase 6: one product at a time (the "new product" form's requests).
+  async categories(): Promise<{ id: number | string; name: string }[]> {
+    return listOf<{ id: number | string; name: string }>(await this.api('GET', '/api/inventory-service/categories'));
+  }
+  async createCategory(name: string): Promise<{ id: number | string; name: string }> {
+    const j = await this.api<{ data?: { id: number | string; name: string }; id?: number | string }>('POST', '/api/inventory-service/categories', { name });
+    const c = j?.data ?? (j as { id: number | string; name: string });
+    if (c?.id === undefined) throw new PlatformError('the category was not created');
+    return { id: c.id, name: c.name ?? name };
+  }
+  /** Creates one product; returns its id and its first variant's id. */
+  async createProduct(body: Record<string, unknown>): Promise<{ productId: number | string; variantId: number | string }> {
+    const j = await this.api<{ data?: { id: number | string; variants?: { id: number | string }[] } }>('POST', '/api/inventory-service/products', body);
+    const d = j?.data;
+    if (d?.id === undefined || d.variants?.[0]?.id === undefined) throw new PlatformError('the product was not created');
+    return { productId: d.id, variantId: d.variants[0].id };
+  }
+  async product(id: number | string): Promise<ProductDetail> {
+    const j = await this.api<{ data?: ProductDetail } & ProductDetail>('GET', `/api/inventory-service/products/${encodeURIComponent(String(id))}`);
+    return j?.data ?? j;
   }
 
   /** Bulk update of existing variants (500 per call). */
