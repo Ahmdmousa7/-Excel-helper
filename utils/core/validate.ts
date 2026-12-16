@@ -79,6 +79,7 @@ export type Severity = 'auto' | 'confirm' | 'block';
 
 export const RULES = {
   'name-empty': { severity: 'block', en: 'Empty product name', ar: 'اسم المنتج فاضي' },
+  'name-placeholder': { severity: 'confirm', en: 'Empty name — written "منتج بدون اسم" (the row has a SKU and a retail price)', ar: 'اسم المنتج فاضي — كتبنا "منتج بدون اسم" (الصف فيه SKU وسعر بيع)' },
   'name-line-break': { severity: 'auto', en: 'Line break in name', ar: 'سطر جديد داخل الاسم' },
   'name-hyphen-variable': { severity: 'auto', en: 'Hyphen in a variable product name', ar: 'شرطة في اسم منتج متعدد' },
   'id-normalized': { severity: 'auto', en: 'SKU/barcode written in plain ASCII digits', ar: 'رمز/باركود حُوّل لأرقام إنجليزية' },
@@ -93,6 +94,7 @@ export const RULES = {
   'barcode-equals-sku': { severity: 'confirm', en: 'Barcode equals a SKU — suffixed', ar: 'باركود يساوي SKU — أضيفت لاحقة' },
   'number-format': { severity: 'auto', en: 'Number format fixed', ar: 'تنسيق رقم أُصلح' },
   'number-invalid': { severity: 'block', en: 'Not a number', ar: 'ليس رقماً' },
+  'number-with-unit': { severity: 'block', en: 'A number with a unit ("5 pcs") — the cell must hold the number only', ar: 'رقم معه وحدة (مثل "5 حبة") — لازم الخلية فيها الرقم بس' },
   'number-negative': { severity: 'auto', en: 'Negative value set to 0', ar: 'قيمة سالبة صارت 0' },
   'boolean-normalized': { severity: 'auto', en: 'Yes/no value normalized', ar: 'قيمة نعم/لا وُحّدت' },
   'boolean-invalid': { severity: 'block', en: 'Invalid yes/no value', ar: 'قيمة نعم/لا غير صحيحة' },
@@ -107,6 +109,9 @@ export const RULES = {
 
 export type RuleId = keyof typeof RULES;
 
+/** The name given to a product the file left unnamed (see `name-placeholder`). */
+export const NAMELESS = 'منتج بدون اسم';
+
 // --- Single-value checks -----------------------------------------------------
 
 export type BooleanStatus = 'yes' | 'no' | 'Empty' | 'Invalid';
@@ -116,7 +121,8 @@ export function normalizeBoolean(val: unknown): BooleanStatus {
   const s = String(val).trim().toLowerCase();
   // ✅ / ❌: the Quick Import template's own drop-down values.
   if (['yes', 'y', 'true', '1', 'نعم', 'صحيح', '✅', '✔', '✓'].includes(s)) return 'yes';
-  if (['no', 'n', 'false', '0', 'لا', 'خطأ', '❌', '✖', '✗'].includes(s)) return 'no';
+  // `x`: a crossed box — the user's rule (a real file marked 1,560 products so in "Enable stock management").
+  if (['no', 'n', 'false', '0', 'لا', 'خطأ', '❌', '✖', '✗', 'x'].includes(s)) return 'no';
   return 'Invalid';
 }
 
@@ -296,7 +302,13 @@ export async function validateRows(
 
         if (field.key === 'name') {
           if (!strVal) {
-            fail(cIdx, 'name-empty', `[${header}]: Empty Name`);
+            // The user's rule: a row with a SKU and a retail price is a product —
+            // it goes up as "منتج بدون اسم" and is listed in the report. Without
+            // them there is nothing to go on: the row blocks.
+            if (getVal('sku') && parseLocaleNumber(getVal('retail_price')) !== null) {
+              row[cIdx] = NAMELESS;
+              act(r, cIdx, 'name-placeholder', `Empty Name — set to ${NAMELESS}`);
+            } else fail(cIdx, 'name-empty', `[${header}]: Empty Name`);
             continue;
           }
           if (hasLineBreak(strVal)) {
@@ -363,7 +375,10 @@ export async function validateRows(
           if (strVal === '') continue;
           const num = parseLocaleNumber(val);
           if (num === null) {
-            fail(cIdx, 'number-invalid', `[${header}]: Not a number`);
+            // "5 حبة": flagged on its own and still blocks (the user's rule) — the
+            // unit may mean a pack, so the number alone is not taken.
+            if (/^[\d٠-٩.,٫٬]+\s*[A-Za-z\u0600-\u06FF]+\.?$/.test(strVal.trim())) fail(cIdx, 'number-with-unit', `[${header}]: Number with a unit`);
+            else fail(cIdx, 'number-invalid', `[${header}]: Not a number`);
             continue;
           }
           if (num < 0) {

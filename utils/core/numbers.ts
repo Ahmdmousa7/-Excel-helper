@@ -59,6 +59,8 @@ export function parseLocaleNumber(value: unknown): number | null {
   if (typeof value === 'boolean') return null;
 
   let s = toAsciiDigits(String(value)).replace(CURRENCY, '').replace(SPACES, '');
+  // `'15`: Excel's leading apostrophe that stores a number as text.
+  s = s.replace(/^['’‘]+/, '');
   if (s === '') return null;
 
   let sign = '';

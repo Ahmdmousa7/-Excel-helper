@@ -13,7 +13,7 @@ const fields = { name: [0], sku: [1], retail_price: [2], cost: [3], category: [4
 const rows: unknown[][] = [
   ['شاي كرك', '', '5', '2', 'مشروبات', 'ساخن'],          // 0: missing SKU
   ['برجر - كبير', 'B-1', '25', '10', 'وجبات', 'برجر'],   // 1: hyphen (variable only)
-  ['', 'X-1', '3', '1', 'مشروبات', 'ساخن'],              // 2: empty name (block)
+  ['', 'X-1', '', '1', 'مشروبات', 'ساخن'],               // 2: empty name, no price (block)
   ['ماء\nصغير', 'B-1', '1,250.5', '0.5', 'مياه', 'مياه صغيرة'], // 3: line break, dup SKU, number format
   ['كيك', 'K-1', '18', '23', 'حلا', 'ساخن'],             // 4: loss + subcategory under two parents (block)
 ];

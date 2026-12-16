@@ -138,6 +138,24 @@ describe('identifiers', () => {
     expect(isValidGtin('6281071111168')).toBe(false);
   });
 
+  it('an unnamed row with a SKU and a retail price goes up as "منتج بدون اسم"; without them it blocks', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Price: 'retail_price' }, [['', 'A1', 5], ['', 'A2', ''], ['', '', 7]]);
+    expect(r.col('Name')).toEqual(['منتج بدون اسم', '', '']);
+    expect(r.rules).toEqual(['name-placeholder', 'name-empty', 'name-empty', 'sku-missing']);
+    expect(RULES['name-placeholder'].severity).toBe('confirm');
+  });
+
+  it('"x" in a yes/no column means no', () => {
+    expect(normalizeBoolean('x')).toBe('no');
+    expect(normalizeBoolean('X')).toBe('no');
+  });
+
+  it('a price stored as text with Excel\'s apostrophe is a number; a quantity with a unit is flagged and blocks', async () => {
+    const r = await run({ Name: 'name', Price: 'retail_price', Qty: 'qty' }, [['A', "'15", '5 حبة'], ['B', '١٢٫٥', 'كثير']]);
+    expect(r.col('Price')).toEqual([15, 12.5]);
+    expect(r.rules.filter((x) => x.startsWith('number-') && x !== 'number-format')).toEqual(['number-with-unit', 'number-invalid']);
+  });
+
   it('leading zeros make different codes (D7)', async () => {
     const r = await run({ Name: 'name', Barcode: 'barcode' }, [['A', '00123'], ['B', '123']]);
     expect(r.col('Barcode')).toEqual(['00123', '123']);
