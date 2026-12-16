@@ -32,11 +32,16 @@ import { downloadBytes, XLSX_MIME } from '../services/download';
 import { bytesToBase64 } from '../utils/zohoBridge';
 import { generateText } from '../services/geminiService';
 import type { BuiltOutputs } from './OutputStep';
+import LearnPanel, { type GroupRows } from './LearnPanel';
+import { groupRejections, recordUpload, countFixed, matchRule, fixFor, builtinAsRule, clientKey, type RejectGroup } from '../utils/core/learning';
+import { useLearning, updateLearning } from '../services/learningStore';
 
 export interface AccountInfo {
   taskVat: string;
   platformVat: string;
   branches: string[];
+  /** The client's hash (phase 7 rules limited to one client). */
+  client?: string;
 }
 
 interface Props {
@@ -95,7 +100,8 @@ const T = {
     existingLine: (n: number, c: string) => `المنتجات الموجودة (${n}): ${c}`, taxLine: (v: string) => (v ? `الضريبة: S — ${v}` : 'الضريبة: غير خاضع (VATEX-SA-OOS)'),
     sentRows: 'صف انرفع', accepted: 'انقبل', rejectedN: 'انرفض', verifyOk: 'التحقق: العدد مطابق', verifyBad: 'التحقق: فيه اختلاف',
     progress: 'تقدم الرفع', rejectedTitle: (n: number) => `الصفوف المرفوضة (${n})`, downloadRejected: 'تنزيل المرفوض', retry: 'صلّح وأعد رفع المرفوض',
-    rejCols: ['الملف', 'الصف', 'المنتج', 'سبب رواء', 'اقتراح الأداة'], learn: '📎 أسباب الرفض تتحفظ — في المرحلة 7 الأداة تتعلم منها.',
+    rejCols: ['الملف', 'الصف', 'المنتج', 'سبب رواء', 'اقتراح الأداة'], learn: '🧠 الأداة تتعلم من المرفوض: اللي تعرفه تصلحه في إعادة الرفع، واللي ما تعرفه علّمها مرة وحدة — والملف الجاي ينصلح قبل الرفع.',
+    autoFilled: (n: number, k: number) => `الأداة عبّت ${n} إصلاح من اللي تعلّمته${k ? ` · ${k} صف بيتخطّى` : ''}`, skipRow: 'تخطّى', skipped: 'بيتخطّى', keepRow: 'ارفعه',
     fixTitle: 'صلّح الصفوف المرفوضة', fixUpload: 'ارفع المصلّح', noteTitle: 'ملاحظة Zoho', sameFormat: 'نفس صيغة سكربت Tampermonkey — محسّنة',
     noteText: 'نص الملاحظة', attachments: 'المرفقات', image: 'صورة الملخص', auto: 'تتولد تلقائياً',
     ai: 'اكتب ملخص بالذكاء الاصطناعي', aiWhy: 'الصورة تنرسم من نتيجة الرفع (نفس تصميم "قبل وبعد" في السكربت)، والذكاء الاصطناعي يكتب سطر الملخص بس.',
@@ -151,7 +157,8 @@ const T = {
     existingLine: (n: number, c: string) => `Existing products (${n}): ${c}`, taxLine: (v: string) => (v ? `Tax: S — ${v}` : 'Tax: not taxable (VATEX-SA-OOS)'),
     sentRows: 'rows sent', accepted: 'accepted', rejectedN: 'rejected', verifyOk: 'Verify: count matches', verifyBad: 'Verify: mismatch',
     progress: 'Progress', rejectedTitle: (n: number) => `Rejected rows (${n})`, downloadRejected: 'Download rejected', retry: 'Fix and re-upload rejected',
-    rejCols: ['File', 'Row', 'Product', 'Rewaa reason', 'Suggested fix'], learn: '📎 Rejection reasons are kept — phase 7 learns from them.',
+    rejCols: ['File', 'Row', 'Product', 'Rewaa reason', 'Suggested fix'], learn: '🧠 The tool learns from rejected rows: what it knows it fixes for the re-upload; teach it the rest once — the next file is fixed before the upload.',
+    autoFilled: (n: number, k: number) => `The tool filled ${n} fixes it learned${k ? ` · ${k} rows skipped` : ''}`, skipRow: 'skip', skipped: 'skipped', keepRow: 'upload',
     fixTitle: 'Fix the rejected rows', fixUpload: 'Upload the fixed rows', noteTitle: 'Zoho note', sameFormat: 'Same format as the Tampermonkey script — improved',
     noteText: 'Note text', attachments: 'Attachments', image: 'Summary image', auto: 'generated',
     ai: 'Write a summary with AI', aiWhy: 'The image is drawn from the upload result (the script\'s before/after design); the AI only writes the summary line.',
@@ -207,6 +214,10 @@ const UploadStep: React.FC<Props> = (p) => {
   const [posted, setPosted] = useState(false);
   const [mention, setMention] = useState('');
   const [fixing, setFixing] = useState<Record<string, Record<number, string>> | null>(null);
+  /** Phase 7: rows the re-upload leaves out (a "skip" rule), and the learned rules that filled cells. */
+  const [skipRows, setSkipRows] = useState<Set<string>>(new Set());
+  const [filled, setFilled] = useState<{ cells: Set<string>; byRule: Record<string, number> }>({ cells: new Set(), byRule: {} });
+  const learning = useLearning();
   const backupName = useRef('');
 
   useEffect(() => { p.onBusy(busy); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -243,7 +254,7 @@ const UploadStep: React.FC<Props> = (p) => {
       const taskVat = isValidVatNumber(c.task.vat) ? c.task.vat : '';
       setConn(c);
       setCopyVat(!taskVat && isValidVatNumber(c.platformVat));
-      p.onAccount({ taskVat, platformVat: isValidVatNumber(c.platformVat) ? c.platformVat : '', branches: c.branches });
+      p.onAccount({ taskVat, platformVat: isValidVatNumber(c.platformVat) ? c.platformVat : '', branches: c.branches, client: clientKey(c.task.email) });
       if (c.task.ownerId) void c.zoho.mention(c.task.ownerId, c.task.ownerName).then(setMention);
       p.addLog(`${c.task.name}: ${fmt(c.variants.length)} products in the account`, 'info');
     } catch (e) {
@@ -259,6 +270,7 @@ const UploadStep: React.FC<Props> = (p) => {
   // ----- Report / downloads -----
   const accountLabel = conn?.task.accountName || conn?.task.email || '';
   const taskNo = conn?.task.name || 'task';
+  const client = clientKey(conn?.task.email);
   const reportBytes = () => rowsWorkbook(existingReport(matches, choices.existing, p.lang), p.lang === 'ar' ? 'المنتجات الموجودة' : 'Existing products', p.lang === 'ar');
   const reportName = () => `existing-products-${taskNo}.xlsx`;
   const rejectedRows = (rs: readonly Rejected[]): Cell[][] => [
@@ -285,6 +297,11 @@ const UploadStep: React.FC<Props> = (p) => {
       });
       setOut(res);
       setFlag(shouldFlag(res.result));
+      // Phase 7: every real upload is recorded — the rate, the rules that matched, new messages.
+      if (!res.result.dry) {
+        const sent = plan.steps.reduce((n, s) => n + (s.file?.rows.length ?? 0), 0);
+        updateLearning((st) => recordUpload(st, { rows: sent, groups: groupRejections(res.rejected, st, clientKey(conn.task.email)) }));
+      }
       p.addLog(`Upload: ${res.result.outcome} — ${fmt(res.result.products?.created)} created, ${res.result.rejected} rejected`, res.result.outcome === 'error' ? 'error' : 'success');
     } catch (e) {
       p.addLog(`Upload: ${(e as Error).message}`, 'error');
@@ -351,9 +368,65 @@ const UploadStep: React.FC<Props> = (p) => {
       const c = fieldColumn(file, 'sku');
       let row = r.sku && c !== undefined ? file.rows.findIndex((x) => String(x[c] ?? '').trim() === r.sku) : -1;
       if (row < 0 && r.row) row = r.row - 2; // the result counts the header row
+      const known = matchRule(learning, r.message, client);
+      if (known?.kind === 'builtin' && known.rule.existing) return []; // already in the account — never re-uploaded
       return row >= 0 && row < file.rows.length ? [{ kind: r.kind, file, row, r }] : [];
     });
-  }, [out, runPlan]);
+  }, [out, runPlan, learning, client]);
+
+  // ----- Phase 7: group by message, teach, pre-fill the re-upload -----
+  const groups = useMemo(() => (out ? groupRejections(out.rejected, learning, client) : []), [out, learning, client]);
+  const LEARN_FIELDS = ['name', 'sku', 'barcode', 'category', 'subcategory', 'retail_price', 'wholesale_price', 'cost', 'qty', 'supplier', 'brand', 'unit', 'tax', 'description', 'image_urls'];
+  const valuesOf = (file: OutputFile, row: number, fields: readonly string[]) => Object.fromEntries(fields.map((f) => [f, file.rows[row]?.[fieldColumn(file, f) ?? -1]]));
+  const rowsOf = (g: RejectGroup<Rejected>): GroupRows => {
+    const mine = g.items.map((x) => fixRows.find((fr) => fr.r === x));
+    const file = mine.find(Boolean)?.file ?? runPlan.find((s) => s.kind === g.items[0]?.kind)?.file;
+    const fields = file ? LEARN_FIELDS.filter((f) => fieldColumn(file, f) !== undefined) : [];
+    const bad = new Set(mine.filter(Boolean).map((m) => m!.row));
+    return {
+      fields,
+      rejected: mine.map((m) => (m ? valuesOf(m.file, m.row, fields) : {})),
+      accepted: file ? file.rows.slice(0, 2000).map((_, i) => i).filter((i) => !bad.has(i)).map((i) => valuesOf(file, i, fields)) : [],
+    };
+  };
+  /** The re-upload's cells, filled from the rules the tool knows. */
+  const prefill = () => {
+    const edits: Record<string, Record<number, string>> = {};
+    const cells = new Set<string>(); const skip = new Set<string>(); const byRule: Record<string, number> = {};
+    for (const fr of fixRows) {
+      const m = matchRule(learning, fr.r.message, client);
+      const rule = m?.kind === 'learned' ? m.rule : m ? builtinAsRule(m.rule) : undefined;
+      if (!rule) continue;
+      const key = `${fr.kind}:${fr.row}`;
+      const col = rule.field ? fieldColumn(fr.file, rule.field) : undefined;
+      const fix = fixFor(rule, col === undefined ? '' : fr.file.rows[fr.row][col], true);
+      if (!fix) continue;
+      if (fix.kind === 'skip') skip.add(key);
+      else {
+        const v = fix.kind === 'set' ? fix.value : fix.suggestion;
+        if (col === undefined || v === undefined) continue;
+        edits[key] = { ...(edits[key] ?? {}), [col]: v === null ? '' : String(v) };
+        cells.add(`${key}:${col}`);
+      }
+      if (m?.kind === 'learned') byRule[m.rule.id] = (byRule[m.rule.id] ?? 0) + 1;
+    }
+    setSkipRows(skip); setFilled({ cells, byRule }); setFixing(edits);
+  };
+  const fixFields = useMemo(() => {
+    const extra = new Set<string>();
+    for (const fr of fixRows) {
+      const m = matchRule(learning, fr.r.message, client);
+      const f = m?.kind === 'learned' ? m.rule.field : m?.rule.field;
+      if (f) extra.add(f);
+    }
+    return [...new Set<string>([...FIX_FIELDS, ...extra])];
+  }, [fixRows, learning, client]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onTaught = (line: string) => {
+    if (!out) return;
+    const lg = out.result.learning ?? { firstRejected: out.rejected.length, retried: 0, retryOk: 0, rules: [] };
+    setOut({ ...out, result: { ...out.result, learning: { ...lg, rules: [...lg.rules, line] } } });
+    p.addLog(p.lang === 'ar' ? `قاعدة جديدة: ${line}` : `New rule: ${line}`, 'success');
+  };
 
   const uploadFixed = async () => {
     if (!conn || !fixing || !out) return;
@@ -362,6 +435,7 @@ const UploadStep: React.FC<Props> = (p) => {
       const byKind = new Map<FileKind, OutputFile>();
       for (const fr of fixRows) {
         const key = `${fr.kind}:${fr.row}`;
+        if (skipRows.has(key)) continue;
         const edits = fixing[key] ?? {};
         const base = byKind.get(fr.kind) ?? { ...fr.file, rows: [], marks: [], source: [] };
         const row = [...fr.file.rows[fr.row]];
@@ -379,7 +453,8 @@ const UploadStep: React.FC<Props> = (p) => {
         const r = await conn.platform.importFile(workbookBytes(f), kind, f.rows.length, merchantId);
         still.push(...r.rejected.map((x) => ({ ...x, kind })));
         // The rows of this kind that were not re-uploaded are still rejected.
-        still.push(...out.rejected.filter((x) => x.kind === kind && !fixRows.some((fr) => fr.r === x)));
+        // (Skipped rows count as not re-uploaded.)
+        still.push(...out.rejected.filter((x) => x.kind === kind && !fixRows.some((fr) => fr.r === x && !skipRows.has(`${fr.kind}:${fr.row}`))));
         createdBy[kind] = f.rows.length - r.rejected.length;
         created += createdBy[kind] ?? 0;
         const left = still.filter((x) => x.kind === kind).length;
@@ -400,7 +475,10 @@ const UploadStep: React.FC<Props> = (p) => {
           simple: P.simple + (createdBy.simple ?? 0), variableRows: P.variableRows + (createdBy.variable ?? 0), composite: P.composite + (createdBy.composite ?? 0),
         } : P,
       };
-      setOut({ ...out, result, rejected: still });
+      const sentAgain = [...byKind.values()].reduce((n, f) => n + f.rows.length, 0);
+      const lg = out.result.learning ?? { firstRejected: out.rejected.length, retried: 0, retryOk: 0, rules: [] };
+      setOut({ ...out, result: { ...result, learning: { ...lg, retried: lg.retried + sentAgain, retryOk: lg.retryOk + created } }, rejected: still });
+      updateLearning((st) => countFixed(st, filled.byRule));
       setFixing(null);
       setFlag(shouldFlag(result));
       p.addLog(`Re-upload: ${created} created, ${still.length} still rejected`, still.length ? 'warning' : 'success');
@@ -655,33 +733,47 @@ const UploadStep: React.FC<Props> = (p) => {
               <div className="flex justify-between items-center flex-wrap gap-2 mb-2"><h3 className="font-semibold">{t.rejectedTitle(out.rejected.length)}</h3>
                 <div className="flex gap-2">
                   <button onClick={() => downloadBytes(rowsWorkbook(rejectedRows(out.rejected), 'Rejected', p.lang === 'ar'), `rejected-rows-${taskNo}.xlsx`, XLSX_MIME)} className="border border-slate-200 rounded-md px-3 py-1.5 text-sm font-semibold flex items-center gap-1"><Download size={14} /> {t.downloadRejected}</button>
-                  {fixRows.length > 0 && <button onClick={() => setFixing({})} disabled={busy} data-testid="fix-rejected" className="bg-indigo-600 text-white rounded-md px-3 py-1.5 text-sm font-semibold">{t.retry}</button>}
+                  {fixRows.length > 0 && <button onClick={prefill} disabled={busy} data-testid="fix-rejected" className="bg-indigo-600 text-white rounded-md px-3 py-1.5 text-sm font-semibold">{t.retry}</button>}
                 </div></div>
-              <table className="w-full text-sm">
-                <thead><tr className="bg-slate-50 text-slate-500">{t.rejCols.map((c) => <th key={c} className="text-start p-2 font-semibold">{c}</th>)}</tr></thead>
-                <tbody>{out.rejected.slice(0, 50).map((x, i) => (
-                  <tr key={i} className="border-t border-slate-100 bg-red-50/40">
-                    <td className="p-2">{t.stepName[x.kind]}</td><td className="p-2">{x.row ?? '—'}</td><td className="p-2">{x.name ?? x.sku ?? ''}</td>
-                    <td className="p-2" dir="ltr">{x.message}</td><td className="p-2">{suggestFix(x.message, p.lang) ?? '—'}</td>
-                  </tr>))}</tbody>
-              </table>
+              {!r?.dry ? (
+                <LearnPanel lang={p.lang} groups={groups} rowsOf={rowsOf} client={client} busy={busy} onTaught={onTaught} />
+              ) : (
+                <table className="w-full text-sm">
+                  <thead><tr className="bg-slate-50 text-slate-500">{t.rejCols.map((c) => <th key={c} className="text-start p-2 font-semibold">{c}</th>)}</tr></thead>
+                  <tbody>{out.rejected.slice(0, 50).map((x, i) => (
+                    <tr key={i} className="border-t border-slate-100 bg-red-50/40">
+                      <td className="p-2">{t.stepName[x.kind]}</td><td className="p-2">{x.row ?? '—'}</td><td className="p-2">{x.name ?? x.sku ?? ''}</td>
+                      <td className="p-2" dir="ltr">{x.message}</td><td className="p-2">{suggestFix(x.message, p.lang) ?? '—'}</td>
+                    </tr>))}</tbody>
+                </table>
+              )}
               <div className="text-xs text-slate-500 mt-2">{t.learn}</div>
 
               {fixing && (
                 <div className="mt-3 border-t border-slate-200 pt-3" data-testid="fix-panel">
                   <h4 className="font-semibold text-sm mb-2">{t.fixTitle}</h4>
+                  {(filled.cells.size > 0 || skipRows.size > 0) && (
+                    <div className="text-xs bg-indigo-50 text-indigo-800 rounded-md px-2 py-1 mb-2 inline-block" data-testid="fix-autofilled">🧠 {t.autoFilled(filled.cells.size, skipRows.size)}</div>
+                  )}
                   <div className="overflow-x-auto"><table className="text-sm">
-                    <thead><tr className="text-slate-500">{FIX_FIELDS.map((f) => <th key={f} className="text-start p-1">{f}</th>)}</tr></thead>
+                    <thead><tr className="text-slate-500">{fixFields.map((f) => <th key={f} className="text-start p-1">{f}</th>)}<th /></tr></thead>
                     <tbody>{fixRows.map((fr) => {
                       const key = `${fr.kind}:${fr.row}`;
+                      const skipped = skipRows.has(key);
                       return (
-                        <tr key={key}>{FIX_FIELDS.map((f) => {
+                        <tr key={key} className={skipped ? 'opacity-50' : ''}>{fixFields.map((f) => {
                           const c = fieldColumn(fr.file, f);
                           if (c === undefined) return <td key={f} className="p-1 text-slate-300">—</td>;
                           const v = fixing[key]?.[c] ?? String(fr.file.rows[fr.row][c] ?? '');
-                          return <td key={f} className="p-1"><input aria-label={`${f} ${fr.row + 1}`} className="border border-slate-200 rounded px-1 py-0.5 w-36" value={v}
+                          const auto = filled.cells.has(`${key}:${c}`);
+                          return <td key={f} className="p-1"><input aria-label={`${f} ${fr.row + 1}`} disabled={skipped} data-auto={auto || undefined}
+                            className={`border rounded px-1 py-0.5 w-36 ${auto ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'}`} value={v}
                             onChange={(e) => setFixing((prev) => ({ ...prev, [key]: { ...(prev?.[key] ?? {}), [c]: e.target.value } }))} /></td>;
-                        })}</tr>
+                        })}
+                          <td className="p-1"><button type="button" data-testid={`fix-skip-${fr.row}`} className="text-xs border border-slate-200 rounded px-2 py-0.5"
+                            onClick={() => setSkipRows((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; })}>
+                            {skipped ? `${t.skipped} · ${t.keepRow}` : t.skipRow}</button></td>
+                        </tr>
                       );
                     })}</tbody>
                   </table></div>

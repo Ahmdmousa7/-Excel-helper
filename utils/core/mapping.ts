@@ -286,7 +286,7 @@ function contentOnly(p: ColumnProfile): [TargetField, number, Reason] | null {
 // --- Mapping -----------------------------------------------------------------
 
 export type Reason =
-  | 'header' | 'header-close' | 'template' | 'saved' | 'numbered' | 'manual'
+  | 'header' | 'header-close' | 'template' | 'saved' | 'learned' | 'numbered' | 'manual'
   | 'numbers' | 'barcode-digits' | 'urls' | 'tax-codes' | 'yes-no' | 'arabic-text' | 'english-text' | 'unique-values'
   | 'empty' | 'row-number' | 'unknown';
 
@@ -311,6 +311,8 @@ export interface MapOptions {
   saved?: Readonly<Record<string, TargetField | null>>;
   /** The sheet is a known Rewaa template: header matches count as certain. */
   fromTemplate?: boolean;
+  /** Column names the tool learned from the user's corrections (phase 7): header → field. */
+  learned?: Readonly<Record<string, TargetField>>;
 }
 
 /**
@@ -331,6 +333,11 @@ export function mapColumns(headers: readonly unknown[], rows: readonly (readonly
     const saved = opts.saved?.[header];
     if (opts.saved && header in opts.saved) {
       if (saved) candidates.push({ col: index, field: saved, score: 1, reasons: ['saved'] });
+      continue;
+    }
+    const learned = opts.learned?.[header];
+    if (learned && !opts.fromTemplate) {
+      candidates.push({ col: index, field: learned, score: 0.97, reasons: ['learned'] });
       continue;
     }
     const numbered = numberedField(header);

@@ -19,12 +19,17 @@ import {
   type CheckRun, type Decisions, type ReviewEdits, type IssueGroup, type Decision,
 } from '../utils/core/review';
 import { planTax, summarizeTaxColumn, taxMarks, knownVat, isValidVatNumber, type TaxDecision, type VatSources } from '../utils/core/tax';
+import { learnedFixes, countFixed, type LearnedFix } from '../utils/core/learning';
+import { useLearning, updateLearning } from '../services/learningStore';
+import LearnedCard, { type LearnedGroup } from './LearnedCard';
 
 export interface ReviewState {
   edits: ReviewEdits;
   decisions: Decisions;
   /** Rows the user edited, per rule, so a fixed row stays listed (green). */
   touched: Record<string, number[]>;
+  /** Phase 7: the learned fixes were put in the edits; rules the user undid; "ask" rules answered. */
+  learned?: { applied: boolean; off: string[]; asked: string[] };
 }
 
 export const EMPTY_REVIEW: ReviewState = { edits: { cells: {}, deleted: [] }, decisions: { rules: {}, rows: {} }, touched: {} };
@@ -61,6 +66,8 @@ interface Props {
   /** Open on this tab (phase 4 sends the user back to the tax decision). */
   initialTab?: 'a' | 'b' | 'c';
   sheetPicker?: React.ReactNode;
+  /** The client's hash when the account is known (rules limited to one client). */
+  client?: string;
 }
 
 const T = {
@@ -155,6 +162,56 @@ const ReviewStep: React.FC<Props> = (p) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.rows, p.headers, p.fields, p.variableRows, edits]);
 
+  // --- Phase 7: fixes learned from earlier uploads, put in the edits once ------------
+  const learning = useLearning();
+  const lfixes = useMemo(() => learnedFixes(p.rows, p.fields, learning, p.client ?? ''), [p.rows, p.fields, learning, p.client]);
+  const lstate = p.review.learned ?? { applied: false, off: [], asked: [] };
+  const fixValue = (f: LearnedFix) => (f.fix.kind === 'set' ? (f.fix.value === null ? '' : String(f.fix.value)) : f.fix.kind === 'ask' ? (f.fix.suggestion ?? '') : '');
+  /** The edits with one rule's fixes added (on) or taken out (off). */
+  const withRule = (base: ReviewEdits, ruleIds: ReadonlySet<string>, on: boolean): ReviewEdits => {
+    const cells = { ...base.cells };
+    let deleted = [...base.deleted];
+    for (const f of lfixes) {
+      if (!ruleIds.has(f.ruleId)) continue;
+      const k = cellKey(f.row, f.col);
+      if (f.fix.kind === 'ask' && f.fix.suggestion === undefined) continue;
+      if (f.fix.kind === 'skip') deleted = on ? [...new Set([...deleted, f.row])] : deleted.filter((r) => r !== f.row);
+      else if (on) { if (!(k in cells)) cells[k] = fixValue(f); }
+      else if (cells[k] === fixValue(f)) delete cells[k];
+    }
+    return { cells, deleted };
+  };
+  useEffect(() => {
+    if (lstate.applied) return;
+    const ids = new Set(lfixes.filter((f) => f.fix.kind !== 'ask').map((f) => f.ruleId));
+    const byRule: Record<string, number> = {};
+    for (const f of lfixes) if (f.fix.kind !== 'ask') byRule[f.ruleId] = (byRule[f.ruleId] ?? 0) + 1;
+    p.onReview({ ...p.review, edits: withRule(edits, ids, true), learned: { applied: true, off: [], asked: [] } });
+    if (Object.keys(byRule).length) updateLearning((s) => countFixed(s, byRule));
+    // Once per sheet: later changes to the rules show in the card, the edits stay the user's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lstate.applied]);
+  const learnedGroups: LearnedGroup[] = useMemo(() => {
+    const by = new Map<string, LearnedGroup>();
+    for (const f of lfixes) {
+      if (lstate.asked.includes(f.ruleId)) continue;
+      const rule = learning.rules.find((r) => r.id === f.ruleId);
+      if (!rule) continue;
+      const g = by.get(f.ruleId) ?? { rule, fixes: [], on: !lstate.off.includes(f.ruleId) };
+      g.fixes.push(f);
+      by.set(f.ruleId, g);
+    }
+    return [...by.values()];
+  }, [lfixes, learning, lstate.off, lstate.asked]);
+  const toggleLearned = (ruleId: string, on: boolean) => p.onReview({
+    ...p.review, edits: withRule(edits, new Set([ruleId]), on),
+    learned: { ...lstate, applied: true, off: on ? lstate.off.filter((x) => x !== ruleId) : [...lstate.off, ruleId] },
+  });
+  const answerAsk = (ruleId: string, apply: boolean) => p.onReview({
+    ...p.review, edits: apply ? withRule(edits, new Set([ruleId]), true) : edits,
+    learned: { ...lstate, applied: true, asked: [...lstate.asked, ruleId] },
+  });
+
   const groups = useMemo(() => (run ? groupFindings(run) : []), [run]);
   const ready = readiness(groups, p.rows.length, edits);
 
@@ -240,6 +297,9 @@ const ReviewStep: React.FC<Props> = (p) => {
             </div>
             <ReadinessBar block={ready.block} confirm={ready.confirm} total={Math.max(ready.rows, 1)} />
           </div>
+
+          <LearnedCard lang={p.lang} groups={learnedGroups} onToggle={toggleLearned}
+            onApplyAsk={(id) => answerAsk(id, true)} onKeepAsk={(id) => answerAsk(id, false)} />
 
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <div className="flex justify-between items-center mb-3 flex-wrap gap-2">

@@ -25,6 +25,8 @@ import { arStamp } from '../utils/core/upload';
 import { isValidVatNumber } from '../utils/core/tax';
 import { isExtension, zohoTaskTabs, setPlatformClientId, type ZohoTaskTab } from '../services/rewaa/chromeBridge';
 import { connectAccount, NeedClientId, type Conn, type ConnStep, type Dot } from '../services/rewaa/connect';
+import { groupRejections, recordUpload, clientKey } from '../utils/core/learning';
+import { updateLearning } from '../services/learningStore';
 import { Platform, TAX_OOS, TAX_S, type TaxCode } from '../services/rewaa/platform';
 import { runRecipes, type RecipeEvent, type RecipeRunOutput, type RecipeStep as RStep } from '../services/rewaa/runRecipes';
 import type { StepState } from '../services/rewaa/runUpload';
@@ -262,7 +264,13 @@ const RecipeStep: React.FC<Props> = (p) => {
       const c = resultCounts(res.result);
       setFlag(c.rejected + c.diff + res.result.costDiffs.length + res.result.rawsFailed.length > 0 || res.result.stopped || !!res.result.match?.bad);
       p.addLog(t.done(c.created + c.dry, c.rejected), c.rejected ? 'warning' : 'success');
-      if (!dry) await refresh(conn);
+      if (!dry) {
+        // Phase 7: the platform's rejections go to "What the tool learned" like any upload's.
+        const rejected = res.result.rows.filter((x) => x.state === 'rejected' && x.message).map((x) => ({ message: x.message!, sku: x.sku, name: x.name }));
+        const sent = res.result.rows.filter((x) => x.state !== 'pending').length;
+        updateLearning((st) => recordUpload(st, { rows: sent, groups: groupRejections(rejected, st, clientKey(conn.task.email)) }));
+        await refresh(conn);
+      }
     } catch (e) {
       p.addLog(`Recipes: ${(e as Error).message}`, 'error');
     } finally { setBusy(false); setStopping(false); }

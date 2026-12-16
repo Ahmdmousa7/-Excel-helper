@@ -6,7 +6,8 @@
  * Zoho, Cognito, the platform and S3 are fakes (Playwright routes). Synthetic
  * data only; nothing leaves the machine.
  */
-import { test as base, expect, chromium, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { test as base, expect, chromium, type BrowserContext, type Download, type Page, type Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
 import path from 'node:path';
 import { AppShell } from '../pages/AppShell';
@@ -105,7 +106,7 @@ async function fakeZoho(ctx: BrowserContext, w: World) {
 }
 
 /** SKU / name rows of an uploaded template (Quick or Full). */
-function rowsOf(buf: Buffer): { sku: string; name: string }[] {
+function rowsOf(buf: Buffer): { sku: string; name: string; category: string }[] {
   const wb = XLSX.read(buf, { type: 'buffer' });
   const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
   const isSku = (c: string) => /^(Product SKU|الرمز التعريفي \(SKU\))/.test(c);
@@ -113,7 +114,9 @@ function rowsOf(buf: Buffer): { sku: string; name: string }[] {
   const head = rows[h].map(String);
   const sku = head.indexOf('Variant SKU') >= 0 ? head.indexOf('Variant SKU') : head.findIndex(isSku);
   const name = head.findIndex((c) => /^(Product Name|اسم المنتج)/.test(c));
-  return rows.slice(h + 1).filter((r) => String(r[name] ?? '') && !/^(Text|نص)/i.test(String(r[name]))).map((r) => ({ sku: String(r[sku]), name: String(r[name]) }));
+  const cat = head.findIndex((c) => /^(Category|فئة المنتج)/.test(c));
+  return rows.slice(h + 1).filter((r) => String(r[name] ?? '') && !/^(Text|نص)/i.test(String(r[name])))
+    .map((r) => ({ sku: String(r[sku]), name: String(r[name]), category: cat >= 0 ? String(r[cat] ?? '') : '' }));
 }
 
 async function fakePlatform(ctx: BrowserContext, w: World) {
@@ -172,6 +175,8 @@ async function fakePlatform(ctx: BrowserContext, w: World) {
       const lines = ['Product Name,SKU,errors,rowId'];
       rows.forEach((r, i) => {
         if (r.sku === 'C-1') { lines.push(`${r.name},${r.sku},Category not found,x-${i + 3}`); return; }
+        // Phase 7: a message the tool does not know yet.
+        if (r.category === 'قديم') { lines.push(`${r.name},${r.sku},Value is not allowed here,x-${i + 3}`); return; }
         lines.push(`${r.name},${r.sku},,x-${i + 3}`);
         const id = nextId++;
         w.variants.push({ id, productId: id, sku: r.sku, productName: r.name, taxType: 'S', productType: b.type, createdAt: new Date().toISOString() });
@@ -562,4 +567,153 @@ test('phase 6: screenshots (Arabic)', async ({ ctx, extId, world }) => {
   await expect(page.getByTestId('recipe-note')).toBeVisible({ timeout: 60_000 });
   await page.setViewportSize({ width: 1400, height: 1900 });
   await page.screenshot({ path: path.join(dir, 'real6-c.png'), fullPage: true });
+});
+
+const readDownload = async (d: Download) => readFileSync((await d.path())!, 'utf8');
+
+// ----- Phase 7: learning from the rejected rows ---------------------------------------------
+
+function learnWorkbook(sku: string): Buffer {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['اسم المنتج', 'SKU', 'سعر البيع', 'التكلفة', 'التصنيف'],
+    ['عصير برتقال', `${sku}-1`, 7, 2, 'مشروبات'],
+    ['عصير تفاح', `${sku}-2`, 7, 2, 'قديم'],     // the platform rejects it: "Value is not allowed here"
+    ['عصير مانجو', `${sku}-3`, 8, 2, 'قديم'],
+  ]), 'Products');
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+}
+
+async function learnUpload(page: Page, extId: string, file: Buffer, name: string, ar = false) {
+  if (ar) await page.addInitScript(() => localStorage.setItem('app_lang', 'ar'));
+  const app = new AppShell(page);
+  await app.goto(`chrome-extension://${extId}/index.html`);
+  await app.openToolMatching(ar ? /تجهيز ملف منتجات/ : /Auto Import/);
+  await page.locator('input[type="file"]').first().setInputFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: file });
+  await expect(page.getByTestId('auto-import')).toBeVisible({ timeout: 30_000 });
+}
+
+async function connectAndUpload(page: Page, save = 'Save') {
+  await page.getByTestId('connect').click();
+  // The client id is asked only the first time (it is kept in the extension).
+  const ask = page.getByLabel(/client ID/i);
+  const done = page.locator('[data-testid="conn-products"][data-state="done"]');
+  await expect(ask.or(done)).toBeVisible({ timeout: 30_000 });
+  if (await ask.isVisible()) {
+    await ask.fill('e2e-client');
+    await page.getByRole('button', { name: save }).click();
+  }
+  await expect(page.getByTestId('conn-products')).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
+  await page.getByTestId('to-plan').click();
+  await page.getByTestId('dry-run').uncheck();
+  await page.getByTestId('delete-no').click();
+  await page.getByTestId('open-confirm').click();
+  await page.getByTestId('start-upload').click();
+  await expect(page.getByTestId('zoho-note')).toBeVisible({ timeout: 60_000 });
+}
+
+test('phase 7: the tool learns a new rejection, fixes the re-upload and the next file', async ({ ctx, extId, world }) => {
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+
+  // 1. First file: 2 rows rejected with a message the tool does not know.
+  await learnUpload(page, extId, learnWorkbook('J'), 'juice-1.xlsx');
+  await page.getByTestId('phase-4').click();
+  await page.getByTestId('output-tab-c').click();
+  await page.getByTestId('to-phase-5').click();
+  await connectAndUpload(page);
+  const groups = page.getByTestId('learn-groups');
+  await expect(groups).toContainText('Value is not allowed here');
+  await expect(page.getByTestId('learn-group-0')).toHaveAttribute('data-status', 'new');
+
+  // 2. Teach it: the tool finds the column (category) itself; replace "قديم" → "مشروبات".
+  await page.getByTestId('teach-0').click();
+  await expect(page.getByTestId('teach-field')).toHaveValue('category');
+  await expect(page.getByTestId('teach-save')).toBeDisabled();
+  await page.getByTestId('teach-map-0').fill('مشروبات');
+  await page.getByTestId('teach-explain').fill('التصنيف "قديم" ما عاد مسموح — صار مشروبات');
+  await page.getByTestId('teach-save').click();
+  await expect(page.getByTestId('learn-group-0')).toHaveAttribute('data-status', 'known');
+  await expect(page.getByTestId('note-text')).toHaveValue(/• قاعدة جديدة: .*قديم ← مشروبات/);
+
+  // 3. The re-upload is filled from the rule; both rows go through.
+  await page.getByTestId('fix-rejected').click();
+  await expect(page.getByTestId('fix-autofilled')).toContainText('2');
+  await page.getByRole('button', { name: 'Upload the fixed rows' }).click();
+  await expect(page.getByTestId('rejected')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('note-text')).toHaveValue(/• المرفوض أول مرة: 2 – انصلح وأعيد رفعه 2 \(نجح 2\)/);
+  expect(world.variants.filter((v) => v.sku.startsWith('J-')).map((v) => v.sku).sort()).toEqual(['J-1', 'J-2', 'J-3']);
+
+  // 4. The next file (another client, same problem): fixed in phase 3, before the upload.
+  const next = await ctx.newPage();
+  await learnUpload(next, extId, learnWorkbook('K'), 'juice-2.xlsx');
+  await next.getByTestId('phase-3').click();
+  const learned = next.getByTestId('review-learned');
+  await expect(learned).toContainText('التصنيف "قديم" ما عاد مسموح');
+  await expect(learned).toContainText('2');
+  await next.getByTestId('phase-4').click();
+  await next.getByTestId('output-tab-c').click();
+  await next.getByTestId('to-phase-5').click();
+  await connectAndUpload(next);
+  await expect(next.getByTestId('rejected')).toHaveCount(0);
+  expect(world.variants.filter((v) => v.sku.startsWith('K-')).length).toBe(3);
+
+  // 5. "What the tool learned": the rule, its counts, the rate; export / import.
+  const app = new AppShell(next);
+  await app.openToolMatching(/What the tool learned|ما تعلّمته/);
+  const lp = next.getByTestId('learning-page');
+  await expect(lp).toBeVisible();
+  await expect(next.getByTestId('learning-rules')).toContainText('Value is not allowed here');
+  await expect(next.getByTestId('learning-rate')).toContainText('→');
+  const [dl] = await Promise.all([next.waitForEvent('download'), next.getByTestId('learning-export').click()]);
+  const json = await readDownload(dl);
+  expect(json).toContain('rewaa-helper-rules');
+  expect(json).not.toContain('عصير'); // no client products in the shared file
+  const ruleRow = next.locator('[data-testid^="rule-r"]').first();
+  const id = (await ruleRow.getAttribute('data-testid'))!.slice(5);
+  await next.getByTestId(`rule-delete-${id}`).click();
+  await expect(next.locator('[data-testid^="rule-r"]')).toHaveCount(0);
+  await next.getByTestId('learning-import').setInputFiles({ name: 'rules.json', mimeType: 'application/json', buffer: Buffer.from(json) });
+  await expect(next.locator('[data-testid^="rule-r"]')).toHaveCount(1);
+});
+
+test('phase 7: screenshots (Arabic)', async ({ ctx, extId }) => {
+  test.skip(!process.env.SHOTS, 'only with SHOTS=<dir>');
+  const dir = process.env.SHOTS!;
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 1400, height: 1500 });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['اسم المنتج', 'SKU', 'سعر البيع', 'التكلفة', 'التصنيف'],
+    ['عصير برتقال', 'S-1', 7, 2, 'مشروبات'], ['عصير تفاح', 'S-2', 7, 2, 'قديم'], ['عصير مانجو', 'S-3', 8, 2, 'قديم'],
+    ['قهوة', 'C-1', 9, 3, 'مشروبات'],
+  ]), 'Products');
+  await learnUpload(page, extId, Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })), 'juice.xlsx', true);
+  await page.getByTestId('phase-4').click();
+  await page.getByTestId('output-tab-c').click();
+  await page.getByTestId('to-phase-5').click();
+  await connectAndUpload(page, 'حفظ');
+  await page.getByTestId('teach-0').click();
+  await page.getByTestId('teach-map-0').fill('مشروبات');
+  await page.getByTestId('teach-explain').fill('التصنيف "قديم" ما عاد مسموح — صار مشروبات');
+  await page.getByTestId('rejected').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(dir, 'real7-a.png'), fullPage: true });
+  await page.getByTestId('teach-save').click();
+  await page.getByTestId('fix-rejected').click();
+  await page.getByTestId('fix-panel').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(dir, 'real7-a2.png'), fullPage: true });
+
+  const next = await ctx.newPage();
+  await next.setViewportSize({ width: 1400, height: 1300 });
+  await learnUpload(next, extId, learnWorkbook('Q'), 'juice-2.xlsx', true);
+  await next.getByTestId('phase-3').click();
+  await expect(next.getByTestId('review-learned')).toBeVisible();
+  await next.screenshot({ path: path.join(dir, 'real7-b.png'), fullPage: true });
+  const app = new AppShell(next);
+  await app.openToolMatching(/ما تعلّمته الأداة/);
+  await expect(next.getByTestId('learning-page')).toBeVisible();
+  await next.screenshot({ path: path.join(dir, 'real7-c.png'), fullPage: true });
 });

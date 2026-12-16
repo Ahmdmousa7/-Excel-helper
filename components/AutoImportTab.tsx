@@ -35,6 +35,8 @@ import UploadStep, { type AccountInfo } from './UploadStep';
 import type { CheckRun } from '../utils/core/review';
 import { detectRecipes, type RecipeFile } from '../utils/core/recipes';
 import RecipeStep from './RecipeStep';
+import { aliasesFor, recordAlias } from '../utils/core/learning';
+import { loadLearning, updateLearning } from '../services/learningStore';
 
 interface Props {
   fileData?: FileData | null;
@@ -114,6 +116,7 @@ const REASON_TEXT: Record<Reason, { ar: string; en: string; tone: string }> = {
   'header-close': { ar: 'اسم العمود (قريب)', en: 'header (close)', tone: 'bg-blue-50 text-blue-700' },
   template: { ar: 'قالب رواء', en: 'Rewaa template', tone: 'bg-violet-50 text-violet-700' },
   saved: { ar: 'ربط محفوظ', en: 'saved', tone: 'bg-violet-50 text-violet-700' },
+  learned: { ar: '🧠 تعلّمته الأداة', en: '🧠 learned', tone: 'bg-indigo-50 text-indigo-700' },
   manual: { ar: 'اختيارك', en: 'your choice', tone: 'bg-violet-50 text-violet-700' },
   numbered: { ar: 'عمود مرقّم', en: 'numbered column', tone: 'bg-blue-50 text-blue-700' },
   numbers: { ar: 'أرقام', en: 'numbers', tone: 'bg-emerald-50 text-emerald-700' },
@@ -137,7 +140,9 @@ function buildSheet(workbook: unknown, name: string): SheetState {
   const source = detectSource(name, raw);
   const sheet = readProductSheet(raw);
   const saved = loadProfile(STORE, sheet.headers);
-  const autoMapping = mapColumns(sheet.headers, sheet.rows, { fromTemplate: source.source === 'rewaa-template' });
+  // Column names learned from the user's corrections in earlier files (phase 7).
+  const learned = aliasesFor(loadLearning(), sheet.headers) as Record<string, TargetField>;
+  const autoMapping = mapColumns(sheet.headers, sheet.rows, { fromTemplate: source.source === 'rewaa-template', learned });
   const mapping = saved ? mapColumns(sheet.headers, sheet.rows, { saved }) : autoMapping;
   return {
     name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow, sourceRows: sheet.sourceRows,
@@ -306,6 +311,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           onRun={(run) => setRuns((prev) => ({ ...prev, [activeSheet]: run }))}
           initialTab={reviewTab}
           sheetPicker={<SheetPicker />}
+          client={account?.client}
         />
       )}
 
@@ -436,7 +442,13 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                         <td className="p-2 text-xs text-slate-500 max-w-[220px] truncate" title={m.profile.samples.join(' · ')}>{m.profile.samples.join(' · ') || '—'}</td>
                         <td className="p-2">
                           <select className="border border-slate-200 rounded-md px-2 py-1 max-w-[220px]" value={m.field ?? ''} data-testid={`map-select-${m.index}`}
-                            onChange={(e) => { setDecisions(new Map()); updateSheet(activeSheet, { mapping: setColumnField(current.mapping, m.index, (e.target.value || null) as TargetField | null) }); }}>
+                            onChange={(e) => {
+                              const field = (e.target.value || null) as TargetField | null;
+                              setDecisions(new Map());
+                              updateSheet(activeSheet, { mapping: setColumnField(current.mapping, m.index, field) });
+                              // Phase 7: the tool remembers this column name for the next files.
+                              if (m.header) updateLearning((st) => recordAlias(st, m.header, field));
+                            }}>
                             <option value="">{t.ignore}</option>
                             {[...new Set([...(m.field ? [m.field] : []), ...PICKABLE_FIELDS])].map((f) => <option key={f} value={f}>{fieldLabel(f, lang)}</option>)}
                           </select>

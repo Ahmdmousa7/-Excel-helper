@@ -258,23 +258,46 @@ export interface Rejection {
   message: string;
 }
 
-const FIXES: readonly [RegExp, { ar: string; en: string }][] = [
-  [/categor(y|ies).*(not\s*found|does\s*not\s*exist|invalid)/i, { ar: 'التصنيف مو موجود في الحساب — أنشئه أو غيّره وأعد الرفع', en: 'The category is not in the account — create or change it, then upload again' }],
-  [/barcode.*(already|exist|duplicate|used)/i, { ar: 'الباركود موجود في الحساب لمنتج آخر — احذفه من الصف أو صحّحه', en: 'The barcode belongs to another product in the account — remove or correct it' }],
-  [/sku.*(already|exist|duplicate|used)/i, { ar: 'الـ SKU موجود في الحساب — المنتج موجود من قبل', en: 'The SKU is already in the account — the product exists' }],
-  [/(product|ingredient|component).*not\s*found/i, { ar: 'المكوّن مو في الحساب — ارفعه كمنتج بسيط أول', en: 'The ingredient is not in the account — upload it as a simple product first' }],
-  [/tax/i, { ar: 'رمز الضريبة غير صحيح — لازم S أو VATEX-SA-OOS', en: 'Invalid tax code — must be S or VATEX-SA-OOS' }],
-  [/name.*(hyphen|dash)/i, { ar: 'اسم المنتج المتعدد فيه "-" — شيلها', en: 'The variable product name has a "-" — remove it' }],
-  [/(required|missing|empty|must not be empty|is mandatory)/i, { ar: 'حقل مطلوب فاضي — عبّه', en: 'A required field is empty — fill it in' }],
-  [/(price|cost|quantity|number|numeric|decimal)/i, { ar: 'قيمة رقمية غير صحيحة — صحّح الرقم', en: 'Invalid number — correct the value' }],
-  [/does not match the rewaa import template/i, { ar: 'الملف مو بقالب رواء اللي تقبله المنصة — بلّغ عنه (المفروض الأداة ترفع قالب Full)', en: 'The file is not in the template the platform accepts — report it (the tool should upload Full)' }],
-  [/(supplier).*(not\s*found|exist)/i, { ar: 'المورد مو موجود في الحساب — أنشئه أو امسحه من الصف', en: 'The supplier is not in the account — create it or clear the cell' }],
+/**
+ * The rejections the tool knows from the start ("built-in" rules, phase 7 lists
+ * them next to the learned ones). `fix` is what the re-upload pre-fills:
+ * clear the field's cell, or clean the number. `existing`: the product is
+ * already there — never re-uploaded.
+ */
+export interface BuiltinRule {
+  id: string;
+  re: RegExp;
+  ar: string;
+  en: string;
+  field?: string;
+  fix?: 'clear' | 'number';
+  existing?: boolean;
+}
+
+export const BUILTIN_RULES: readonly BuiltinRule[] = [
+  { id: 'category-missing', re: /categor(y|ies).*(not\s*found|does\s*not\s*exist|invalid)/i, ar: 'التصنيف مو موجود في الحساب — أنشئه أو غيّره وأعد الرفع', en: 'The category is not in the account — create or change it, then upload again' },
+  { id: 'barcode-exists', re: /barcode.*(already|exist|duplicate|used)/i, field: 'barcode', fix: 'clear', ar: 'الباركود موجود في الحساب لمنتج آخر — احذفه من الصف أو صحّحه', en: 'The barcode belongs to another product in the account — remove or correct it' },
+  { id: 'sku-exists', re: /(sku.*(already|exist|duplicate|used|unique))|(product already exists)/i, existing: true, ar: 'الـ SKU موجود في الحساب — المنتج موجود من قبل', en: 'The SKU is already in the account — the product exists' },
+  { id: 'ingredient-missing', re: /(product|ingredient|component).*not\s*found/i, ar: 'المكوّن مو في الحساب — ارفعه كمنتج بسيط أول', en: 'The ingredient is not in the account — upload it as a simple product first' },
+  { id: 'tax-code', re: /tax/i, ar: 'رمز الضريبة غير صحيح — لازم S أو VATEX-SA-OOS', en: 'Invalid tax code — must be S or VATEX-SA-OOS' },
+  { id: 'variable-hyphen', re: /name.*(hyphen|dash)/i, ar: 'اسم المنتج المتعدد فيه "-" — شيلها', en: 'The variable product name has a "-" — remove it' },
+  { id: 'required-empty', re: /(required|missing|empty|must not be empty|is mandatory)/i, ar: 'حقل مطلوب فاضي — عبّه', en: 'A required field is empty — fill it in' },
+  { id: 'price-number', re: /(retail|selling)?\s*price.*(number|numeric|decimal|invalid)/i, field: 'retail_price', fix: 'number', ar: 'سعر البيع مو رقم — الأداة تنظّفه (أرقام عربية، عملة، فواصل)', en: 'The retail price is not a number — the tool cleans it (Arabic digits, currency, separators)' },
+  { id: 'bad-number', re: /(price|cost|quantity|number|numeric|decimal)/i, ar: 'قيمة رقمية غير صحيحة — صحّح الرقم', en: 'Invalid number — correct the value' },
+  { id: 'template-mismatch', re: /does not match the rewaa import template/i, ar: 'الملف مو بقالب رواء اللي تقبله المنصة — بلّغ عنه (المفروض الأداة ترفع قالب Full)', en: 'The file is not in the template the platform accepts — report it (the tool should upload Full)' },
+  { id: 'supplier-missing', re: /(supplier).*(not\s*found|exist)/i, field: 'supplier', fix: 'clear', ar: 'المورد مو موجود في الحساب — أنشئه أو امسحه من الصف', en: 'The supplier is not in the account — create it or clear the cell' },
 ];
+
+/** The built-in rule for a message (skipping the ones turned off); undefined when none. */
+export function builtinRule(message: string, off: ReadonlySet<string> = new Set()): BuiltinRule | undefined {
+  // "supplier … not found" must not fall into the general "product … not found".
+  const ordered = [...BUILTIN_RULES].sort((a, b) => (a.id === 'supplier-missing' ? -1 : b.id === 'supplier-missing' ? 1 : 0));
+  return ordered.find((r) => !off.has(r.id) && r.re.test(message));
+}
 
 /** A plain-language fix for a platform rejection; undefined when unknown. */
 export function suggestFix(message: string, lang: 'ar' | 'en' = 'ar'): string | undefined {
-  for (const [re, fix] of FIXES) if (re.test(message)) return fix[lang];
-  return undefined;
+  return builtinRule(message)?.[lang];
 }
 
 // --- The result and the Zoho note ---------------------------------------------------
@@ -317,6 +340,8 @@ export interface UploadResult {
   problems: string[];
   /** File names attached to the note. */
   attachments: string[];
+  /** Phase 7: the re-upload of fixed rows and the rules learned in this upload. */
+  learning?: { firstRejected: number; retried: number; retryOk: number; rules: string[] };
 }
 
 /** "16/12/2026 – 2:20 م" — Riyadh time, Western digits (as the CRM shows dates). */
@@ -389,6 +414,12 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     if (P.updated) out.push(`• تحديث منتجات موجودة: ${n(P.updated)}`);
     if (P.total !== null) out.push('', `إجمالي المنتجات على المنصة: ${n(P.total)}`);
     if (P.verify !== null) out.push('', P.verify ? 'التحقق: العدد في المنصة مطابق للمرفوع ✅' : 'التحقق: فيه اختلافات – راجع المطلوب فوق');
+  }
+  const L = r.learning;
+  if (L && (L.retried || L.rules.length)) {
+    out.push('');
+    if (L.retried) out.push(`• المرفوض أول مرة: ${n(L.firstRejected)} – انصلح وأعيد رفعه ${n(L.retried)} (نجح ${n(L.retryOk)})`);
+    for (const rule of L.rules) out.push(`• قاعدة جديدة: ${rule}`);
   }
   if (r.attachments.length) out.push('', 'المرفقات:', ...r.attachments.map((a) => '• ' + a));
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
