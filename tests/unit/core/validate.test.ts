@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  validateRows, normalizeBoolean, normalizeTax, hasInvalidIdChars, lossAlert, RULES, FIELDS,
+  validateRows, normalizeBoolean, normalizeTax, hasInvalidIdChars, lossAlert, RULES, FIELDS, repairIdentifier, isValidGtin,
   type ValidationOptions,
 } from '../../../utils/core/validate';
 
@@ -105,6 +105,35 @@ describe('identifiers', () => {
   it('invalid characters are an error', async () => {
     const r = await run({ Name: 'name', SKU: 'sku' }, [['A', 'S#1']]);
     expect(r.rules).toEqual(['id-invalid-chars']);
+  });
+
+  it('scanner mistakes are recovered and must be confirmed; an unreadable barcode is removed', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [
+      ['A', ']C16287019650934', ''], ['B', '\'_ç(é"ç&"ç&"(', ''], ['C', '21`6281011411021', 'اففحس:ظظلاشهي'], ['D', 'S#1', ''],
+    ]);
+    expect(r.col('SKU')).toEqual(['6287019650934', '4895239139135', '6281011411021', 'S#1']);
+    expect(r.col('Barcode')).toEqual(['', '', '', '']);
+    expect(r.rules).toEqual(['id-repaired', 'id-repaired', 'id-repaired', 'barcode-cleared', 'id-invalid-chars']);
+    expect(RULES['id-repaired'].severity).toBe('confirm');
+  });
+
+  it('a barcode that may be the client\'s own code is not removed', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [['A', 'A1', 'AB/12'], ['B', 'B1', '9.5']]);
+    expect(r.col('Barcode')).toEqual(['AB/12', '9.5']);
+    expect(r.rules).toEqual(['id-invalid-chars', 'id-invalid-chars']);
+  });
+
+  it('repairIdentifier only answers when the value is clear', () => {
+    expect(repairIdentifier('6281036002389|.')).toBe('6281036002389');
+    expect(repairIdentifier('\t0.06281071111169')).toBe('6281071111169');
+    expect(repairIdentifier('(è&&ç("&-"çà-')).toBe('5711953163906');
+    expect(repairIdentifier('S#1')).toBeNull();
+    expect(repairIdentifier('[6281036002389]')).toBe('6281036002389');
+    expect(repairIdentifier('"A-100"')).toBe('A-100');
+    expect(repairIdentifier('12.5')).toBeNull();
+    expect(repairIdentifier('6281036002389.6281011411021')).toBeNull(); // two barcodes: not clear
+    expect(isValidGtin('6281071111169')).toBe(true);
+    expect(isValidGtin('6281071111168')).toBe(false);
   });
 
   it('leading zeros make different codes (D7)', async () => {

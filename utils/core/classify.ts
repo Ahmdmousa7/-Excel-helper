@@ -4,7 +4,8 @@
  *
  * In order, first match wins:
  *   1. ingredient columns filled            → composite
- *   2. a Salla-style row type (منتج / خيار) → the خيار rows are variants of the منتج above
+ *   2. a Salla-style row type (منتج / خيار) → the خيار rows are variants of the منتج above;
+ *      a row type "simple" (a platform export) → simple, whatever its name says
  *   3. an option value filled               → variable, grouped by parent name (or name)
  *   4. pack label or size filled            → simple with packs
  *   5. the same base name with size or temperature words (`برجر صغير`,
@@ -96,6 +97,12 @@ export function classifyProducts(rows: readonly (readonly unknown[])[], fields: 
         assigned.add(r);
       } else if ((t === 'خيار' || t === 'option' || t === 'variant') && parent) {
         parent.rows.push(r);
+        assigned.add(r);
+      } else if (t === 'simple' || t === 'بسيط' || t === 'منتج بسيط') {
+        // The file says so (a platform export's "type" column): never guessed
+        // into a variable product by its size word in step 5.
+        parent = null;
+        groups.push({ kind: 'simple', name: nameOf(r), rows: [r], why: 'النوع في الملف: simple' });
         assigned.add(r);
       }
     });

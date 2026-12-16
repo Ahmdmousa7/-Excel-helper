@@ -7,7 +7,7 @@
  * `aiLine` is an optional one-sentence summary written by the AI; it is shown
  * as text under the numbers and never changes them.
  */
-import { arStamp, type UploadResult } from '../utils/core/upload';
+import { arStamp, shouldFlag, type UploadResult } from '../utils/core/upload';
 
 export interface SummaryImageInput {
   result: UploadResult;
@@ -56,7 +56,8 @@ function wrap(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, ma
 export function drawSummary(input: SummaryImageInput, doc: Document = document): HTMLCanvasElement {
   const { result: r } = input;
   const P = r.products;
-  const ok = r.outcome === 'ok' && !r.rejected;
+  // The same verdict as the note's header: problems to act on mean "needs review".
+  const ok = !shouldFlag(r);
   const canvas = doc.createElement('canvas');
   const scale = 2;
   const H = 470 + (input.aiLine ? 70 : 0) + (r.problems.length ? 26 * Math.min(4, r.problems.length) + 30 : 0);

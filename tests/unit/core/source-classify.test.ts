@@ -107,6 +107,14 @@ describe('classifyProducts', () => {
     ]);
   });
 
+  it('a platform export whose type column says "simple" is never grouped by size words', () => {
+    const c = classify(['Product Name', 'Product SKU', 'type', 'DEF Retail Price'], [
+      ['شيبس وسط', '628100', 'simple', 2], ['شيبس صغير', '628101', 'simple', 1], ['برجر كبير', '628102', '', 9], ['برجر صغير', '628103', '', 7],
+    ]);
+    expect(c.groups.filter((g) => g.kind === 'variable').map((g) => g.rows)).toEqual([[2, 3]]);
+    expect(c.counts.simple).toBe(2);
+  });
+
   it('packs and composites', () => {
     const c = classify(['الاسم', 'السعر', 'اسم الحزمة 1', 'حجم الحزمة 1', 'Product1 SKU', 'Product1 Rate'], [
       ['ماء', 1, 'كرتون', 40, '', ''], ['برجر وجبة', 30, '', '', 'B-1', 1], ['شاي', 5, '', '', '', ''],

@@ -84,6 +84,8 @@ export const RULES = {
   'id-normalized': { severity: 'auto', en: 'SKU/barcode written in plain ASCII digits', ar: 'رمز/باركود حُوّل لأرقام إنجليزية' },
   'id-lost-scientific': { severity: 'block', en: 'SKU/barcode stored as scientific notation — digits lost', ar: 'رمز/باركود بصيغة علمية وضاعت أرقامه' },
   'id-invalid-chars': { severity: 'block', en: 'Invalid characters in SKU/barcode', ar: 'رموز غير مسموحة في الرمز/الباركود' },
+  'id-repaired': { severity: 'confirm', en: 'SKU/barcode recovered (scanner prefix, keyboard layout or junk around it)', ar: 'رمز/باركود انصلح (بادئة الماسح أو لغة الكيبورد أو رموز زايدة)' },
+  'barcode-cleared': { severity: 'confirm', en: 'Unreadable barcode removed (barcode is optional)', ar: 'باركود غير مقروء انمسح (الباركود اختياري)' },
   'sku-missing': { severity: 'confirm', en: 'Missing SKU — generated', ar: 'SKU ناقص — تم توليده' },
   'pack-sku-missing': { severity: 'confirm', en: 'Missing pack SKU — generated', ar: 'SKU الحزمة ناقص — تم توليده' },
   'sku-duplicate': { severity: 'confirm', en: 'Duplicate SKU — suffixed', ar: 'SKU مكرر — أضيفت لاحقة' },
@@ -133,6 +135,49 @@ const ID_ALLOWED = /^[a-zA-Z0-9\-_|\u0600-\u06FF\s]*$/;
 
 export function hasInvalidIdChars(id: string): boolean {
   return !ID_ALLOWED.test(id);
+}
+
+/** The digit row of a French (AZERTY) keyboard without Shift: a scanner set to that layout types these. */
+const AZERTY: Readonly<Record<string, string>> = { '&': '1', 'é': '2', '"': '3', "'": '4', '(': '5', '-': '6', 'è': '7', '_': '8', 'ç': '9', 'à': '0' };
+
+/**
+ * A barcode scanned with the keyboard on Arabic (a QR link becomes `اففحس:ظظ…`):
+ * Arabic letters next to symbols no code has. Only these are removed; a value
+ * like `AB/12` or `9.5` may be the client's own code and stays for the user.
+ */
+export function isKeyboardGarbage(id: string): boolean {
+  return /[؀-ۿ]/.test(id) && hasInvalidIdChars(id.replace(/[؀-ۿ]/g, ''));
+}
+
+/** EAN-8 / UPC-A / EAN-13 / GTIN-14 with a correct check digit. */
+export function isValidGtin(d: string): boolean {
+  if (!/^\d+$/.test(d) || ![8, 12, 13, 14].includes(d.length)) return false;
+  let sum = 0;
+  for (let i = d.length - 2, w = 3; i >= 0; i--, w = 4 - w) sum += Number(d[i]) * w;
+  return (10 - (sum % 10)) % 10 === Number(d[d.length - 1]);
+}
+
+/**
+ * An identifier with invalid characters that still holds a clear value —
+ * measured on real task files, where these come from barcode scanners:
+ *   `]C16287019650934`  → `6287019650934`  (the scanner's symbology prefix)
+ *   `'_ç(é"ç&"ç&"(`     → `4895239139135`  (digits typed on a French keyboard layout)
+ *   `21\`6281011411021`  → `6281011411021`  (one valid barcode inside junk)
+ * Null when the value cannot be recovered with confidence.
+ */
+export function repairIdentifier(id: string): string | null {
+  const s = id.trim();
+  // `[6281036002389]`, `"6281036002389"`: a whole code wrapped in brackets or quotes.
+  const wrapped = s.match(/^[[({"'«“]\s*([^[\](){}"'«»“”]+?)\s*[\])}"'»”]$/);
+  if (wrapped && !hasInvalidIdChars(wrapped[1])) return wrapped[1];
+  const aim = s.match(/^\][A-Za-z][0-9A-Za-z](.+)$/);
+  if (aim && !hasInvalidIdChars(aim[1])) return aim[1];
+  const chars = [...s];
+  if (chars.length >= 6 && chars.every((c) => c in AZERTY || /\d/.test(c)) && chars.some((c) => c in AZERTY && c !== '-' && c !== '_')) {
+    return chars.map((c) => AZERTY[c] ?? c).join('');
+  }
+  const found = (s.match(/\d+/g) ?? []).map((x) => (x.length === 14 && x[0] === '0' ? x.slice(1) : x)).filter(isValidGtin);
+  return found.length === 1 ? found[0] : null;
 }
 
 /** Cost above retail, both compared VAT-inclusive. Returns the compared values, or null. */
@@ -287,7 +332,18 @@ export async function validateRows(
             continue;
           }
 
-          if (hasInvalidIdChars(strVal)) fail(cIdx, 'id-invalid-chars', `[${header}]: Invalid characters`);
+          if (hasInvalidIdChars(strVal)) {
+            const fixed = repairIdentifier(strVal);
+            if (fixed) {
+              row[cIdx] = fixed;
+              strVal = fixed;
+              act(r, cIdx, 'id-repaired', `Recovered ${field.label}`);
+            } else if ((field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'))) && isKeyboardGarbage(strVal)) {
+              row[cIdx] = '';
+              act(r, cIdx, 'barcode-cleared', `Removed Unreadable ${field.label}`);
+              continue;
+            } else fail(cIdx, 'id-invalid-chars', `[${header}]: Invalid characters`);
+          }
           // Keyed by MEANING, not spelling: invisible marks are ignored; leading
           // zeros and visible punctuation still count (D7).
           const idKey = identifierKey(strVal);
