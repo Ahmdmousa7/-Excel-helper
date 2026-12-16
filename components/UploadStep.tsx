@@ -116,6 +116,8 @@ const T = {
     flag: 'FLAG على التاسك', flagWhy: '(يحتاج مراجعة + منشن لصاحب التاسك)', copyVat: 'انسخ الرقم الضريبي من المنصة للتاسك',
     post: 'أضف الملاحظة للتاسك', posted: 'انضافت الملاحظة ✓', regen: 'أعد توليد الصورة', noteWhy: 'ما تنضاف إلا لما تضغط. نقل التاسك للمرحلة الجاية يكون في المرحلة 8.',
     stateTxt: { wait: 'بالانتظار', run: '…', done: 'تم', warn: 'فيه مرفوض', error: 'فشل', skip: 'ما اشتغل' } as Record<StepState, string>,
+    fullUpload: 'ينرفع بقالب Full — المنصة ما تقبل Quick من الـ API (الملف اللي تنزّله يبقى Quick).',
+    dropsSub: '⚠ قالب Full فيه عمود تصنيف واحد — التصنيفات الفرعية ما تنرفع.',
     backupDone: (n: string) => `نسخة المنتجات قبل الحذف: ${n}`, needOutputs: 'افتح المرحلة 4 أول عشان تنبني الملفات.',
   },
   en: {
@@ -167,6 +169,8 @@ const T = {
     flag: 'FLAG the task', flagWhy: '(needs review + mention the task owner)', copyVat: 'Copy the platform VAT number to the task',
     post: 'Add the note to the task', posted: 'Note added ✓', regen: 'Redraw image', noteWhy: 'Added only when you press. Moving the task on comes in phase 8.',
     stateTxt: { wait: 'waiting', run: '…', done: 'done', warn: 'rejected rows', error: 'failed', skip: 'not run' } as Record<StepState, string>,
+    fullUpload: 'Uploaded as Full — the platform API does not take Quick (your download stays Quick).',
+    dropsSub: '⚠ Full has one category column — subcategories are not uploaded.',
     backupDone: (n: string) => `Products copy before delete: ${n}`, needOutputs: 'Open phase 4 first so the files are built.',
   },
 };
@@ -263,7 +267,7 @@ const UploadStep: React.FC<Props> = (p) => {
       const branches = locations.map((l) => String(l.name ?? '').trim()).filter(Boolean);
       set('settings', 'done'); step = 'products'; set('products', 'run');
       const variants = await platform.allVariants();
-      const products: AccountProduct[] = variants.map((v) => ({ id: v.id, sku: v.sku ?? '', name: [v.productName, v.name && v.name !== v.productName ? v.name : ''].filter(Boolean).join(' | '), barcode: v.barcode, price: v.retailPrice ?? null }));
+      const products: AccountProduct[] = variants.map((v) => ({ id: v.id, sku: v.sku ?? '', name: [v.productName, v.name && v.name !== v.productName ? v.name : ''].filter(Boolean).join(' | '), barcode: v.barcode, price: v.retailPrice ?? null, taxType: v.taxType }));
       set('products', 'done');
       const taskVat = isValidVatNumber(task.vat) ? task.vat : '';
       setConn({ task, zoho, platform, platformVat, taxCode: String(cfg.value.tax?.code ?? ''), branches, products, variants });
@@ -599,7 +603,9 @@ const UploadStep: React.FC<Props> = (p) => {
                   <td className="p-2">{i + 1}</td><td className="p-2 font-semibold">{t.stepName[s.kind]}</td>
                   <td className="p-2">{s.kind === 'tax' ? t.settings : s.file ? (s.file.template.startsWith('quick') ? `Quick — ${s.file.template.endsWith('ar') ? 'عربي' : 'EN'}` : s.file.template) : s.kind === 'update' ? 'Bulk Update' : '—'}</td>
                   <td className="p-2">{s.kind === 'tax' ? '—' : fmt(s.count)}</td>
-                  <td className="p-2 text-slate-500">{s.leftOut ? t.leftOut(s.leftOut) : s.kind === 'composite' ? t.afterSimple : s.kind === 'tax' ? t.taxLine(vat) : ''}</td>
+                  <td className="p-2 text-slate-500">{s.leftOut ? t.leftOut(s.leftOut) : s.kind === 'composite' ? t.afterSimple : s.kind === 'tax' ? t.taxLine(vat) : ''}
+                    {s.kind === 'simple' && s.file?.template === 'full-simple' && <div className="text-xs">{t.fullUpload}</div>}
+                    {s.file?.droppedSubcategories && <div className="text-xs text-amber-700" data-testid="upload-drops-sub">{t.dropsSub}</div>}</td>
                 </tr>))}</tbody>
             </table>
           </div>

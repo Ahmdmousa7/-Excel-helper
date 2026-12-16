@@ -27,6 +27,8 @@ export interface AccountProduct {
   name: string;
   barcode?: string;
   price?: number | null;
+  /** The product's tax code in the account (S / VATEX-SA-OOS). */
+  taxType?: string;
 }
 
 export type ExistingDiff = 'name' | 'price' | 'barcode';
@@ -44,6 +46,8 @@ export interface ExistingMatch {
   accountBarcode: string;
   /** The tax code in our file (S / VATEX-SA-OOS), if any. */
   fileTax: string;
+  /** The tax code in the account. */
+  accountTax: string;
   accountId?: string | number;
   diffs: ExistingDiff[];
 }
@@ -89,7 +93,7 @@ export function matchExisting(files: readonly OutputFile[], account: readonly Ac
       if (fileBarcode && accountBarcode && identifierKey(fileBarcode) !== identifierKey(accountBarcode)) diffs.push('barcode');
       out.push({
         sku, kind: f.kind, fileRow: r, fileName, accountName: hit.name, filePrice, accountPrice,
-        fileBarcode, accountBarcode, fileTax: cTax === undefined ? '' : text(row[cTax]), accountId: hit.id, diffs,
+        fileBarcode, accountBarcode, fileTax: cTax === undefined ? '' : text(row[cTax]), accountTax: text(hit.taxType), accountId: hit.id, diffs,
       });
     });
   }
@@ -261,6 +265,7 @@ const FIXES: readonly [RegExp, { ar: string; en: string }][] = [
   [/name.*(hyphen|dash)/i, { ar: 'اسم المنتج المتعدد فيه "-" — شيلها', en: 'The variable product name has a "-" — remove it' }],
   [/(required|missing|empty|must not be empty|is mandatory)/i, { ar: 'حقل مطلوب فاضي — عبّه', en: 'A required field is empty — fill it in' }],
   [/(price|cost|quantity|number|numeric|decimal)/i, { ar: 'قيمة رقمية غير صحيحة — صحّح الرقم', en: 'Invalid number — correct the value' }],
+  [/does not match the rewaa import template/i, { ar: 'الملف مو بقالب رواء اللي تقبله المنصة — بلّغ عنه (المفروض الأداة ترفع قالب Full)', en: 'The file is not in the template the platform accepts — report it (the tool should upload Full)' }],
   [/(supplier).*(not\s*found|exist)/i, { ar: 'المورد مو موجود في الحساب — أنشئه أو امسحه من الصف', en: 'The supplier is not in the account — create it or clear the cell' }],
 ];
 

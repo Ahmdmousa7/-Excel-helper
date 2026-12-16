@@ -67,6 +67,7 @@ function fakeFetch(s: Fake): typeof fetch {
       return json({ processedRows: 999, importResultUrl: 'https://result.test/r.csv' });
     }
     if (path === '/api/inventory-service/bulk-update-variants') {
+      if (body.products.some((x: { taxId?: unknown }) => typeof x.taxId !== 'number')) return json({ message: 'products.0.taxId must be a number' }, 400);
       return json({ successCount: body.products.length, errors: [] });
     }
     void lastImport;
@@ -175,6 +176,15 @@ describe('runUpload', () => {
     expect(s.calls).toContain('POST /api/inventory-service/bulk-update-variants');
     expect(out.result.products).toMatchObject({ mode: 'keep', created: 1, updated: 1 });
     expect(out.result.existing).toEqual({ count: 1, action: 'update' });
+  });
+
+  it('update without any tax code → that product is reported, not sent', async () => {
+    const s = fake({ variants: [{ id: 5, productId: 5, sku: 'A-1', productName: 'منتج 0', createdAt: '2020-01-01' }] });
+    const f = quick(['A-1']);
+    f.rows[0][6] = null;
+    const { out } = await run(s, [f], { existing: 'update', deleteAll: false }, '300000000000003');
+    expect(out.rejected).toEqual([expect.objectContaining({ kind: 'update', sku: 'A-1', message: 'no tax code for this product' })]);
+    expect(s.calls).not.toContain('POST /api/inventory-service/bulk-update-variants');
   });
 
   it('no-tax account: OOS setting, existing products moved to OOS', async () => {

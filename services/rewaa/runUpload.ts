@@ -109,8 +109,13 @@ export async function runUpload(input: RunInput): Promise<RunOutput> {
           if (m.accountId === undefined) return [];
           const row: Record<string, unknown> & { productVariantId: Variant['id'] } = { productVariantId: m.accountId };
           if (m.filePrice !== null) row.retailPrice = m.filePrice;
-          const taxId = m.fileTax ? idOf.get(m.fileTax) : undefined;
-          if (taxId !== undefined) row.taxId = taxId;
+          // The platform requires a taxId on every row: the file's code, else the product's own.
+          const taxId = idOf.get(m.fileTax) ?? idOf.get(m.accountTax);
+          if (taxId === undefined) {
+            rejected.push({ kind: 'update', sku: m.sku, name: m.fileName, message: 'no tax code for this product' });
+            return [];
+          }
+          row.taxId = taxId;
           return [row];
         });
         const r = await api.bulkUpdate(products);

@@ -53,6 +53,7 @@ interface Props {
 }
 
 export interface BuiltOutputs {
+  /** The files to upload — simple products always in Full (the import API rejects Quick). */
   files: OutputFile[];
   /** A red item in the pre-upload check. */
   blocked: boolean;
@@ -198,6 +199,15 @@ const OutputStep: React.FC<Props> = (p) => {
       headers: p.headers, fields: p.fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
       simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
     });
+    // The platform's import API takes the Full template only (a Quick file is rejected as
+    // "does not match the Rewaa import template" — tested on a live account), so the files
+    // to upload always use Full for simple products; the downloads keep the chosen template.
+    const upload = out.files.some((f) => f.template.startsWith('quick'))
+      ? buildOutputs({
+        headers: p.headers, fields: p.fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
+        simpleTemplate: 'full', lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
+      }).files
+      : out.files;
     const groups = groupFindings(run);
     const blocking = readiness(groups, p.rows.length, edits).block;
     const checks = checkOutputs(out.files, { taxReady: plan.ready, phase3Blocking: blocking });
@@ -214,12 +224,12 @@ const OutputStep: React.FC<Props> = (p) => {
         if (ok && (f.rule === 'sku-missing' || f.rule === 'pack-sku-missing')) generated++;
       }
     }
-    return { ...out, plan, checks, groups, stats: { auto, accepted, rejected, generated } };
+    return { ...out, upload, plan, checks, groups, stats: { auto, accepted, rejected, generated } };
   }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {
-    if (built && p.onBuilt) p.onBuilt({ files: built.files, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat });
+    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat });
     // onBuilt is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [built]);

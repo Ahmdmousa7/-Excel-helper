@@ -155,6 +155,12 @@ async function fakePlatform(ctx: BrowserContext, w: World) {
     if (p === '/api/inventory-service/products/import') {
       const b = req.postDataJSON();
       w.imports.push(b.type);
+      // Like the live platform: a Quick file is rejected as a whole.
+      const first = XLSX.read(w.lastFile!, { type: 'buffer' });
+      if (JSON.stringify(XLSX.utils.sheet_to_json(first.Sheets[first.SheetNames[0]], { header: 1 }).slice(0, 3)).includes('الرمز التعريفي')) {
+        result = 'errors\nThe uploaded file does not match the Rewaa import template. Please download the latest template and try again.';
+        return json(route, { importStarted: true });
+      }
       const rows = rowsOf(w.lastFile!);
       const lines = ['Product Name,SKU,errors,rowId'];
       rows.forEach((r, i) => {
@@ -169,6 +175,8 @@ async function fakePlatform(ctx: BrowserContext, w: World) {
     if (p === '/api/inventory-service/products/import/progress') return json(route, { processedRows: 999, importResultUrl: 'https://s3.ap-south-1.amazonaws.com/fake-bucket/result.csv' });
     if (p === '/api/inventory-service/bulk-update-variants') {
       const b = req.postDataJSON();
+      // Like the live platform: every row needs a numeric taxId.
+      if (b.products.some((x: { taxId?: unknown }) => typeof x.taxId !== 'number')) return json(route, { message: 'products.0.taxId must be a number conforming to the specified constraints' }, 400);
       w.bulk.push(...b.products);
       return json(route, { successCount: b.products.length, errors: [] });
     }
@@ -233,7 +241,7 @@ test('phase 5: connect, plan, upload, rejected rows, Zoho note', async ({ ctx, e
   // C. Result.
   await expect(page.getByTestId('zoho-note')).toBeVisible({ timeout: 60_000 });
   expect(world.imports).toEqual(['simple', 'variable']);
-  expect(world.bulk).toEqual([expect.objectContaining({ productVariantId: 1, retailPrice: 1 })]);
+  expect(world.bulk).toEqual([{ productVariantId: 1, retailPrice: 1, taxId: 1 }]);
   await expect(page.getByTestId('rejected')).toContainText('Category not found');
   const note = page.getByTestId('note-text');
   await expect(note).toHaveValue(/⚠️ إعداد الحساب \(الضريبة \+ المنتجات\) – يحتاج مراجعة/);
