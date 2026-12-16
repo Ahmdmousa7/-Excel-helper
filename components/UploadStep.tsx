@@ -277,7 +277,7 @@ const UploadStep: React.FC<Props> = (p) => {
       const branches = locations.map((l) => String(l.name ?? '').trim()).filter(Boolean);
       set('settings', 'done'); step = 'products'; set('products', 'run');
       const variants = await platform.allVariants();
-      const products: AccountProduct[] = variants.map((v) => ({ id: v.id, sku: v.sku ?? '', name: [v.productName, v.name && v.name !== v.productName ? v.name : ''].filter(Boolean).join(' | '), barcode: v.barcode, price: v.retailPrice ?? null, taxType: v.taxType }));
+      const products: AccountProduct[] = variants.map((v) => ({ id: v.id, sku: v.sku ?? '', name: [v.productName, v.name && v.name !== v.productName ? v.name : ''].filter(Boolean).join(' | '), barcode: v.barcode, price: v.retailPrice ?? null, taxType: v.taxType, altNames: [v.productName ?? '', v.name ?? ''].filter(Boolean) }));
       set('products', 'done');
       const taskVat = isValidVatNumber(task.vat) ? task.vat : '';
       setConn({ task, zoho, platform, platformVat, taxCode: String(cfg.value.tax?.code ?? ''), branches, products, variants });

@@ -3,7 +3,7 @@ import { buildOutputs, fieldColumn } from '../../../utils/core/output';
 import { bySheetRow, finalRows, runChecks, NO_DECISIONS } from '../../../utils/core/review';
 import { classifyProducts } from '../../../utils/core/classify';
 import {
-  arStamp, existingReport, matchExisting, planUpload, shouldFlag, suggestFix, withoutRows, zohoNote,
+  arStamp, existingReport, matchExisting, noteTitle, planUpload, shouldFlag, suggestFix, withoutRows, zohoNote,
   NO_CHOICES, type UploadResult,
 } from '../../../utils/core/upload';
 
@@ -50,6 +50,11 @@ describe('matchExisting', () => {
     expect(tea.kind).toBe('simple');
     expect(tea.diffs).toEqual(['price']);
     expect(m.find((x) => x.sku === 'B-2')!.kind).toBe('variable');
+  });
+
+  it('a variant: its product name counts as the same name', async () => {
+    const m = matchExisting(await files(), [{ sku: 'B-2', name: 'برجر لحم | كبير', altNames: ['برجر لحم', 'كبير'], price: 29 }]);
+    expect(m[0].diffs).toEqual([]);
   });
 
   it('nothing in the account → no matches', async () => {
@@ -212,5 +217,12 @@ describe('zohoNote — FLAG', () => {
   });
   it('FLAG off → ✅ even with nothing to do', () => {
     expect(zohoNote(base, { flag: false }).split('\n')[0]).toBe('✅ تم رفع المنتجات');
+  });
+});
+
+describe('noteTitle', () => {
+  it('counts an update-only run as a products run', () => {
+    expect(noteTitle({ tax: undefined, products: undefined, existing: { count: 20, action: 'update' } })).toBe('رفع المنتجات');
+    expect(noteTitle({ tax: undefined, products: undefined, existing: { count: 20, action: 'skip' } })).toBe('إعداد الضريبة');
   });
 });

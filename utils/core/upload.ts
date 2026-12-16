@@ -29,6 +29,8 @@ export interface AccountProduct {
   price?: number | null;
   /** The product's tax code in the account (S / VATEX-SA-OOS). */
   taxType?: string;
+  /** Other names that count as the same (a variant: its product name, its own name). */
+  altNames?: string[];
 }
 
 export type ExistingDiff = 'name' | 'price' | 'barcode';
@@ -88,7 +90,7 @@ export function matchExisting(files: readonly OutputFile[], account: readonly Ac
       const accountPrice = hit.price ?? null;
       const accountBarcode = text(hit.barcode);
       const diffs: ExistingDiff[] = [];
-      if (fileName && !sameName(fileName, hit.name)) diffs.push('name');
+      if (fileName && ![hit.name, ...(hit.altNames ?? [])].some((x) => sameName(fileName, x))) diffs.push('name');
       if (filePrice !== null && accountPrice !== null && Math.abs(filePrice - accountPrice) > 1e-9) diffs.push('price');
       if (fileBarcode && accountBarcode && identifierKey(fileBarcode) !== identifierKey(accountBarcode)) diffs.push('barcode');
       out.push({
@@ -328,8 +330,10 @@ export function arStamp(d: Date = new Date()): string {
 const n = (x: number | null | undefined) => (x === null || x === undefined ? '—' : Number(x).toLocaleString('en-US'));
 
 /** "إعداد الحساب (الضريبة + المنتجات)" / "رفع المنتجات" / "إعداد الضريبة". */
-export function noteTitle(r: Pick<UploadResult, 'products' | 'tax'>): string {
-  return r.products ? (r.tax ? 'إعداد الحساب (الضريبة + المنتجات)' : 'رفع المنتجات') : 'إعداد الضريبة';
+export function noteTitle(r: Pick<UploadResult, 'products' | 'tax'> & { existing?: UploadResult['existing'] }): string {
+  // An update-only run (every file product already exists) is still a products run.
+  const products = !!r.products || (!!r.existing?.count && r.existing.action === 'update');
+  return products ? (r.tax ? 'إعداد الحساب (الضريبة + المنتجات)' : 'رفع المنتجات') : 'إعداد الضريبة';
 }
 
 export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'problems'>): boolean {
