@@ -112,8 +112,9 @@ export type BooleanStatus = 'yes' | 'no' | 'Empty' | 'Invalid';
 export function normalizeBoolean(val: unknown): BooleanStatus {
   if (val === null || val === undefined || String(val).trim() === '') return 'Empty';
   const s = String(val).trim().toLowerCase();
-  if (['yes', 'y', 'true', '1', 'نعم', 'صحيح'].includes(s)) return 'yes';
-  if (['no', 'n', 'false', '0', 'لا', 'خطأ'].includes(s)) return 'no';
+  // ✅ / ❌: the Quick Import template's own drop-down values.
+  if (['yes', 'y', 'true', '1', 'نعم', 'صحيح', '✅', '✔', '✓'].includes(s)) return 'yes';
+  if (['no', 'n', 'false', '0', 'لا', 'خطأ', '❌', '✖', '✗'].includes(s)) return 'no';
   return 'Invalid';
 }
 

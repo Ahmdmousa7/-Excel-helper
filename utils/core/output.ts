@@ -126,7 +126,11 @@ export interface OutputInput {
   marks?: ReadonlyMap<string, CellMark>;
   simpleTemplate?: 'auto' | 'quick' | 'full';
   lang?: 'ar' | 'en';
-  /** Branch names from the platform; `DEF` (the main branch) first. */
+  /**
+   * Branch names from the platform settings page, the main branch first.
+   * Rewaa's `DEF` is a placeholder for the branch name: real import files say
+   * `HQ Quantity`, `Pack1 HQ Retail Price`. Default `['DEF']`.
+   */
   branches?: readonly string[];
   baseName?: string;
 }
@@ -152,7 +156,7 @@ export function buildOutputs(input: OutputInput): Outputs {
   const { fields, rows, groups } = input;
   const lang = input.lang ?? 'ar';
   const base = safeFileBase(input.baseName ?? 'Rewaa');
-  const extraBranches = (input.branches ?? ['DEF']).filter((b) => b && b !== 'DEF');
+  const branches = input.branches?.filter(Boolean).length ? input.branches.filter(Boolean) : ['DEF'];
   const alive = (r: number) => rows[r] !== null && rows[r] !== undefined;
 
   const col = (f: string) => fields[f]?.[0];
@@ -184,7 +188,11 @@ export function buildOutputs(input: OutputInput): Outputs {
   // --- Simple.
   if (simpleRows.length) {
     if (template === 'quick') {
-      const out = rowsFor(simpleRows, QUICK_FIELDS.map((f) => (r: number) => take(r, f)));
+      const out = rowsFor(simpleRows, QUICK_FIELDS.map((f) => (r: number) => {
+        const [v, m] = take(r, f);
+        // Quick's stock-tracking column is a ✅ / ❌ drop-down.
+        return f === 'stock_mgmt' && v !== null ? [QUICK_CHECK[String(v).toLowerCase()] ?? v, m] : [v, m];
+      }));
       files.push({
         kind: 'simple', template: lang === 'ar' ? 'quick-simple-ar' : 'quick-simple-en',
         fileName: `${base}_${NAMES[lang].simple}_Quick.xlsx`, sheetName: QUICK_SHEET[lang],
@@ -193,10 +201,10 @@ export function buildOutputs(input: OutputInput): Outputs {
         missingIngredients: [], droppedSubcategories: false,
       });
     } else {
-      const at = SIMPLE_UPLOAD_HEADERS.indexOf('DEF Quantity');
-      const headers = insertAfter([...SIMPLE_UPLOAD_HEADERS], at, extraBranches.map((b) => `${b} Quantity`));
-      const spec = insertAfter([...SIMPLE_UPLOAD_SPEC_ROW], at, extraBranches.map(() => 'Number'));
-      const out = rowsFor(simpleRows, headers.map((h) => fullCell(h, take)));
+      const cols = branchColumns(SIMPLE_UPLOAD_HEADERS, branches);
+      const headers = cols.map((c) => c.header);
+      const spec = cols.map((c) => SIMPLE_UPLOAD_SPEC_ROW[SIMPLE_UPLOAD_HEADERS.indexOf(c.source as typeof SIMPLE_UPLOAD_HEADERS[number])] ?? '');
+      const out = rowsFor(simpleRows, cols.map((c) => branchCell(c, take)));
       files.push({
         kind: 'simple', template: 'full-simple', fileName: `${base}_${NAMES[lang].simple}_Full.xlsx`, sheetName: UPLOAD_SHEET_NAME,
         headers, above: [], below: [spec], ...out, source: simpleRows, products: simpleRows.length, missingIngredients: [],
@@ -207,7 +215,8 @@ export function buildOutputs(input: OutputInput): Outputs {
 
   // --- Variable.
   if (variableGroups.length) {
-    const headers = insertAfter([...REWAA_VARIABLE_HEADERS], REWAA_VARIABLE_HEADERS.indexOf('DEF Quantity'), extraBranches.map((b) => `${b} Quantity`));
+    const cols = branchColumns(REWAA_VARIABLE_HEADERS, branches);
+    const headers = cols.map((c) => c.header);
     const rowsOut: Cell[][] = [];
     const marks: (CellMark | undefined)[][] = [];
     const source: number[] = [];
@@ -219,7 +228,8 @@ export function buildOutputs(input: OutputInput): Outputs {
         const { options, values } = variantOptions(g, r, g.rows.indexOf(r));
         const line: Cell[] = [];
         const mk: (CellMark | undefined)[] = [];
-        for (const h of headers) {
+        for (const c of cols) {
+          const h = c.source;
           let v: Cell = null;
           let m: CellMark | undefined;
           const opt = h.match(/^Option (\d)( Value)?$/);
@@ -230,7 +240,7 @@ export function buildOutputs(input: OutputInput): Outputs {
             if (opt[2]) v = cellOf(values[i]);
             else { v = cellOf(options[i]); m = v !== null && !optionFromColumn(i) ? 'gen' : undefined; }
           } else if (h === 'Variant Name') { v = variableSafeName([parent, ...values.filter((x) => !blank(x))].join(' | ')); m = 'gen'; }
-          else [v, m] = fullCell(h, take)(r);
+          else [v, m] = branchCell(c, take)(r);
           line.push(v);
           mk.push(m);
         }
@@ -328,10 +338,53 @@ function fullCell(header: string, take: (r: number, f: string) => [Cell, CellMar
   return (): [Cell, CellMark | undefined] => [null, undefined];
 }
 
-/** `items` inserted after position `at` (the `DEF Quantity` column: other branches' quantities follow it). */
-function insertAfter(list: string[], at: number, items: readonly string[]): string[] {
-  if (at < 0 || items.length === 0) return list;
-  return [...list.slice(0, at + 1), ...items, ...list.slice(at + 1)];
+const QUICK_CHECK: Readonly<Record<string, string>> = { yes: '✅', no: '❌' };
+
+export interface BranchColumn {
+  header: string;
+  /** The template header it comes from (with `DEF`). */
+  source: string;
+  /** Index in the branch list; 0 is the main branch. */
+  branch: number;
+}
+
+/**
+ * The template's columns for these branches: every run of `DEF` columns
+ * repeats once per branch, `DEF` replaced by the branch name — the order real
+ * import files use (`Pack1 1 Retail Price`, `Pack1 1 Buy Price`, `Pack1 2 Retail Price`, …).
+ */
+export function branchColumns(template: readonly string[], branches: readonly string[]): BranchColumn[] {
+  const names = branches.length ? branches : ['DEF'];
+  const isDef = (h: string) => /\bDEF\b/.test(h);
+  const out: BranchColumn[] = [];
+  for (let i = 0; i < template.length;) {
+    if (!isDef(template[i])) {
+      out.push({ header: template[i], source: template[i], branch: 0 });
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < template.length && isDef(template[j])) j++;
+    names.forEach((b, bi) => {
+      for (let k = i; k < j; k++) out.push({ header: template[k].replace(/\bDEF\b/, b), source: template[k], branch: bi });
+    });
+    i = j;
+  }
+  return out;
+}
+
+/**
+ * A branch column's value: the main branch takes the client's; another branch
+ * starts with no quantity and the main branch's pack prices.
+ */
+function branchCell(c: BranchColumn, take: (r: number, f: string) => [Cell, CellMark | undefined]) {
+  const field = FULL_FIELDS[c.source];
+  if (c.branch === 0 || !field) return fullCell(c.source, take);
+  if (field === 'qty') return (): [Cell, CellMark | undefined] => [null, undefined];
+  return (r: number): [Cell, CellMark | undefined] => {
+    const [v] = take(r, field);
+    return [v, v === null ? undefined : 'gen'];
+  };
 }
 
 const normName = (s: string) => s.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();

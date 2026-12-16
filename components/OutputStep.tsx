@@ -51,7 +51,7 @@ const T = {
   ar: {
     tabA: 'أ. الملفات الناتجة', tabB: 'ب. معاينة ملف', tabC: 'ج. فحص قبل الرفع',
     rowsIn: 'صف من ملف العميل', filesOut: 'ملفات بتطلع', kinds: 'بسيط · متعدد (متغيرات) · مركّب', attention: 'ملف يحتاج انتباهك',
-    plan: 'خطة الملفات', tplLang: 'لغة القالب:', ready: 'جاهز', needs: 'يحتاج انتباه', none: 'ما فيه', afterLink: 'بعد الربط بالحساب',
+    plan: 'خطة الملفات', tplLang: 'لغة القالب:', ready: 'جاهز', needs: 'يحتاج انتباه', manual: 'يدوي', afterLink: 'بعد الربط بالحساب',
     simpleTitle: (n: number) => `المنتجات البسيطة — ${n} منتج`, quick: 'Quick Import (15 عمود)', full: 'Full Import (45 عمود)',
     adviceQuick: 'اقترحت Quick: ما فيه حزم ولا أسعار جملة/أونلاين ولا خيارات بيع وشراء. لو فيه أي منها يتحول Full تلقائياً.',
     adviceFull: (r: string) => `اقترحت Full لأن الملف فيه: ${r}.`,
@@ -63,7 +63,7 @@ const T = {
     compositeTitle: (n: number) => `المنتجات المركّبة — ${n} منتج`, compositeTpl: 'قالب المركّب — حتى 30 مكوّن',
     missingIng: (n: number, ex: string) => `⚠ ${n} مكوّن مو موجود في الملف (${ex}) — لازم يكون في الحساب. يتأكد منه في المرحلة 5، أو تضيفه كمنتج بسيط.`,
     allIngredients: 'كل المكوّنات موجودة في الملف.',
-    modifiersTitle: 'الإضافات (Modifiers)', modifiersWhy: 'ما لقيت إضافات في الملف. لو الملف فيه أعمدة إضافات يطلع هنا ملف لها.',
+    modifiersTitle: 'الإضافات (Modifiers)', modifiersWhy: 'ما لها ملف رفع — تنضاف حسب اللي أرسله العميل.',
     bulkTitle: 'تحديث منتجات موجودة (Bulk Update)', bulkWhy: 'رواء يرفض SKU موجود في الحساب. بعد الربط (المرحلة 5) المنتجات الموجودة تنتقل لهذا الملف بدل ما ترفض.',
     preview: 'معاينة', download: 'تنزيل', downloadAll: 'تنزيل الكل (ZIP)', downloadThis: 'تنزيل هذا الملف',
     branches: 'الفروع — من صفحة إعدادات المنصة', branchRead: '✓ انقرأت من حساب التاجر', branchDefault: 'الفرع الرئيسي فقط',
@@ -97,7 +97,7 @@ const T = {
   en: {
     tabA: 'A. Output files', tabB: 'B. Preview', tabC: 'C. Pre-upload check',
     rowsIn: 'rows in the client file', filesOut: 'files to write', kinds: 'simple · variable (variants) · composite', attention: 'file(s) need attention',
-    plan: 'File plan', tplLang: 'Template language:', ready: 'Ready', needs: 'Needs attention', none: 'None', afterLink: 'after connecting',
+    plan: 'File plan', tplLang: 'Template language:', ready: 'Ready', needs: 'Needs attention', manual: 'Manual', afterLink: 'after connecting',
     simpleTitle: (n: number) => `Simple products — ${n}`, quick: 'Quick Import (15 columns)', full: 'Full Import (45 columns)',
     adviceQuick: 'Suggested Quick: no packs, no wholesale/online price, no sell/buy options. Any of those switches to Full automatically.',
     adviceFull: (r: string) => `Suggested Full because the file has: ${r}.`,
@@ -109,7 +109,7 @@ const T = {
     compositeTitle: (n: number) => `Composite products — ${n}`, compositeTpl: 'Composite template — up to 30 ingredients',
     missingIng: (n: number, ex: string) => `⚠ ${n} ingredient(s) not in the file (${ex}) — they must exist in the account. Checked in phase 5, or add them as simple products.`,
     allIngredients: 'Every ingredient is in the file.',
-    modifiersTitle: 'Modifiers', modifiersWhy: 'No modifiers found in the file.',
+    modifiersTitle: 'Modifiers', modifiersWhy: 'No upload file — added according to what the client sent.',
     bulkTitle: 'Update existing products (Bulk Update)', bulkWhy: 'Rewaa rejects a SKU already in the account. After connecting (phase 5) those products move to this file instead.',
     preview: 'Preview', download: 'Download', downloadAll: 'Download all (ZIP)', downloadThis: 'Download this file',
     branches: 'Branches — from the platform settings page', branchRead: '✓ read from the merchant account', branchDefault: 'Main branch only',
@@ -159,7 +159,7 @@ const OutputStep: React.FC<Props> = (p) => {
   const [baseName, setBaseName] = useState(() => safeFileBase(p.fileName));
   const [previewKind, setPreviewKind] = useState<FileKind | null>(null);
   const [changedOnly, setChangedOnly] = useState(false);
-  const branches = p.branches?.length ? p.branches : ['DEF'];
+  const branches = useMemo(() => (p.branches?.length ? p.branches : ['DEF']), [p.branches]);
   const [pickedBranches, setPickedBranches] = useState<string[]>(() => [...branches]);
   const { edits, decisions } = p.review;
   const [ownRun, setOwnRun] = useState<CheckRun | null>(null);
@@ -185,7 +185,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols), noProducts: p.tax.noProducts, lang: p.lang });
     const out = buildOutputs({
       headers: p.headers, fields: p.fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
-      simpleTemplate, lang: tplLang, branches: ['DEF', ...pickedBranches.filter((b) => b !== 'DEF')], baseName,
+      simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
     });
     const groups = groupFindings(run);
     const blocking = readiness(groups, p.rows.length, edits).block;
@@ -204,7 +204,7 @@ const OutputStep: React.FC<Props> = (p) => {
       }
     }
     return { ...out, plan, checks, groups, stats: { auto, accepted, rejected, generated } };
-  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, pickedBranches, baseName]);
+  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
 
   const Arrow = p.lang === 'ar' ? ArrowLeft : ArrowRight;
   const BackArrow = p.lang === 'ar' ? ArrowRight : ArrowLeft;
@@ -308,7 +308,7 @@ const OutputStep: React.FC<Props> = (p) => {
               </FileCard>
             )}
 
-            <FileCard icon={<ListPlus size={20} />} tone="bg-slate-100 text-slate-500" title={t.modifiersTitle} status="none" t={t} id="modifiers" dim>
+            <FileCard icon={<ListPlus size={20} />} tone="bg-slate-100 text-slate-500" title={t.modifiersTitle} status="manual" t={t} id="modifiers" dim>
               <div className="text-xs text-slate-500 mt-1">{t.modifiersWhy}</div>
             </FileCard>
             <FileCard icon={<RefreshCw size={20} />} tone="bg-slate-100 text-slate-500" title={t.bulkTitle} status="later" t={t} id="bulk" dim>
@@ -325,14 +325,14 @@ const OutputStep: React.FC<Props> = (p) => {
             <table className="w-full text-sm">
               <thead><tr className="text-slate-500 bg-slate-50"><th className="p-2 w-10" /><th className="text-start p-2">{t.branchCol}</th><th className="text-start p-2">{t.branchCols}</th></tr></thead>
               <tbody>
-                {branches.map((b) => {
-                  const main = b === 'DEF';
+                {branches.map((b, bi) => {
+                  const main = bi === 0;
                   const on = main || pickedBranches.includes(b);
                   return (
                     <tr key={b} className="border-t border-slate-100">
                       <td className="p-2"><input type="checkbox" checked={on} disabled={main}
                         onChange={(e) => setPickedBranches((prev) => (e.target.checked ? [...prev, b] : prev.filter((x) => x !== b)))} /></td>
-                      <td className="p-2 font-semibold">{main ? <>{t.mainBranch} <Chip>DEF</Chip></> : b}</td>
+                      <td className="p-2 font-semibold">{main ? <>{t.mainBranch} <Chip>{b}</Chip></> : b}</td>
                       <td className="p-2 text-xs text-slate-600" dir="ltr" style={{ textAlign: p.lang === 'ar' ? 'right' : 'left' }}>{on ? `${b} Quantity` : '—'}</td>
                     </tr>
                   );
@@ -482,7 +482,7 @@ const OutputStep: React.FC<Props> = (p) => {
 type Texts = typeof T['ar'];
 
 const FileCard: React.FC<{
-  icon: React.ReactNode; tone: string; title: string; status: 'ok' | 'warn' | 'none' | 'later'; t: Texts; id: string; dim?: boolean;
+  icon: React.ReactNode; tone: string; title: string; status: 'ok' | 'warn' | 'manual' | 'later'; t: Texts; id: string; dim?: boolean;
   onPreview?: () => void; onDownload?: () => void; children: React.ReactNode;
 }> = ({ icon, tone, title, status, t, id, dim, onPreview, onDownload, children }) => (
   <div className={`border border-slate-200 rounded-xl p-3 flex items-center gap-3 ${dim ? 'opacity-60 bg-slate-50' : 'bg-white'}`} data-testid={`file-${id}`}>
@@ -492,7 +492,7 @@ const FileCard: React.FC<{
         <b>{title}</b>
         {status === 'ok' && <Chip tone="bg-emerald-50 text-emerald-700">{t.ready}</Chip>}
         {status === 'warn' && <Chip tone="bg-amber-50 text-amber-700">{t.needs}</Chip>}
-        {status === 'none' && <Chip>{t.none}</Chip>}
+        {status === 'manual' && <Chip>{t.manual}</Chip>}
         {status === 'later' && <Chip tone="bg-blue-50 text-blue-700">{t.afterLink}</Chip>}
       </div>
       {children}

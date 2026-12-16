@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adviseSimple, buildOutputs, checkOutputs, toSheetRows, safeFileBase, QUICK_SHEET } from '../../../utils/core/output';
+import { adviseSimple, branchColumns, buildOutputs, checkOutputs, toSheetRows, safeFileBase, QUICK_SHEET } from '../../../utils/core/output';
 import { bySheetRow, cellMarks, finalRows, runChecks, NO_DECISIONS, cellKey } from '../../../utils/core/review';
 import { classifyProducts } from '../../../utils/core/classify';
 import { QUICK_SIMPLE_AR_HEADERS, QUICK_SIMPLE_EN_HEADERS } from '../../../utils/core/templates';
@@ -95,6 +95,44 @@ describe('buildOutputs — simple', () => {
     p.rows[0] = null;
     const simple = buildOutputs({ headers, fields, rows: p.rows, groups: p.groups }).files[0];
     expect(simple.rows.map((r) => r[0])).toEqual(['كيك']);
+  });
+});
+
+describe('branches', () => {
+  it('DEF is the branch name; runs repeat per branch, as real import files do', () => {
+    const t = ['Tax Code', 'DEF Quantity', 'Pack1 Label', 'Pack1 DEF Retail Price', 'Pack1 DEF Buy Price', 'Pack1 Sellable'];
+    expect(branchColumns(t, ['HQ']).map((c) => c.header)).toEqual(['Tax Code', 'HQ Quantity', 'Pack1 Label', 'Pack1 HQ Retail Price', 'Pack1 HQ Buy Price', 'Pack1 Sellable']);
+    expect(branchColumns(t, ['1', '2']).map((c) => c.header)).toEqual([
+      'Tax Code', '1 Quantity', '2 Quantity', 'Pack1 Label',
+      'Pack1 1 Retail Price', 'Pack1 1 Buy Price', 'Pack1 2 Retail Price', 'Pack1 2 Buy Price', 'Pack1 Sellable',
+    ]);
+    expect(branchColumns(t, []).map((c) => c.header)).toEqual(t);
+  });
+
+  it('other branches: no quantity, the main branch pack prices', async () => {
+    const h = ['الاسم', 'SKU', 'السعر', 'الكمية', 'Pack1 Label', 'Pack1 Size', 'Pack1 SKU', 'Pack1 Retail Price'];
+    const f = { name: [0], sku: [1], retail_price: [2], qty: [3], pack1_label: [4], pack1_size: [5], pack1_sku: [6], pack1_price: [7] };
+    const rows = [['ماء', 'W-1', 1, 40, 'كرتون', 12, 'W-1-P1', 10]];
+    const groups = classifyProducts(rows, f, h).groups;
+    const file = buildOutputs({ headers: h, fields: f, rows, groups, branches: ['HQ', 'فرع 2'] }).files[0];
+    const at = (x: string) => file.rows[0][file.headers.indexOf(x)];
+    expect(file.template).toBe('full-simple');
+    expect([at('HQ Quantity'), at('فرع 2 Quantity')]).toEqual([40, null]);
+    expect([at('Pack1 HQ Retail Price'), at('Pack1 فرع 2 Retail Price')]).toEqual([10, 10]);
+    expect(file.below[0][file.headers.indexOf('فرع 2 Quantity')]).toBe('Number');
+  });
+});
+
+describe('Quick stock tracking', () => {
+  it('is written as the template drop-down ✅ / ❌', async () => {
+    const h = ['الاسم', 'SKU', 'السعر', 'متابعة المخزون'];
+    const f = { name: [0], sku: [1], retail_price: [2], stock_mgmt: [3] };
+    const rows = [['أ', 'A-1', 1, 'نعم'], ['ب', 'B-1', 1, 'لا'], ['ج', 'C-1', 1, '✅']];
+    const run = await runChecks({ rows, headers: h, fields: f });
+    const fin = bySheetRow(finalRows(run, h.length, NO_DECISIONS), rows.length);
+    const file = buildOutputs({ headers: h, fields: f, rows: fin, groups: classifyProducts(rows, f, h).groups }).files[0];
+    expect(file.rows.map((r) => r[8])).toEqual(['✅', '❌', '✅']);
+    expect(run.result.findings.filter((x) => x.rule === 'boolean-invalid')).toEqual([]);
   });
 });
 
