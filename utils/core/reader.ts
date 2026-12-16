@@ -32,6 +32,26 @@ export function isBlankRow(row: readonly unknown[] | undefined): boolean {
 }
 
 /**
+ * A sheet with no SKU column gets an empty one at the end, mapped to `sku`, so
+ * the checks generate every SKU ("SKU missing — generated", for the user to
+ * confirm). Without it the output had no SKU at all and phase 4 blocked every
+ * row — 264 of the real sheets, after phase 3 had said "ready".
+ */
+export function withSkuColumn<F extends Readonly<Record<string, readonly number[] | undefined>>>(
+  headers: readonly string[],
+  rows: readonly (readonly unknown[])[],
+  fields: F,
+): { headers: string[]; rows: unknown[][]; fields: F & { sku: readonly number[] } } {
+  if (fields.sku?.length) return { headers: [...headers], rows: rows as unknown[][], fields: fields as F & { sku: readonly number[] } };
+  const at = headers.length;
+  return {
+    headers: [...headers, 'SKU'],
+    rows: rows.map((r) => { const row = [...r]; while (row.length < at) row.push(''); row[at] = ''; return row; }),
+    fields: { ...fields, sku: [at] },
+  };
+}
+
+/**
  * The rows that are products: something in the name, SKU or barcode column.
  * Measured on real task files: templates come with ~1,000 pre-filled rows
  * (tax, price 0, yes/no, a category) and no product — 64,000 rows across the
@@ -77,6 +97,18 @@ export function findHeaderRow(rows: readonly (readonly unknown[])[], scanRows = 
   return best;
 }
 
+/**
+ * The Full template's row under the headers that says what each column takes
+ * (`Text | required`, `Number`, `list yes no Default yes`) — found as the first
+ * "product" in 170 real sheets. Most of its filled cells are such hints.
+ */
+export function isTypeHintRow(row: readonly unknown[] | undefined): boolean {
+  const filled = (row ?? []).filter((v) => !isBlank(v)).map((v) => String(v).trim());
+  if (filled.length < 3) return false;
+  const hints = filled.filter((v) => /^(text|number|date|list\b|sku from\b)/i.test(v)).length;
+  return hints >= filled.length * 0.6;
+}
+
 export function readProductSheet(rows: readonly (readonly unknown[])[]): ProductSheet {
   const template = detectTemplate(rows);
   const headerRow = template ? template.headerRow : findHeaderRow(rows);
@@ -88,6 +120,7 @@ export function readProductSheet(rows: readonly (readonly unknown[])[]): Product
   for (let r = headerRow + 1; r < rows.length; r++) {
     const row = rows[r];
     if (isBlankRow(row)) continue;
+    if (r <= headerRow + 2 && isTypeHintRow(row)) continue;
     data.push([...row]);
     sourceRows.push(r);
   }

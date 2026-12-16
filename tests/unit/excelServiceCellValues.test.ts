@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as XLSX from 'xlsx';
-import { getSheetData } from '../../services/excelService';
+import { getSheetData, usedRange } from '../../services/excelService';
 
 /**
  * TD-038 regression, driven through the REAL `getSheetData` against a REAL file.
@@ -187,5 +187,16 @@ describe('raw mode is untouched', () => {
     const numberCol = (rows[0] as string[]).indexOf('Barcode (stored as number)');
     const comp001 = rows.slice(1).find((r) => r[0] === 'COMP-001')!;
     expect(String(comp001[numberCol])).toBe('1234567890123');
+  });
+});
+
+describe('getSheetData — declared range far beyond the data', () => {
+  it('reads only up to the last filled cell, keeping positions', () => {
+    const ws: any = XLSX.utils.aoa_to_sheet([[null, 'Name'], [null, 'Tea']]);
+    ws['!ref'] = 'A1:O1048472';
+    ws['C900000'] = { t: 'z' }; // a formatted, empty cell
+    const wb = { SheetNames: ['S'], Sheets: { S: ws } };
+    expect(usedRange(ws)).toBe('A1:B2');
+    expect(getSheetData(wb, 'S', true)).toEqual([['', 'Name'], ['', 'Tea']]);
   });
 });

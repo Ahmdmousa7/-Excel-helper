@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readProductSheet, findHeaderRow, isBlankRow, productRows } from '../../../utils/core/reader';
+import { readProductSheet, findHeaderRow, isBlankRow, productRows, isTypeHintRow, withSkuColumn } from '../../../utils/core/reader';
 import { QUICK_SIMPLE_AR_HEADERS } from '../../../utils/core/templates';
 
 describe('readProductSheet', () => {
@@ -53,5 +53,33 @@ describe('productRows', () => {
     const rows = [['', '', '', 'S'], ['', '', '', 'S']];
     expect(productRows(rows, [1, 2], fields).skipped).toBe(0);
     expect(productRows([['x', '', '', '']], [1], { tax: [3] }).skipped).toBe(0);
+  });
+});
+
+describe('template type-hint row', () => {
+  it('the Full template\'s "Text | required / Number / list yes no" row is not a product', () => {
+    const s = readProductSheet([
+      ['Product Name', 'Product SKU', 'Sellable', 'Retail Price'],
+      ['Text | required', 'Text | required | unique', 'list yes no Default yes', 'Number'],
+      ['شاي', 'T1', 'yes', 5],
+    ]);
+    expect(s.rows).toEqual([['شاي', 'T1', 'yes', 5]]);
+    expect(s.sourceRows).toEqual([2]);
+  });
+  it('a product row is never a hint row', () => {
+    expect(isTypeHintRow(['Text book', 'B-1', 'yes', 12])).toBe(false);
+  });
+});
+
+describe('withSkuColumn', () => {
+  it('adds an empty SKU column when none is mapped, so every SKU is generated', () => {
+    const out = withSkuColumn(['الاسم', 'السعر'], [['شاي', 5], ['قهوة']], { name: [0], retail_price: [1] });
+    expect(out.headers).toEqual(['الاسم', 'السعر', 'SKU']);
+    expect(out.rows).toEqual([['شاي', 5, ''], ['قهوة', '', '']]);
+    expect(out.fields.sku).toEqual([2]);
+  });
+  it('changes nothing when a SKU column is mapped', () => {
+    const out = withSkuColumn(['SKU'], [['A1']], { sku: [0] });
+    expect(out).toEqual({ headers: ['SKU'], rows: [['A1']], fields: { sku: [0] } });
   });
 });

@@ -100,11 +100,36 @@ export const fetchGoogleSheet = async (url: string): Promise<FileData> => {
   throw new Error(lastError?.message || "Failed to fetch Google Sheet. Check internet or privacy settings.");
 };
 
+/** The declared range cut down to its last non-empty cell (same start). */
+export function usedRange(worksheet: any): string {
+  const ref = worksheet['!ref'] || 'A1';
+  const range = XLSX.utils.decode_range(ref);
+  let maxR = range.s.r;
+  let maxC = range.s.c;
+  let any = false;
+  for (const key of Object.keys(worksheet)) {
+    if (key[0] === '!') continue;
+    const cell = worksheet[key];
+    if (!cell || cell.t === 'z' || (cell.v === undefined && cell.f === undefined)) continue;
+    const at = XLSX.utils.decode_cell(key);
+    if (at.r > maxR) maxR = at.r;
+    if (at.c > maxC) maxC = at.c;
+    any = true;
+  }
+  if (!any) return ref;
+  return XLSX.utils.encode_range({ s: range.s, e: { r: Math.min(maxR, range.e.r), c: Math.min(maxC, range.e.c) } });
+}
+
 export const getSheetData = (workbook: any, sheetName: string, raw: boolean = false): SheetData => {
   const worksheet = workbook.Sheets[sheetName];
   if (!worksheet) return [];
 
-  const data = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "", raw: raw }) as any[][];
+  // Only up to the last cell that holds something: a real task file declared
+  // A1:O1048472 (formatted empty rows to the bottom of Excel) for 195 rows of
+  // data, and reading the declared range built a million rows — 13 s in Node,
+  // a frozen tab in the browser. The start stays where it was, so row and
+  // column positions do not move.
+  const data = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "", raw: raw, range: usedRange(worksheet) }) as any[][];
 
   if (!raw) {
     // TEXT MODE — SheetJS's own output, with ONE class of cell corrected.

@@ -50,7 +50,7 @@ test('Auto Import: detects sheets, maps columns, groups products', async ({ app,
   await expect(page.getByTestId('map-select-3')).toHaveValue('retail_price');
   await expect(page.getByTestId('map-select-4')).toHaveValue('category');
   await expect(page.getByTestId('map-select-0')).toHaveValue(''); // row numbers ignored
-  await expect(page.getByTestId('required-fields')).toContainText('SKU — not mapped');
+  await expect(page.getByTestId('required-fields')).toContainText('SKU — no column — the tool will generate one per product');
 
   // A manual change moves the field.
   await page.getByTestId('map-select-0').selectOption('sku');

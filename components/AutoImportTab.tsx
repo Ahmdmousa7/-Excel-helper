@@ -22,7 +22,7 @@ import type { FileData, LogEntry } from '../types';
 import type { Language } from '../utils/translations';
 import { getSheetData } from '../services/excelService';
 import { detectSource, type SourceMatch } from '../utils/core/source';
-import { readProductSheet, productRows } from '../utils/core/reader';
+import { readProductSheet, productRows, withSkuColumn } from '../utils/core/reader';
 import {
   mapColumns, setColumnField, fieldLabel, toFieldIndex, loadProfile, saveProfile,
   PICKABLE_FIELDS, HIGH_CONFIDENCE, type ColumnMapping, type TargetField, type ProfileStore, type Reason,
@@ -77,7 +77,7 @@ const T = {
     notProducts: 'ليس منتجات', row: 'الصف',
     mapped: 'عمود انربط', high: 'ثقة عالية', review: 'راجعها', ignored: 'متجاهلة',
     column: 'عمود العميل', samples: 'أمثلة من الملف', field: 'حقل رواء', why: 'ليش؟', ignore: '— تجاهل —',
-    required: 'الحقول المطلوبة', missing: (n: number) => `ناقص في ${n} صف`, notMapped: 'غير مربوط',
+    required: 'الحقول المطلوبة', missing: (n: number) => `ناقص في ${n} صف`, notMapped: 'غير مربوط', skuGenerated: 'ما فيه عمود — الأداة بتولّده لكل منتج',
     skipped: (n: number) => `تم تجاهل ${n.toLocaleString('en')} صف ما فيه اسم ولا SKU ولا باركود (صفوف فاضية في القالب) — لو هي منتجات، اربط عمود الاسم صح.`,
     save: 'احفظ الربط', reset: 'رجّع التلقائي', saved: 'تم حفظ الربط — الملف الجاي بنفس الأعمدة ينربط لحاله.',
     savedBadge: 'ربط محفوظ لهذه الأعمدة', sheet: 'الشيت',
@@ -98,7 +98,7 @@ const T = {
     notProducts: 'Not products', row: 'Row',
     mapped: 'columns mapped', high: 'high confidence', review: 'to review', ignored: 'ignored',
     column: 'Client column', samples: 'Samples', field: 'Rewaa field', why: 'Why?', ignore: '— ignore —',
-    required: 'Required fields', missing: (n: number) => `missing in ${n} rows`, notMapped: 'not mapped',
+    required: 'Required fields', missing: (n: number) => `missing in ${n} rows`, notMapped: 'not mapped', skuGenerated: 'no column — the tool will generate one per product',
     skipped: (n: number) => `${n.toLocaleString('en')} rows with no name, SKU or barcode were skipped (empty template rows) — if they are products, map the name column.`,
     save: 'Save mapping', reset: 'Reset to automatic', saved: 'Mapping saved — the next file with these columns maps itself.',
     savedBadge: 'Saved mapping for these columns', sheet: 'Sheet',
@@ -219,10 +219,13 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const current = sheets[activeSheet];
   // The rows that are products: a template's pre-filled rows (no name, SKU or
   // barcode) are skipped. Follows the mapping, so a corrected column counts.
-  const product = useMemo(
-    () => (current ? productRows(current.rows, current.sourceRows, toFieldIndex(current.mapping)) : null),
-    [current],
-  );
+  const product = useMemo(() => {
+    if (!current) return null;
+    const fields = toFieldIndex(current.mapping);
+    const kept = productRows(current.rows, current.sourceRows, fields);
+    // No SKU column: an empty one is added so the checks generate every SKU.
+    return { ...kept, ...withSkuColumn(current.headers, kept.rows, fields) };
+  }, [current]);
 
   const classification = useMemo(() => {
     if (!current || !product) return null;
@@ -241,7 +244,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     () => new Set(classification?.applied.groups.filter((g) => g.kind === 'variable').flatMap((g) => g.rows) ?? []),
     [classification],
   );
-  const fieldIndex = useMemo(() => (current ? toFieldIndex(current.mapping) : {}), [current]);
+  const fieldIndex = useMemo(() => product?.fields ?? {}, [product]);
   // A new mapping or grouping makes the saved check results stale.
   useEffect(() => { setRuns({}); }, [fieldIndex, variableRows]);
 
@@ -304,7 +307,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         <ReviewStep
           key={activeSheet}
           fileName={fileData.name}
-          headers={current.headers}
+          headers={product!.headers}
           rows={product!.rows}
           sourceRows={product!.sourceRows}
           fields={fieldIndex}
@@ -330,7 +333,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         <OutputStep
           key={activeSheet}
           fileName={fileData.name}
-          headers={current.headers}
+          headers={product!.headers}
           rows={product!.rows}
           sourceRows={product!.sourceRows}
           fields={fieldIndex}
@@ -495,7 +498,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                     const ok = missing === 0;
                     return (
                       <span key={f} className={`text-xs font-semibold px-2 py-1 rounded-full ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
-                        {ok ? '✓' : '⚠'} {fieldLabel(f, lang)}{missing === -1 ? ` — ${t.notMapped}` : missing > 0 ? ` — ${t.missing(missing)}` : ''}
+                        {ok ? '✓' : '⚠'} {fieldLabel(f, lang)}{missing === -1 ? ` — ${f === 'sku' ? t.skuGenerated : t.notMapped}` : missing > 0 ? ` — ${t.missing(missing)}` : ''}
                       </span>
                     );
                   })}
