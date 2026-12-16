@@ -282,6 +282,9 @@ export type Outcome = 'ok' | 'flag' | 'error';
 export interface UploadResult {
   outcome: Outcome;
   when: Date;
+  /** A dry run: everything read, nothing written. `dryLines` says what would have been done. */
+  dry?: boolean;
+  dryLines?: string[];
   /** Tax — absent when the tax step did not run. */
   tax?: {
     vat?: string;
@@ -342,6 +345,13 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
   const P = r.products;
   const what = noteTitle(r);
   const review = opts.flag ?? shouldFlag(r);
+  if (r.dry) {
+    // The userscript's dry-run note: header, stamp, then one 🧪 line per step.
+    const out = [`🧪 ${what} – تجربة فقط، لم يتم أي تغيير`, arStamp(r.when), ''];
+    if (r.problems.length) out.push('👉 المطلوب:', ...r.problems.map((x) => '• ' + x), '');
+    out.push(...(r.dryLines ?? []).map((x) => '• ' + x));
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
   const head = r.outcome === 'error' ? `❌ ${what} – لم يكتمل` : review ? `⚠️ ${what} – يحتاج مراجعة` : `✅ تم ${what}`;
   const out = [head, arStamp(r.when), ''];
   // FLAG = "needs review" + the task owner mentioned (the userscript's way).

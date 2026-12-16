@@ -26,7 +26,7 @@ import { isValidVatNumber } from '../utils/core/tax';
 import { isExtension, zohoTaskTabs, adminToken, getPlatformClientId, setPlatformClientId, detectPlatformClientId, type ZohoTaskTab } from '../services/rewaa/chromeBridge';
 import { Zoho, tabTransport, MAX_NOTE_ATTACHMENTS, type ZohoTask, type ZohoFile } from '../services/rewaa/zoho';
 import { loginWithLink, adminBacklink, Platform, type Variant } from '../services/rewaa/platform';
-import { runUpload, addedRows, type RunEvent, type RunOutput, type StepState, type Rejected } from '../services/rewaa/runUpload';
+import { runUpload, dryRunUpload, addedRows, type RunEvent, type RunOutput, type StepState, type Rejected } from '../services/rewaa/runUpload';
 import { summaryJpeg } from '../services/summaryImage';
 import { rowsWorkbook, workbookBytes } from '../services/outputWorkbook';
 import { downloadBytes, XLSX_MIME } from '../services/download';
@@ -118,7 +118,10 @@ const T = {
     stateTxt: { wait: 'بالانتظار', run: '…', done: 'تم', warn: 'فيه مرفوض', error: 'فشل', skip: 'ما اشتغل' } as Record<StepState, string>,
     fullUpload: 'ينرفع بقالب Full — المنصة ما تقبل Quick من الـ API (الملف اللي تنزّله يبقى Quick).',
     dropsSub: '⚠ قالب Full فيه عمود تصنيف واحد — التصنيفات الفرعية ما تنرفع.',
-    backupDone: (n: string) => `نسخة المنتجات قبل الحذف: ${n}`, needOutputs: 'افتح المرحلة 4 أول عشان تنبني الملفات.',
+    backupDone: (n: string) => `نسخة المنتجات قبل الحذف: ${n}`,
+    dry: 'تجربة فقط (Dry run)', dryWhy: 'يقرأ كل شي من Zoho والمنصة، وما يغيّر أي شي: لا ضريبة ولا حذف ولا رفع ولا تحديث ولا ملاحظة. النتيجة تقول وش كان بيصير.',
+    dryBadge: 'تجربة', startDry: 'ابدأ التجربة', dryNoPost: 'تجربة — ما تنضاف', copy: 'نسخ النص',
+    linkHelpDry: 'في التجربة ما نطلب رابط جديد من الأدمن. اضغط "Backdoor" في التاسك ثم أعد الربط.', needOutputs: 'افتح المرحلة 4 أول عشان تنبني الملفات.',
   },
   en: {
     extOnly: 'Uploading works from the Chrome extension (Rewaa Helper) only — here you can download the phase 4 files and upload them by hand.',
@@ -171,7 +174,10 @@ const T = {
     stateTxt: { wait: 'waiting', run: '…', done: 'done', warn: 'rejected rows', error: 'failed', skip: 'not run' } as Record<StepState, string>,
     fullUpload: 'Uploaded as Full — the platform API does not take Quick (your download stays Quick).',
     dropsSub: '⚠ Full has one category column — subcategories are not uploaded.',
-    backupDone: (n: string) => `Products copy before delete: ${n}`, needOutputs: 'Open phase 4 first so the files are built.',
+    backupDone: (n: string) => `Products copy before delete: ${n}`,
+    dry: 'Dry run', dryWhy: 'Reads everything from Zoho and the platform and changes nothing: no tax, delete, upload, update or note. The result says what would have happened.',
+    dryBadge: 'dry run', startDry: 'Start dry run', dryNoPost: 'Dry run — not added', copy: 'Copy text',
+    linkHelpDry: 'A dry run does not ask the admin site for a new link. Press "Backdoor" on the task, then connect again.', needOutputs: 'Open phase 4 first so the files are built.',
   },
 };
 
@@ -202,6 +208,8 @@ const UploadStep: React.FC<Props> = (p) => {
   const [confirm, setConfirm] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Dry run: read everything, change nothing. On by default. */
+  const [dry, setDry] = useState(true);
   const [events, setEvents] = useState<Partial<Record<PlanStep['kind'], RunEvent>>>({});
   const [out, setOut] = useState<RunOutput | null>(null);
   const [runPlan, setRunPlan] = useState<PlanStep[]>([]);
@@ -251,6 +259,8 @@ const UploadStep: React.FC<Props> = (p) => {
       const found = findBackdoorLink(notes, task.email);
       let link = found.found?.link;
       if (!link) {
+        // A dry run changes nothing — not even the admin site's backdoor access.
+        if (dry) throw new Error(`${t.linkProblem[found.problem]} ${t.linkHelpDry}`.trim());
         const admin = await adminToken().catch(() => null);
         if (!admin) throw new Error(`${t.linkProblem[found.problem]} ${t.linkHelp}`.trim());
         link = await adminBacklink(task.email, admin);
@@ -301,13 +311,13 @@ const UploadStep: React.FC<Props> = (p) => {
     if (!conn || !plan.canStart) return;
     setConfirm(false); setBusy(true); setOut(null); setPosted(false); setAiLine(''); setEvents({});
     try {
-      if (choices.deleteAll) {
+      if (choices.deleteAll && !dry) {
         backupName.current = `products-before-delete-${taskNo}.xlsx`;
         downloadBytes(rowsWorkbook(addedRows(conn.variants), 'Products', false), backupName.current, XLSX_MIME);
         p.addLog(t.backupDone(backupName.current), 'info');
       }
       setRunPlan(plan.steps);
-      const res = await runUpload({
+      const res = await (dry ? dryRunUpload : runUpload)({
         platform: conn.platform, plan, existing: choices.existing, before: conn.variants.length, vat,
         platformVat: isValidVatNumber(conn.platformVat) ? conn.platformVat : '', bytesOf: workbookBytes,
         onEvent: (e) => setEvents((prev) => ({ ...prev, [e.step]: { ...prev[e.step], ...e } })),
@@ -356,7 +366,7 @@ const UploadStep: React.FC<Props> = (p) => {
   };
 
   const post = async () => {
-    if (!conn || !out) return;
+    if (!conn || !out || out.result.dry) return;
     setBusy(true);
     try {
       if (copyVat && !isValidVatNumber(conn.task.vat) && isValidVatNumber(conn.platformVat)) await conn.zoho.setTaxNumber(conn.task.id, conn.platformVat);
@@ -610,12 +620,17 @@ const UploadStep: React.FC<Props> = (p) => {
             </table>
           </div>
 
+          <label className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${dry ? 'border-sky-300 bg-sky-50' : 'border-slate-200 bg-white'}`} data-testid="dry-card">
+            <input type="checkbox" className="mt-1" checked={dry} disabled={busy} onChange={(e) => setDry(e.target.checked)} data-testid="dry-run" />
+            <span><b>🧪 {t.dry}</b><br /><span className="text-slate-600">{t.dryWhy}</span></span>
+          </label>
+
           {!plan.canStart && <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800" data-testid="plan-blockers">⛔ {plan.blockers.map((b) => t.blockers[b]).join(' · ')}
             {plan.blockers.includes('tax') && <button onClick={p.onFixTax} className="ms-2 underline">{p.lang === 'ar' ? 'روح للضريبة' : 'Go to tax'}</button>}</div>}
 
           {confirm && (
             <div className="bg-white border border-slate-200 shadow-lg rounded-xl p-4 max-w-xl mx-auto" role="dialog" aria-modal="true" data-testid="confirm">
-              <h3 className="font-semibold mb-1">{t.confirmTitle}</h3>
+              <h3 className="font-semibold mb-1">{t.confirmTitle} {dry && <span className={pill('bg-sky-50 text-sky-700')}>🧪 {t.dryBadge}</span>}</h3>
               <div className="text-sm text-slate-500 mb-2">{t.confirmOn(`${accountLabel} (${conn.task.email})`)}</div>
               <ul className="list-disc ps-5 text-sm space-y-1 mb-3">
                 <li>{plan.steps.filter((s) => s.file).map((s) => `${fmt(s.count)} ${t.stepName[s.kind]}`).join(' · ')}</li>
@@ -623,21 +638,21 @@ const UploadStep: React.FC<Props> = (p) => {
                 {conn.variants.length > 0 && <li>{choices.deleteAll ? t.deleteYes(conn.variants.length) : t.deleteNo}</li>}
                 <li>{t.taxLine(vat)}</li>
               </ul>
-              {choices.deleteAll && (
+              {choices.deleteAll && !dry && (
                 <div className="mb-3"><label className="text-sm" htmlFor="confirm-name">{t.typeName(accountLabel)}</label>
                   <input id="confirm-name" className="border border-slate-200 rounded-md px-2 py-1 w-full mt-1" value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="confirm-name" /></div>
               )}
               <div className="flex justify-end gap-2">
                 <button onClick={() => setConfirm(false)} className="border border-slate-200 px-4 py-2 rounded-lg">{t.cancel}</button>
-                <button onClick={() => void start()} disabled={!plan.canStart || (choices.deleteAll === true && typed.trim() !== accountLabel.trim())} data-testid="start-upload"
-                  className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg">{t.start}</button>
+                <button onClick={() => void start()} disabled={!plan.canStart || (!dry && choices.deleteAll === true && typed.trim() !== accountLabel.trim())} data-testid="start-upload"
+                  className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg">{dry ? t.startDry : t.start}</button>
               </div>
             </div>
           )}
 
           <div className="flex justify-between">
             <button onClick={() => setTab('a')} disabled={busy} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
-            <button onClick={() => { setTyped(''); setConfirm(true); }} disabled={!plan.canStart || busy} data-testid="open-confirm" className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2"><Upload size={16} /> {t.start}</button>
+            <button onClick={() => { setTyped(''); setConfirm(true); }} disabled={!plan.canStart || busy} data-testid="open-confirm" className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2"><Upload size={16} /> {dry ? t.startDry : t.start}</button>
           </div>
         </div>
       )}
@@ -742,7 +757,8 @@ const UploadStep: React.FC<Props> = (p) => {
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={copyVat} onChange={(e) => setCopyVat(e.target.checked)} /> {t.copyVat}</label>
                 )}
                 <span className="flex-1" />
-                <button onClick={() => void post()} disabled={busy || posted} data-testid="post-note" className="bg-indigo-600 disabled:opacity-60 text-white font-semibold px-4 py-2 rounded-lg">{posted ? t.posted : t.post}</button>
+                <button onClick={() => void navigator.clipboard.writeText(noteText)} className="border border-slate-200 px-3 py-2 rounded-lg text-sm">{t.copy}</button>
+                <button onClick={() => void post()} disabled={busy || posted || r?.dry} data-testid="post-note" className="bg-indigo-600 disabled:opacity-60 text-white font-semibold px-4 py-2 rounded-lg">{r?.dry ? t.dryNoPost : posted ? t.posted : t.post}</button>
               </div>
               <div className="text-xs text-slate-500 mt-1">{t.noteWhy}</div>
             </div>

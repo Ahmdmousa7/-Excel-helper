@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Platform, loginWithLink, adminBacklink, PlatformError, type Variant } from '../../../services/rewaa/platform';
-import { runUpload, addedRows, type RunEvent } from '../../../services/rewaa/runUpload';
+import { runUpload, dryRunUpload, addedRows, type RunEvent } from '../../../services/rewaa/runUpload';
 import { planUpload, matchExisting, NO_CHOICES } from '../../../utils/core/upload';
 import type { OutputFile } from '../../../utils/core/output';
 import { QUICK_SIMPLE_AR_HEADERS } from '../../../utils/core/templates';
@@ -204,5 +204,25 @@ describe('runUpload', () => {
     const out = await runUpload({ platform, plan, existing: null, before: 0, vat: '3', platformVat: '', bytesOf: () => new Uint8Array(), onEvent: (e) => events.push(e) });
     expect(out.result.outcome).toBe('error');
     expect(events.find((e) => e.state === 'error')?.message).toBe('boom');
+  });
+});
+
+describe('dryRunUpload', () => {
+  it('only reads: no PATCH / PUT / DELETE / import, and says what it would do', async () => {
+    const s = fake({ taxId: 2, variants: [{ id: 5, productId: 5, sku: 'A-1', productName: 'منتج 0', taxType: 'S', createdAt: '2020-01-01' }] });
+    const platform = new Platform('tok', fakeFetch(s), noSleep);
+    const files = [quick(['A-1', 'A-2'])];
+    const matches = matchExisting(files, [{ id: 5, sku: 'A-1', name: 'منتج 0', taxType: 'S' }]);
+    const plan = planUpload({ files, matches, accountProducts: 1, choices: { existing: 'update', deleteAll: false }, taxChange: true, taxReady: true, checksBlocked: false });
+    const out = await dryRunUpload({ platform, plan, existing: 'update', before: 1, vat: '300000000000003', platformVat: '', bytesOf: () => new Uint8Array(), onEvent: () => {} });
+    expect(s.calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
+    expect(s.vat).toBe('');
+    expect(out.result.dry).toBe(true);
+    expect(out.result.dryLines).toEqual([
+      '🧪 الرقم الضريبي: كان سيتم ضبطه على المنصة ← 300000000000003',
+      '🧪 الضريبة: كانت ستتغير من "فارغ" ← ضريبة القيمة المضافة',
+      '🧪 كان سيتم رفع x_بسيط_Quick.xlsx – 1 صف (quick-simple-ar) – بدون 1 موجود',
+      '🧪 كان سيتم تحديث 1 منتج موجود (السعر والضريبة من ملف العميل)',
+    ]);
   });
 });

@@ -228,6 +228,7 @@ test('phase 5: connect, plan, upload, rejected rows, Zoho note', async ({ ctx, e
 
   // B. Plan: both choices are required; nothing preselected.
   await page.getByTestId('to-plan').click();
+  await page.getByTestId('dry-run').uncheck();
   await expect(page.getByTestId('open-confirm')).toBeDisabled();
   await expect(page.getByTestId('plan-blockers')).toContainText('choose');
   const [report] = await Promise.all([page.waitForEvent('download'), page.getByTestId('existing-report').click()]);
@@ -283,6 +284,7 @@ test('phase 5: delete-all needs the account name and downloads a copy first', as
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByTestId('conn-products')).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
   await page.getByTestId('to-plan').click();
+  await page.getByTestId('dry-run').uncheck();
 
   // Delete-all: the existing-products question goes away (nothing will exist).
   await page.getByTestId('delete-yes').click();
@@ -328,6 +330,7 @@ test('screenshots (Arabic)', async ({ ctx, extId }) => {
   await page.setViewportSize({ width: 1400, height: 1150 });
   await shot('real5-a.png');
   await page.getByTestId('to-plan').click();
+  await page.getByTestId('dry-run').uncheck();
   await page.setViewportSize({ width: 1400, height: 1500 });
   await shot('real5-b.png');
   await page.getByTestId('existing-update').click();
@@ -338,4 +341,31 @@ test('screenshots (Arabic)', async ({ ctx, extId }) => {
   await expect(page.getByTestId('zoho-note')).toBeVisible({ timeout: 60_000 });
   await page.setViewportSize({ width: 1400, height: 1900 });
   await shot('real5-c.png');
+});
+
+test('phase 5: dry run reads everything and changes nothing', async ({ ctx, extId, world }) => {
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  await toPhase5(page, extId);
+  await page.getByTestId('connect').click();
+  await page.getByLabel(/client ID/i).fill('e2e-client');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('conn-products')).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
+  await page.getByTestId('to-plan').click();
+  await expect(page.getByTestId('dry-run')).toBeChecked(); // on by default
+  await page.getByTestId('delete-yes').click();
+  await page.getByTestId('open-confirm').click();
+  await page.getByTestId('start-upload').click(); // no name needed: nothing is deleted
+  await expect(page.getByTestId('zoho-note')).toBeVisible({ timeout: 30_000 });
+  const note = page.getByTestId('note-text');
+  await expect(note).toHaveValue(/^🧪 إعداد الحساب \(الضريبة \+ المنتجات\) – تجربة فقط، لم يتم أي تغيير/);
+  await expect(note).toHaveValue(/🧪 كان سيتم حذف كل المنتجات \(2\)/);
+  await expect(note).toHaveValue(/🧪 كان سيتم رفع upload-demo_بسيط_Full/);
+  await expect(page.getByTestId('post-note')).toBeDisabled();
+  expect(world.imports).toEqual([]);
+  expect(world.deleted).toEqual([]);
+  expect(world.notes).toEqual([]);
+  expect(world.bulk).toEqual([]);
+  expect(world.variants).toHaveLength(2);
 });

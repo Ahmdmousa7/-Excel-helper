@@ -214,3 +214,80 @@ export function addedRows(added: readonly Variant[]): (string | number | null)[]
     ...added.map((v) => [v.sku ?? '', v.productName ?? '', v.name ?? '', v.productType ?? '', v.barcode ?? '', v.retailPrice ?? null, v.taxType ?? '']),
   ];
 }
+
+/**
+ * Dry run: the same steps, everything READ from the platform, nothing written
+ * (no tax / VAT change, no delete, no upload, no update). Each step says what
+ * it would have done — the userscript's "🧪 … كان سيتم …" lines.
+ */
+export async function dryRunUpload(input: RunInput): Promise<RunOutput> {
+  const { platform: api, plan, onEvent } = input;
+  const lines: string[] = [];
+  const problems: string[] = [];
+  let outcome = 'ok' as UploadResult['outcome'];
+  const raise = () => { if (outcome === 'ok') outcome = 'flag'; };
+  const n = (x: number) => x.toLocaleString('en-US');
+  let taxes: TaxCode[] = [];
+  for (const s of plan.steps) onEvent({ step: s.kind, state: 'wait' });
+  for (const s of plan.steps) {
+    onEvent({ step: s.kind, state: 'run' });
+    try {
+      let msg = '';
+      if (s.kind === 'tax') {
+        taxes = await api.taxes();
+        const cfg = await api.taxConfig();
+        if (input.vat && input.platformVat && input.vat !== input.platformVat) {
+          raise();
+          problems.push(`الرقم الضريبي في التاسك (${input.vat}) يختلف عن المنصة (${input.platformVat}) – الضريبة ما راح تتغيّر`);
+          msg = 'vat-mismatch';
+        } else {
+          if (input.vat && !input.platformVat) lines.push(`🧪 الرقم الضريبي: كان سيتم ضبطه على المنصة ← ${input.vat}`);
+          else if (input.vat) lines.push(`الرقم الضريبي: مطابق (${input.vat})`);
+          const want = input.vat ? TAX_S : TAX_OOS;
+          const target = Platform.pickTax(taxes, want);
+          const name = input.vat ? 'ضريبة القيمة المضافة' : 'غير خاضع للضريبة';
+          if (!target) { raise(); problems.push(`ما لقيت الضريبة ${want} في الحساب`); }
+          else if (String(cfg.value.taxId) === String(target.id)) lines.push(`الضريبة: ${name} (مضبوطة من قبل)`);
+          else lines.push(`🧪 الضريبة: كانت ستتغير من "${cfg.value.tax?.code ?? 'فارغ'}" ← ${name}`);
+        }
+      } else if (s.kind === 'delete') {
+        lines.push(`🧪 كان سيتم حذف كل المنتجات (${n(s.count)}) بعد تنزيل نسخة منها`);
+      } else if (s.kind === 'update') {
+        if (!taxes.length) taxes = await api.taxes();
+        const ids = new Set(taxes.map((t) => t.code));
+        const noTax = plan.updates.filter((m) => !ids.has(m.fileTax) && !ids.has(m.accountTax)).length;
+        lines.push(`🧪 كان سيتم تحديث ${n(plan.updates.length - noTax)} منتج موجود (السعر والضريبة من ملف العميل)`);
+        if (noTax) { raise(); problems.push(`${n(noTax)} منتج موجود ما له رمز ضريبة – ما راح يتحدّث`); }
+      } else if (s.file) {
+        lines.push(`🧪 كان سيتم رفع ${s.file.fileName} – ${n(s.file.rows.length)} صف (${s.file.template})${s.leftOut ? ` – بدون ${n(s.leftOut)} موجود` : ''}`);
+        if (s.file.droppedSubcategories) lines.push('⚠ قالب Full فيه عمود تصنيف واحد – التصنيفات الفرعية ما راح تنرفع');
+        if (s.file.missingIngredients.length) { raise(); problems.push(`مكوّنات مو موجودة في الملفات: ${s.file.missingIngredients.slice(0, 5).join('، ')}`); }
+      }
+      onEvent({ step: s.kind, state: msg ? 'warn' : 'done', message: msg || undefined });
+    } catch (e) {
+      outcome = 'error';
+      problems.push((e as Error).message);
+      onEvent({ step: s.kind, state: 'error', message: (e as Error).message });
+    }
+  }
+  // A no-tax account: products that would be moved to OOS.
+  if (!input.vat && outcome !== 'error' && plan.steps.some((s) => s.kind === 'tax')) {
+    try {
+      const vat = (await api.allVariants()).filter((v) => v.taxType && v.taxType !== TAX_OOS).length;
+      if (vat) lines.push(`🧪 كان سيتم تحويل ${n(vat)} منتج موجود لغير خاضع للضريبة`);
+    } catch (e) { problems.push(`نوع ضريبة المنتجات: ${(e as Error).message}`); raise(); }
+  }
+  const fileRows = plan.steps.reduce((a, s) => a + (s.file ? s.file.rows.length : 0), 0);
+  const result: UploadResult = {
+    outcome, when: (input.now ?? (() => new Date()))(), dry: true, dryLines: lines,
+    tax: plan.steps.some((s) => s.kind === 'tax') ? { vat: input.vat || undefined, settings: 'already' } : undefined,
+    products: fileRows ? {
+      mode: plan.deletes ? 'delete' : input.before ? 'keep' : 'new', before: input.before, fileRows, created: 0,
+      simple: 0, variableProducts: 0, variableRows: 0, composite: 0, updated: 0, total: input.before, verify: null,
+    } : undefined,
+    rejected: 0,
+    existing: { count: plan.deletes ? 0 : plan.steps.reduce((a, s) => a + s.leftOut, 0), action: input.existing },
+    problems, attachments: [],
+  };
+  return { result, rejected: [], added: [] };
+}
