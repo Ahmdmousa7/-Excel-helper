@@ -26,7 +26,15 @@ export const readExcelFile = async (file: File): Promise<FileData> => {
           sheets: workbook.SheetNames,
         });
       } catch (error) {
-        reject(error);
+        // A damaged file (seen on a real .xls whose shared-string table is cut
+        // short) fails deep in the parser with "Cannot read properties of
+        // undefined" — say what to do instead.
+        const friendly = new Error(
+          `ما قدرت أقرأ الملف "${file.name}" — يبدو إنه تالف. افتحه في Excel واحفظه باسم جديد بصيغة xlsx وارفعه مرة ثانية. ` +
+          `(Could not read "${file.name}" — it looks damaged. Open it in Excel, save it as a new .xlsx and upload that.)`,
+        );
+        console.warn('[readExcelFile]', error);
+        reject(friendly);
       }
     };
     reader.onerror = (error) => reject(error);

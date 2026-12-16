@@ -32,6 +32,28 @@ export function isBlankRow(row: readonly unknown[] | undefined): boolean {
 }
 
 /**
+ * The rows that are products: something in the name, SKU or barcode column.
+ * Measured on real task files: templates come with ~1,000 pre-filled rows
+ * (tax, price 0, yes/no, a category) and no product — 64,000 rows across the
+ * files were blocked as "empty name". Those rows are skipped, not reported.
+ *
+ * Nothing is skipped when no name / SKU / barcode column is mapped, or when
+ * every row would go: the user has to fix the mapping, and needs to see rows.
+ */
+export function productRows(
+  rows: readonly (readonly unknown[])[],
+  sourceRows: readonly number[],
+  fields: Readonly<Record<string, readonly number[] | undefined>>,
+): { rows: unknown[][]; sourceRows: number[]; skipped: number } {
+  const cols = [...(fields.name ?? []), ...(fields.sku ?? []), ...(fields.barcode ?? [])];
+  const all = { rows: rows as unknown[][], sourceRows: [...sourceRows], skipped: 0 };
+  if (!cols.length) return all;
+  const keep = rows.map((row, i) => i).filter((i) => cols.some((c) => !isBlank(rows[i][c])));
+  if (!keep.length || keep.length === rows.length) return all;
+  return { rows: keep.map((i) => rows[i] as unknown[]), sourceRows: keep.map((i) => sourceRows[i]), skipped: rows.length - keep.length };
+}
+
+/**
  * The row most likely to hold headers, among the first `scanRows`.
  *
  * A header row is mostly text and is followed by data. Scored by the number of

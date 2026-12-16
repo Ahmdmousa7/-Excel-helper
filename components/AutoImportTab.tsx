@@ -22,7 +22,7 @@ import type { FileData, LogEntry } from '../types';
 import type { Language } from '../utils/translations';
 import { getSheetData } from '../services/excelService';
 import { detectSource, type SourceMatch } from '../utils/core/source';
-import { readProductSheet } from '../utils/core/reader';
+import { readProductSheet, productRows } from '../utils/core/reader';
 import {
   mapColumns, setColumnField, fieldLabel, toFieldIndex, loadProfile, saveProfile,
   PICKABLE_FIELDS, HIGH_CONFIDENCE, type ColumnMapping, type TargetField, type ProfileStore, type Reason,
@@ -78,6 +78,7 @@ const T = {
     mapped: 'عمود انربط', high: 'ثقة عالية', review: 'راجعها', ignored: 'متجاهلة',
     column: 'عمود العميل', samples: 'أمثلة من الملف', field: 'حقل رواء', why: 'ليش؟', ignore: '— تجاهل —',
     required: 'الحقول المطلوبة', missing: (n: number) => `ناقص في ${n} صف`, notMapped: 'غير مربوط',
+    skipped: (n: number) => `تم تجاهل ${n.toLocaleString('en')} صف ما فيه اسم ولا SKU ولا باركود (صفوف فاضية في القالب) — لو هي منتجات، اربط عمود الاسم صح.`,
     save: 'احفظ الربط', reset: 'رجّع التلقائي', saved: 'تم حفظ الربط — الملف الجاي بنفس الأعمدة ينربط لحاله.',
     savedBadge: 'ربط محفوظ لهذه الأعمدة', sheet: 'الشيت',
     simple: 'بسيط', packs: 'بسيط مع حزم', variable: 'متعدد', variants: 'متغير', composite: 'مركّب', uncertain: 'تحتاج قرارك',
@@ -98,6 +99,7 @@ const T = {
     mapped: 'columns mapped', high: 'high confidence', review: 'to review', ignored: 'ignored',
     column: 'Client column', samples: 'Samples', field: 'Rewaa field', why: 'Why?', ignore: '— ignore —',
     required: 'Required fields', missing: (n: number) => `missing in ${n} rows`, notMapped: 'not mapped',
+    skipped: (n: number) => `${n.toLocaleString('en')} rows with no name, SKU or barcode were skipped (empty template rows) — if they are products, map the name column.`,
     save: 'Save mapping', reset: 'Reset to automatic', saved: 'Mapping saved — the next file with these columns maps itself.',
     savedBadge: 'Saved mapping for these columns', sheet: 'Sheet',
     simple: 'Simple', packs: 'Simple with packs', variable: 'Variable', variants: 'variants', composite: 'Composite', uncertain: 'Need your decision',
@@ -178,6 +180,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
   /** Phase 3 edits and decisions, per sheet. */
   const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
+  /** A new mapping can change which rows are products: phase 3's row-based edits start over. */
+  const dropReview = (i: number) => setReviews((prev) => { const next = { ...prev }; delete next[i]; return next; });
   const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
   /** A recipe file found in the workbook (phase 6) and whether its path is open. */
   const [recipes, setRecipes] = useState<RecipeFile | null>(null);
@@ -213,19 +217,25 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
 
   const included = sheets.map((s, i) => ({ s, i })).filter((x) => x.s.included);
   const current = sheets[activeSheet];
+  // The rows that are products: a template's pre-filled rows (no name, SKU or
+  // barcode) are skipped. Follows the mapping, so a corrected column counts.
+  const product = useMemo(
+    () => (current ? productRows(current.rows, current.sourceRows, toFieldIndex(current.mapping)) : null),
+    [current],
+  );
 
   const classification = useMemo(() => {
-    if (!current) return null;
-    const base = classifyProducts(current.rows, toFieldIndex(current.mapping), current.headers);
+    if (!current || !product) return null;
+    const base = classifyProducts(product.rows, toFieldIndex(current.mapping), current.headers);
     const nameIdx = current.mapping.find((m) => m.field === 'name')?.index;
-    const nameOf = (r: number) => (nameIdx === undefined ? '' : String(current.rows[r]?.[nameIdx] ?? ''));
+    const nameOf = (r: number) => (nameIdx === undefined ? '' : String(product.rows[r]?.[nameIdx] ?? ''));
     const mine = new Map<number, GroupKind>();
     for (const [k, v] of decisions) {
       const [sheet, gi] = k.split(':');
       if (Number(sheet) === activeSheet) mine.set(Number(gi), v);
     }
     return { base, applied: applyDecisions(base, mine, nameOf) };
-  }, [current, decisions, activeSheet]);
+  }, [current, product, decisions, activeSheet]);
 
   const variableRows = useMemo(
     () => new Set(classification?.applied.groups.filter((g) => g.kind === 'variable').flatMap((g) => g.rows) ?? []),
@@ -295,8 +305,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           key={activeSheet}
           fileName={fileData.name}
           headers={current.headers}
-          rows={current.rows}
-          sourceRows={current.sourceRows}
+          rows={product!.rows}
+          sourceRows={product!.sourceRows}
           fields={fieldIndex}
           variableRows={variableRows}
           review={reviews[activeSheet] ?? EMPTY_REVIEW}
@@ -321,8 +331,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           key={activeSheet}
           fileName={fileData.name}
           headers={current.headers}
-          rows={current.rows}
-          sourceRows={current.sourceRows}
+          rows={product!.rows}
+          sourceRows={product!.sourceRows}
           fields={fieldIndex}
           groups={classification.applied.groups}
           run={runs[activeSheet] ?? null}
@@ -445,6 +455,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                             onChange={(e) => {
                               const field = (e.target.value || null) as TargetField | null;
                               setDecisions(new Map());
+                              dropReview(activeSheet);
                               updateSheet(activeSheet, { mapping: setColumnField(current.mapping, m.index, field) });
                               // Phase 7: the tool remembers this column name for the next files.
                               if (m.header) updateLearning((st) => recordAlias(st, m.header, field));
@@ -480,7 +491,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                 <div className="flex gap-2 flex-wrap" data-testid="required-fields">
                   {REQUIRED.map((f) => {
                     const col = fi[f]?.[0];
-                    const missing = col === undefined ? -1 : current.rows.filter((r) => String(r[col] ?? '').trim() === '').length;
+                    const missing = col === undefined ? -1 : (product?.rows ?? []).filter((r) => String(r[col] ?? '').trim() === '').length;
                     const ok = missing === 0;
                     return (
                       <span key={f} className={`text-xs font-semibold px-2 py-1 rounded-full ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
@@ -489,6 +500,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                     );
                   })}
                 </div>
+                {!!product?.skipped && <p className="text-xs text-slate-500 mt-2" data-testid="skipped-rows">{t.skipped(product.skipped)}</p>}
               </div>
               <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center gap-2 flex-wrap">
                 <button className="border border-slate-200 rounded-md px-3 py-1.5 text-sm font-semibold flex items-center gap-1 hover:bg-slate-50" data-testid="save-mapping"
@@ -496,7 +508,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                   <Save size={14} /> {t.save}
                 </button>
                 <button className="border border-slate-200 rounded-md px-3 py-1.5 text-sm font-semibold flex items-center gap-1 hover:bg-slate-50"
-                  onClick={() => { setDecisions(new Map()); updateSheet(activeSheet, { mapping: current.autoMapping }); }}>
+                  onClick={() => { setDecisions(new Map()); dropReview(activeSheet); updateSheet(activeSheet, { mapping: current.autoMapping }); }}>
                   <RotateCcw size={14} /> {t.reset}
                 </button>
               </div>
@@ -515,7 +527,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         const c = applied.counts;
         const rowName = (r: number) => {
           const idx = current.mapping.find((m) => m.field === 'name')?.index;
-          return idx === undefined ? `#${r + 1}` : String(current.rows[r]?.[idx] ?? '');
+          return idx === undefined ? `#${r + 1}` : String(product?.rows[r]?.[idx] ?? '');
         };
         const uncertain = base.groups.map((g, i) => ({ g, i })).filter((x) => x.g.uncertain);
         const variable = applied.groups.filter((g) => g.kind === 'variable');

@@ -176,8 +176,12 @@ export function repairIdentifier(id: string): string | null {
   if (chars.length >= 6 && chars.every((c) => c in AZERTY || /\d/.test(c)) && chars.some((c) => c in AZERTY && c !== '-' && c !== '_')) {
     return chars.map((c) => AZERTY[c] ?? c).join('');
   }
-  const found = (s.match(/\d+/g) ?? []).map((x) => (x.length === 14 && x[0] === '0' ? x.slice(1) : x)).filter(isValidGtin);
-  return found.length === 1 ? found[0] : null;
+  // One valid barcode with a few stray symbols around it — not a description
+  // that happens to hold a number, and not a cell listing several codes.
+  if (/[A-Za-z؀-ۿ]/.test(s)) return null;
+  const found = (s.match(/\d+/g) ?? []).filter((x) => isValidGtin(x.length === 14 && x[0] === '0' ? x.slice(1) : x));
+  if (found.length !== 1 || s.length - found[0].length > 4) return null;
+  return found[0].length === 14 && found[0][0] === '0' ? found[0].slice(1) : found[0];
 }
 
 /** Cost above retail, both compared VAT-inclusive. Returns the compared values, or null. */

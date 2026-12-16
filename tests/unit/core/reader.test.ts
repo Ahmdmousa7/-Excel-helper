@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readProductSheet, findHeaderRow, isBlankRow } from '../../../utils/core/reader';
+import { readProductSheet, findHeaderRow, isBlankRow, productRows } from '../../../utils/core/reader';
 import { QUICK_SIMPLE_AR_HEADERS } from '../../../utils/core/templates';
 
 describe('readProductSheet', () => {
@@ -40,5 +40,18 @@ describe('isBlankRow', () => {
     expect(isBlankRow(['', ' ', null, undefined])).toBe(true);
     expect(isBlankRow(undefined)).toBe(true);
     expect(isBlankRow(['', 0])).toBe(false);
+  });
+});
+
+describe('productRows', () => {
+  const fields = { name: [0], sku: [1], barcode: [2], tax: [3] };
+  it('skips a template\'s pre-filled rows: no name, SKU or barcode', () => {
+    const rows = [['شاي', 'T1', '', 'S'], ['', '', '', 'S'], ['', 'C2', '', 'S'], ['', '', '', '']];
+    expect(productRows(rows, [1, 2, 3, 4], fields)).toEqual({ rows: [rows[0], rows[2]], sourceRows: [1, 3], skipped: 2 });
+  });
+  it('keeps every row when nothing would stay, or no identity column is mapped', () => {
+    const rows = [['', '', '', 'S'], ['', '', '', 'S']];
+    expect(productRows(rows, [1, 2], fields).skipped).toBe(0);
+    expect(productRows([['x', '', '', '']], [1], { tax: [3] }).skipped).toBe(0);
   });
 });

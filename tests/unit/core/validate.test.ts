@@ -132,6 +132,8 @@ describe('identifiers', () => {
     expect(repairIdentifier('"A-100"')).toBe('A-100');
     expect(repairIdentifier('12.5')).toBeNull();
     expect(repairIdentifier('6281036002389.6281011411021')).toBeNull(); // two barcodes: not clear
+    expect(repairIdentifier('TV 55" 6281036002389')).toBeNull(); // a description, not a code
+    expect(repairIdentifier('6281036002389\n1234/56')).toBeNull(); // several codes in one cell
     expect(isValidGtin('6281071111169')).toBe(true);
     expect(isValidGtin('6281071111168')).toBe(false);
   });
