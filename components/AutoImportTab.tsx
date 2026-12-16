@@ -27,6 +27,8 @@ import {
 import { classifyProducts, applyDecisions, type GroupKind } from '../utils/core/classify';
 import type { VatSources } from '../utils/core/tax';
 import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
+import OutputStep from './OutputStep';
+import type { CheckRun } from '../utils/core/review';
 
 interface Props {
   fileData?: FileData | null;
@@ -35,6 +37,8 @@ interface Props {
   language?: Language;
   /** VAT numbers from the Zoho task / platform (extension, phase 5). */
   vatSources?: VatSources;
+  /** Branch names from the platform settings page (extension, phase 5). */
+  branches?: readonly string[];
 }
 
 interface SheetState {
@@ -135,14 +139,17 @@ function buildSheet(workbook: unknown, name: string): SheetState {
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources }) => {
+const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources, branches }) => {
   const lang: 'ar' | 'en' = language === 'ar' ? 'ar' : 'en';
   const t = T[lang];
   const [sheets, setSheets] = useState<SheetState[]>([]);
   const [step, setStep] = useState<'a' | 'b' | 'c'>('a');
   const [activeSheet, setActiveSheet] = useState(0);
   const [decisions, setDecisions] = useState<Map<string, GroupKind>>(new Map());
-  const [phase, setPhase] = useState<2 | 3>(2);
+  const [phase, setPhase] = useState<2 | 3 | 4>(2);
+  /** Phase 3's latest check result, per sheet — phase 4 builds the files from it. */
+  const [runs, setRuns] = useState<Record<number, CheckRun>>({});
+  const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
   /** Phase 3 edits and decisions, per sheet. */
   const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
   const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
@@ -156,6 +163,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       setPhase(2);
       setDecisions(new Map());
       setReviews({});
+      setRuns({});
       setTax(DEFAULT_TAX);
       const first = built.findIndex((s) => s.included);
       setActiveSheet(first >= 0 ? first : 0);
@@ -188,6 +196,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     [classification],
   );
   const fieldIndex = useMemo(() => (current ? toFieldIndex(current.mapping) : {}), [current]);
+  // A new mapping or grouping makes the saved check results stale.
+  useEffect(() => { setRuns({}); }, [fieldIndex, variableRows]);
 
   const updateSheet = (i: number, patch: Partial<SheetState>) =>
     setSheets((prev) => prev.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -219,11 +229,11 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2" data-testid="phase-stepper">
         {t.phases.map(([title, sub], i) => {
           const n = i + 1;
-          const reachable = n === 2 || n === 3;
+          const reachable = n === 2 || n === 3 || n === 4;
           const on = n === phase;
           const done = n === 1 || n < phase;
           return (
-            <button key={n} disabled={!reachable} onClick={() => reachable && setPhase(n as 2 | 3)} data-testid={`phase-${n}`}
+            <button key={n} disabled={!reachable} onClick={() => { if (reachable) { setReviewTab('a'); setPhase(n as 2 | 3 | 4); } }} data-testid={`phase-${n}`}
               className={`text-start rounded-xl border px-3 py-2 ${on ? 'border-indigo-500 ring-2 ring-indigo-100 bg-white' : reachable || done ? 'border-slate-200 bg-white hover:bg-slate-50' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
               <div className="text-sm font-bold">{done && !on ? <span className="text-emerald-600">✓ </span> : null}{n}. {title}</div>
               <div className="text-xs text-slate-500">{sub}</div>
@@ -249,6 +259,32 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           lang={lang}
           addLog={addLog}
           onBack={() => { setPhase(2); setStep('c'); }}
+          onNext={() => setPhase(4)}
+          onRun={(run) => setRuns((prev) => ({ ...prev, [activeSheet]: run }))}
+          initialTab={reviewTab}
+          sheetPicker={<SheetPicker />}
+        />
+      )}
+
+      {phase === 4 && current && classification && (
+        <OutputStep
+          key={activeSheet}
+          fileName={fileData.name}
+          headers={current.headers}
+          rows={current.rows}
+          sourceRows={current.sourceRows}
+          fields={fieldIndex}
+          groups={classification.applied.groups}
+          run={runs[activeSheet] ?? null}
+          variableRows={variableRows}
+          review={reviews[activeSheet] ?? EMPTY_REVIEW}
+          tax={tax}
+          vatSources={vatSources}
+          branches={branches}
+          lang={lang}
+          addLog={addLog}
+          onBack={() => { setReviewTab('a'); setPhase(3); }}
+          onFixTax={() => { setReviewTab('c'); setPhase(3); }}
           sheetPicker={<SheetPicker />}
         />
       )}

@@ -54,6 +54,12 @@ interface Props {
   lang: 'ar' | 'en';
   addLog: (msg: string, type?: LogEntry['type']) => void;
   onBack: () => void;
+  /** Go to phase 4. */
+  onNext?: () => void;
+  /** Every new check result, for phase 4. */
+  onRun?: (run: CheckRun) => void;
+  /** Open on this tab (phase 4 sends the user back to the tax decision). */
+  initialTab?: 'a' | 'b' | 'c';
   sheetPicker?: React.ReactNode;
 }
 
@@ -87,7 +93,7 @@ const T = {
     noHint: 'لو التاجر خاضع للضريبة، هذي المنتجات تاخذ:',
     noOos: 'VATEX-SA-OOS (غير خاضع) — زي ما كتب العميل', noS: 'S — نفس باقي المنتجات',
     status: { ready: 'الضريبة جاهزة ✓', 'no-decision': 'اختر قرار الضريبة', 'invalid-vat': 'الرقم الضريبي غير صحيح', 'waiting-customer': 'بانتظار رد العميل — الرفع موقوف' },
-    nextPhase: 'التالي: المراجعة — المرحلة 4',
+    nextPhase: 'التالي: الملفات الناتجة',
   },
   en: {
     tabA: 'A. Check summary', tabB: 'B. Issue details', tabC: 'C. Tax',
@@ -118,7 +124,7 @@ const T = {
     noHint: 'If the merchant is registered, these products get:',
     noOos: 'VATEX-SA-OOS (not subject) — as the client wrote', noS: 'S — like the other products',
     status: { ready: 'Tax ready ✓', 'no-decision': 'Choose the tax decision', 'invalid-vat': 'Invalid VAT number', 'waiting-customer': 'Waiting for the customer — upload blocked' },
-    nextPhase: 'Next: review — phase 4',
+    nextPhase: 'Next: output files',
   },
 };
 
@@ -133,7 +139,7 @@ const TABLE_LIMIT = 200;
 
 const ReviewStep: React.FC<Props> = (p) => {
   const t = T[p.lang];
-  const [tab, setTab] = useState<'a' | 'b' | 'c'>('a');
+  const [tab, setTab] = useState<'a' | 'b' | 'c'>(p.initialTab ?? 'a');
   const [pick, setPick] = useState<RuleId | ''>('');
   const [run, setRun] = useState<CheckRun | null>(null);
   const { edits, decisions, touched } = p.review;
@@ -142,7 +148,7 @@ const ReviewStep: React.FC<Props> = (p) => {
   useEffect(() => {
     let alive = true;
     runChecks({ rows: p.rows, headers: p.headers, fields: p.fields, variableRows: p.variableRows }, edits)
-      .then((r) => { if (alive) setRun(r); })
+      .then((r) => { if (alive) { setRun(r); p.onRun?.(r); } })
       .catch((e: Error) => p.addLog(`Checks: ${e.message}`, 'error'));
     return () => { alive = false; };
     // addLog is a fresh function every render.
@@ -437,8 +443,9 @@ const ReviewStep: React.FC<Props> = (p) => {
               <span className={`text-sm font-semibold ${plan.ready ? 'text-emerald-700' : 'text-red-700'}`} data-testid="tax-status">
                 {t.status[plan.ready ? 'ready' : plan.blocked!]}
               </span>
-              <button disabled className="bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" title={t.nextPhase}>
-                <Layers size={16} /> {t.nextPhase}
+              <button onClick={p.onNext} disabled={!p.onNext} data-testid="to-phase-4"
+                className="bg-indigo-600 disabled:bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2">
+                <Layers size={16} /> {t.nextPhase} <Arrow size={16} />
               </button>
             </div>
           </div>

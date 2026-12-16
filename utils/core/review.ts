@@ -237,3 +237,31 @@ export function issueReport(run: CheckRun, groups: readonly IssueGroup[], header
   }
   return out;
 }
+
+// --- Hand-off to the output files ----------------------------------------------------
+
+/** The final rows by sheet row: `null` where the user deleted the row. */
+export function bySheetRow(final: FinalRows, rowCount: number): (unknown[] | null)[] {
+  const out: (unknown[] | null)[] = Array.from({ length: rowCount }, () => null);
+  final.source.forEach((r, i) => { out[r] = final.rows[i]; });
+  return out;
+}
+
+const GENERATED: ReadonlySet<RuleId> = new Set<RuleId>(['sku-missing', 'pack-sku-missing']);
+
+/**
+ * What the tool did to each cell, for the output preview: `gen` for a
+ * generated SKU, `fix` for a kept fix or the user's own edit.
+ */
+export function cellMarks(run: CheckRun, decisions: Decisions, edits: ReviewEdits = NO_EDITS): Map<string, 'fix' | 'gen'> {
+  const marks = new Map<string, 'fix' | 'gen'>();
+  for (const key of Object.keys(edits.cells)) marks.set(key, 'fix');
+  for (const f of run.result.findings) {
+    if (cellText(before(run, f)) === cellText(after(run, f))) continue;
+    if (decisionFor(decisions, f.rule, f.rowIndex) !== 'accept') continue;
+    const k = cellKey(f.rowIndex, f.colIndex);
+    if (GENERATED.has(f.rule)) marks.set(k, 'gen');
+    else if (!marks.has(k)) marks.set(k, 'fix');
+  }
+  return marks;
+}
