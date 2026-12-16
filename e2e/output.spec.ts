@@ -77,4 +77,8 @@ test('Auto Import phase 4: files, preview, checks, download', async ({ app, page
   await page.getByTestId('to-phase-4').click();
   await page.getByTestId('output-tab-c').click();
   await expect(page.getByTestId('check-tax')).toHaveAttribute('data-status', 'ok');
+
+  // Phase 5 on the website: the upload is extension-only.
+  await page.getByTestId('to-phase-5').click();
+  await expect(page.getByTestId('upload-ext-only')).toBeVisible();
 });

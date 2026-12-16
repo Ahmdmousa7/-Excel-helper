@@ -1,7 +1,8 @@
 /* global chrome */
 // Rewaa Helper – background service worker.
 // Phase 0: the toolbar button opens the app (index.html) in a tab, or focuses
-// the tab that already has it open. Zoho / platform features come in later phases.
+// the tab that already has it open. Phase 5 (upload) runs from the app page itself:
+// Zoho calls inside the open Zoho tab (chrome.scripting), platform calls by fetch.
 
 const APP_URL = chrome.runtime.getURL('index.html');
 

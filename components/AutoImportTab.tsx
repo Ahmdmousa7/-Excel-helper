@@ -27,7 +27,8 @@ import {
 import { classifyProducts, applyDecisions, type GroupKind } from '../utils/core/classify';
 import type { VatSources } from '../utils/core/tax';
 import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
-import OutputStep from './OutputStep';
+import OutputStep, { type BuiltOutputs } from './OutputStep';
+import UploadStep, { type AccountInfo } from './UploadStep';
 import type { CheckRun } from '../utils/core/review';
 
 interface Props {
@@ -139,14 +140,27 @@ function buildSheet(workbook: unknown, name: string): SheetState {
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources, branches }) => {
+const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources: vatProp, branches: branchesProp }) => {
   const lang: 'ar' | 'en' = language === 'ar' ? 'ar' : 'en';
   const t = T[lang];
   const [sheets, setSheets] = useState<SheetState[]>([]);
   const [step, setStep] = useState<'a' | 'b' | 'c'>('a');
   const [activeSheet, setActiveSheet] = useState(0);
   const [decisions, setDecisions] = useState<Map<string, GroupKind>>(new Map());
-  const [phase, setPhase] = useState<2 | 3 | 4>(2);
+  const [phase, setPhase] = useState<2 | 3 | 4 | 5>(2);
+  /** Phase 4's files as built now — phase 5 uploads them. */
+  const [outputs, setOutputs] = useState<BuiltOutputs | null>(null);
+  /** What phase 5 read from the account (VAT numbers, branches). */
+  const [account, setAccount] = useState<AccountInfo | null>(null);
+  /** Something runs on the platform: the phases are locked. */
+  const [busy, setBusy] = useState(false);
+  const [seen5, setSeen5] = useState(false);
+  useEffect(() => { if (phase === 5) setSeen5(true); }, [phase]);
+  const vatSources = useMemo(
+    () => (account ? { ...vatProp, task: account.taskVat || vatProp?.task, platform: account.platformVat || vatProp?.platform } : vatProp),
+    [account, vatProp],
+  );
+  const branches = account?.branches.length ? account.branches : branchesProp;
   /** Phase 3's latest check result, per sheet — phase 4 builds the files from it. */
   const [runs, setRuns] = useState<Record<number, CheckRun>>({});
   const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
@@ -165,6 +179,9 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       setReviews({});
       setRuns({});
       setTax(DEFAULT_TAX);
+      setOutputs(null);
+      setAccount(null);
+      setSeen5(false);
       const first = built.findIndex((s) => s.included);
       setActiveSheet(first >= 0 ? first : 0);
       addLog(`${fileData.name}: ${built.filter((s) => s.included).length}/${built.length} sheets with products`, 'info');
@@ -229,11 +246,11 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2" data-testid="phase-stepper">
         {t.phases.map(([title, sub], i) => {
           const n = i + 1;
-          const reachable = n === 2 || n === 3 || n === 4;
+          const reachable = !busy && (n === 2 || n === 3 || n === 4 || (n === 5 && outputs !== null));
           const on = n === phase;
           const done = n === 1 || n < phase;
           return (
-            <button key={n} disabled={!reachable} onClick={() => { if (reachable) { setReviewTab('a'); setPhase(n as 2 | 3 | 4); } }} data-testid={`phase-${n}`}
+            <button key={n} disabled={!reachable} onClick={() => { if (reachable) { setReviewTab('a'); setPhase(n as 2 | 3 | 4 | 5); } }} data-testid={`phase-${n}`}
               className={`text-start rounded-xl border px-3 py-2 ${on ? 'border-indigo-500 ring-2 ring-indigo-100 bg-white' : reachable || done ? 'border-slate-200 bg-white hover:bg-slate-50' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
               <div className="text-sm font-bold">{done && !on ? <span className="text-emerald-600">✓ </span> : null}{n}. {title}</div>
               <div className="text-xs text-slate-500">{sub}</div>
@@ -266,7 +283,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         />
       )}
 
-      {phase === 4 && current && classification && (
+      {(phase === 4 || phase === 5) && current && classification && (
+        <div hidden={phase !== 4}>
         <OutputStep
           key={activeSheet}
           fileName={fileData.name}
@@ -285,8 +303,26 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           addLog={addLog}
           onBack={() => { setReviewTab('a'); setPhase(3); }}
           onFixTax={() => { setReviewTab('c'); setPhase(3); }}
+          onBuilt={setOutputs}
+          onNext={() => setPhase(5)}
           sheetPicker={<SheetPicker />}
         />
+        </div>
+      )}
+
+      {/* Kept mounted once opened: the connection survives a trip back to phase 3 / 4. */}
+      {(phase === 5 || seen5) && (
+        <div hidden={phase !== 5}>
+        <UploadStep
+          lang={lang}
+          addLog={addLog}
+          outputs={outputs}
+          onAccount={setAccount}
+          onBusy={setBusy}
+          onBack={() => setPhase(4)}
+          onFixTax={() => { setReviewTab('c'); setPhase(3); }}
+        />
+        </div>
       )}
 
       {phase === 2 && <>

@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+import { buildOutputs, fieldColumn } from '../../../utils/core/output';
+import { bySheetRow, finalRows, runChecks, NO_DECISIONS } from '../../../utils/core/review';
+import { classifyProducts } from '../../../utils/core/classify';
+import {
+  arStamp, existingReport, matchExisting, planUpload, shouldFlag, suggestFix, withoutRows, zohoNote,
+  NO_CHOICES, type UploadResult,
+} from '../../../utils/core/upload';
+
+// Synthetic data only.
+const headers = ['الاسم', 'SKU', 'باركود', 'السعر', 'التصنيف'];
+const fields = { name: [0], sku: [1], barcode: [2], retail_price: [3], category: [4] };
+const sheet: unknown[][] = [
+  ['شاي كرك', 'T-1', '6281000000017', 5, 'مشروبات'],
+  ['قهوة', 'C-1', '', 9, 'مشروبات'],
+  ['برجر لحم - صغير', 'B-1', '', 22, 'وجبات'],
+  ['برجر لحم - كبير', 'B-2', '', 29, 'وجبات'],
+];
+
+async function files() {
+  const groups = classifyProducts(sheet, fields).groups;
+  const variableRows = new Set(groups.filter((g) => g.kind === 'variable').flatMap((g) => g.rows));
+  const run = await runChecks({ rows: sheet, headers, fields, variableRows });
+  const rows = bySheetRow(finalRows(run, headers.length, NO_DECISIONS), sheet.length);
+  return buildOutputs({ headers, fields, rows, groups }).files;
+}
+
+describe('fieldColumn', () => {
+  it('finds Quick columns by position and Full columns by header', async () => {
+    const f = await files();
+    const simple = f.find((x) => x.kind === 'simple')!;
+    const variable = f.find((x) => x.kind === 'variable')!;
+    expect(fieldColumn(simple, 'sku')).toBe(1);
+    expect(fieldColumn(simple, 'retail_price')).toBe(7);
+    expect(variable.headers[fieldColumn(variable, 'sku')!]).toBe('Variant SKU');
+    expect(fieldColumn(simple, 'nope')).toBeUndefined();
+  });
+});
+
+describe('matchExisting', () => {
+  it('matches by SKU (case / spacing ignored) and lists the differences', async () => {
+    const f = await files();
+    const m = matchExisting(f, [
+      { sku: 't-1 ', name: 'شاي كرك', price: 4, barcode: '6281000000017' },
+      { sku: 'B-2', name: 'برجر كبير', price: 29 },
+      { sku: 'X-9', name: 'غير موجود في الملف' },
+    ]);
+    expect(m.map((x) => x.sku).sort()).toEqual(['B-2', 'T-1']);
+    const tea = m.find((x) => x.sku === 'T-1')!;
+    expect(tea.kind).toBe('simple');
+    expect(tea.diffs).toEqual(['price']);
+    expect(m.find((x) => x.sku === 'B-2')!.kind).toBe('variable');
+  });
+
+  it('nothing in the account → no matches', async () => {
+    expect(matchExisting(await files(), [])).toEqual([]);
+  });
+
+  it('report: header + one row per product, with the action', async () => {
+    const m = matchExisting(await files(), [{ sku: 'T-1', name: 'شاي', price: 5 }]);
+    const ar = existingReport(m, 'update', 'ar');
+    expect(ar[0][0]).toBe('SKU');
+    expect(ar).toHaveLength(2);
+    expect(ar[1]).toContain('تم تحديثه');
+    expect(ar[1]).toContain('الاسم');
+    expect(existingReport(m, null, 'en')[1]).toContain('Waiting for a decision');
+  });
+});
+
+describe('planUpload', () => {
+  const base = { accountProducts: 0, taxChange: false, taxReady: true, checksBlocked: false };
+
+  it('a new account: no choices to make, files in order', async () => {
+    const f = await files();
+    const p = planUpload({ ...base, files: f, matches: [], choices: NO_CHOICES });
+    expect(p.missing).toEqual([]);
+    expect(p.canStart).toBe(true);
+    expect(p.steps.map((s) => s.kind)).toEqual(['simple', 'variable']);
+  });
+
+  it('existing products and an account with products: both choices are asked, no default', async () => {
+    const f = await files();
+    const matches = matchExisting(f, [{ sku: 'T-1', name: 'شاي كرك' }]);
+    const p = planUpload({ ...base, accountProducts: 50, files: f, matches, choices: NO_CHOICES });
+    expect(p.missing.sort()).toEqual(['deleteAll', 'existing']);
+    expect(p.canStart).toBe(false);
+    expect(p.blockers).toContain('choices');
+  });
+
+  it('keep + update: existing rows leave the create file and become an update step', async () => {
+    const f = await files();
+    const matches = matchExisting(f, [{ sku: 'T-1', name: 'شاي كرك' }]);
+    const p = planUpload({ ...base, accountProducts: 50, files: f, matches, choices: { existing: 'update', deleteAll: false } });
+    expect(p.canStart).toBe(true);
+    const simple = p.steps.find((s) => s.kind === 'simple')!;
+    expect(simple.count).toBe(1);
+    expect(simple.leftOut).toBe(1);
+    expect(simple.file!.rows.map((r) => r[1])).toEqual(['C-1']);
+    expect(p.steps[p.steps.length - 1]).toMatchObject({ kind: 'update', count: 1 });
+    expect(p.updates).toHaveLength(1);
+  });
+
+  it('skip: left out, no update step', async () => {
+    const f = await files();
+    const matches = matchExisting(f, [{ sku: 'T-1', name: 'شاي كرك' }]);
+    const p = planUpload({ ...base, accountProducts: 50, files: f, matches, choices: { existing: 'skip', deleteAll: false } });
+    expect(p.steps.some((s) => s.kind === 'update')).toBe(false);
+    expect(p.updates).toEqual([]);
+  });
+
+  it('delete-all: the existing choice is not needed, everything is uploaded after the delete', async () => {
+    const f = await files();
+    const matches = matchExisting(f, [{ sku: 'T-1', name: 'شاي كرك' }]);
+    const p = planUpload({ ...base, accountProducts: 50, taxChange: true, files: f, matches, choices: { existing: null, deleteAll: true } });
+    expect(p.missing).toEqual([]);
+    expect(p.steps.map((s) => s.kind)).toEqual(['tax', 'delete', 'simple', 'variable']);
+    expect(p.deletes).toBe(50);
+    expect(p.steps.find((s) => s.kind === 'simple')!.count).toBe(2);
+  });
+
+  it('tax not decided or a blocking check stops the upload', async () => {
+    const f = await files();
+    const p = planUpload({ ...base, taxReady: false, checksBlocked: true, files: f, matches: [], choices: NO_CHOICES });
+    expect(p.blockers).toEqual(['tax', 'checks']);
+    expect(p.canStart).toBe(false);
+  });
+
+  it('no files → blocked', () => {
+    expect(planUpload({ ...base, files: [], matches: [], choices: NO_CHOICES }).blockers).toEqual(['no-files']);
+  });
+});
+
+describe('withoutRows', () => {
+  it('keeps rows, marks and sources aligned; counts whole variable products', async () => {
+    const f = await files();
+    const v = f.find((x) => x.kind === 'variable')!;
+    const one = withoutRows(v, new Set([0]));
+    expect(one.rows).toHaveLength(v.rows.length - 1);
+    expect(one.source).toEqual(v.source.slice(1));
+    expect(one.products).toBe(v.products);
+    const all = withoutRows(v, new Set(v.rows.map((_, i) => i)));
+    expect(all.products).toBe(0);
+  });
+});
+
+describe('suggestFix', () => {
+  it('maps common platform messages', () => {
+    expect(suggestFix('Category not found')).toContain('التصنيف');
+    expect(suggestFix('Barcode already exists', 'en')).toContain('barcode');
+    expect(suggestFix('Product RAW-SAUCE not found')).toContain('المكوّن');
+    expect(suggestFix('something odd')).toBeUndefined();
+  });
+});
+
+describe('zohoNote', () => {
+  const when = new Date('2026-12-16T11:20:00Z'); // 2:20 PM Riyadh
+  const result: UploadResult = {
+    outcome: 'ok', when,
+    tax: { vat: '300000000000003', settings: 'already' },
+    products: { mode: 'keep', before: 1204, fileRows: 328, created: 321, simple: 276, variableProducts: 12, variableRows: 41, composite: 4, updated: 37, total: 1525, verify: true },
+    rejected: 7, existing: { count: 37, action: 'update' }, problems: [], attachments: ['summary.jpg', 'rejected.xlsx'],
+  };
+
+  it('stamp: Riyadh time, Arabic am/pm', () => {
+    expect(arStamp(when)).toBe('16/12/2026 – 2:20 م');
+  });
+
+  it('the userscript format, with rejected and existing in المطلوب', () => {
+    const t = zohoNote(result);
+    const lines = t.split('\n');
+    expect(lines[0]).toBe('⚠️ إعداد الحساب (الضريبة + المنتجات) – يحتاج مراجعة');
+    expect(lines[1]).toBe('16/12/2026 – 2:20 م');
+    expect(t).toContain('👉 المطلوب:\n• 7 صف رفضتها المنصة');
+    expect(t).toContain('• 37 منتج موجود في الحساب من قبل – مرفق تقرير للعميل (تم تحديثها)');
+    expect(t).toContain('الرقم الضريبي 300000000000003 – الإعدادات مضبوطة من قبل ✅');
+    expect(t).toContain('تمت الإضافة بدون حذف المنتجات الحالية، وكان عددها 1,204.');
+    expect(t).toContain('المنتجات اللي انرفعت: 321 من 328');
+    expect(t).toContain('• منتجات متعددة (أحجام/خيارات): 12 منتج – 41 خيار');
+    expect(t).toContain('إجمالي المنتجات على المنصة: 1,525');
+    expect(t).toContain('التحقق: العدد في المنصة مطابق للمرفوع ✅');
+    expect(t).toContain('المرفقات:\n• summary.jpg');
+    expect(t).not.toMatch(/\n{3,}/);
+  });
+
+  it('a clean run: ✅ header, no المطلوب, no flag', () => {
+    const clean = { ...result, rejected: 0, existing: { count: 0, action: null }, products: { ...result.products!, fileRows: 321 } };
+    const t = zohoNote(clean);
+    expect(t.split('\n')[0]).toBe('✅ تم إعداد الحساب (الضريبة + المنتجات)');
+    expect(t).not.toContain('المطلوب');
+    expect(t).toContain('المنتجات اللي انرفعت: 321\n');
+    expect(shouldFlag(clean)).toBe(false);
+    expect(shouldFlag(result)).toBe(true);
+  });
+
+  it('delete mode does not mention existing products', () => {
+    const t = zohoNote({ ...result, products: { ...result.products!, mode: 'delete' } });
+    expect(t).toContain('تم حذف المنتجات الحالية قبل الرفع، وكان عددها 1,204.');
+    expect(t).not.toContain('موجود في الحساب من قبل');
+  });
+});
+
+describe('zohoNote — FLAG', () => {
+  const base: UploadResult = {
+    outcome: 'ok', when: new Date('2026-12-16T11:20:00Z'),
+    products: { mode: 'new', before: 0, fileRows: 2, created: 2, simple: 2, variableProducts: 0, variableRows: 0, composite: 0, updated: 0, total: 2, verify: true },
+    rejected: 0, existing: { count: 0, action: null }, problems: [], attachments: [],
+  };
+  it('FLAG forces "needs review" and mentions the owner', () => {
+    const t = zohoNote(base, { flag: true, mention: 'crm[user#1#2]crm' });
+    expect(t.split('\n')[0]).toBe('⚠️ رفع المنتجات – يحتاج مراجعة');
+    expect(t).toContain('👉 crm[user#1#2]crm يرجى المراجعة');
+  });
+  it('FLAG off → ✅ even with nothing to do', () => {
+    expect(zohoNote(base, { flag: false }).split('\n')[0]).toBe('✅ تم رفع المنتجات');
+  });
+});

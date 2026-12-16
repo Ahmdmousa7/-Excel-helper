@@ -1,0 +1,376 @@
+/**
+ * Phase 5 — the upload plan, the result and the Zoho note.
+ *
+ * Pure: no network, no DOM. The extension's platform / Zoho clients feed it
+ * what they read (the account's products, the import results) and run what
+ * it plans.
+ *
+ *   - `matchExisting`   — products in our files whose SKU is already in the account;
+ *   - `existingReport`  — those products as a sheet to send to the client;
+ *   - `planUpload`      — what is uploaded, in which order, and what is still
+ *                         undecided (existing products, delete-all: no defaults,
+ *                         the user is asked every time);
+ *   - `withoutRows`     — a file minus the rows that must not be created;
+ *   - `suggestFix`      — a plain-language fix for a platform rejection;
+ *   - `zohoNote`        — the task note, in the Account Setup userscript's format;
+ *   - `shouldFlag`      — whether the task gets a FLAG.
+ */
+import { identifierKey } from '../identifiers';
+import { fieldColumn, type Cell, type FileKind, type OutputFile } from './output';
+
+// --- Existing products -------------------------------------------------------------
+
+/** A product (or variant) already in the merchant's account. */
+export interface AccountProduct {
+  id?: string | number;
+  sku: string;
+  name: string;
+  barcode?: string;
+  price?: number | null;
+}
+
+export type ExistingDiff = 'name' | 'price' | 'barcode';
+
+export interface ExistingMatch {
+  sku: string;
+  kind: FileKind;
+  /** The row in the built file. */
+  fileRow: number;
+  fileName: string;
+  accountName: string;
+  filePrice: number | null;
+  accountPrice: number | null;
+  fileBarcode: string;
+  accountBarcode: string;
+  /** The tax code in our file (S / VATEX-SA-OOS), if any. */
+  fileTax: string;
+  accountId?: string | number;
+  diffs: ExistingDiff[];
+}
+
+const text = (v: unknown): string => (v === null || v === undefined ? '' : String(v).trim());
+const num = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(String(v).replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+};
+/** SKUs are matched case-insensitively: a case-only difference is still reported, not uploaded twice. */
+const skuKey = (v: unknown) => identifierKey(v).toLowerCase();
+const sameName = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Products in our files whose SKU is already in the account. */
+export function matchExisting(files: readonly OutputFile[], account: readonly AccountProduct[]): ExistingMatch[] {
+  const bySku = new Map<string, AccountProduct>();
+  for (const p of account) {
+    const k = skuKey(p.sku);
+    if (k && !bySku.has(k)) bySku.set(k, p);
+  }
+  const out: ExistingMatch[] = [];
+  if (!bySku.size) return out;
+  for (const f of files) {
+    const cSku = fieldColumn(f, 'sku');
+    if (cSku === undefined) continue;
+    const cName = fieldColumn(f, 'name');
+    const cPrice = fieldColumn(f, 'retail_price');
+    const cBar = fieldColumn(f, 'barcode');
+    const cTax = fieldColumn(f, 'tax');
+    f.rows.forEach((row, r) => {
+      const sku = text(row[cSku]);
+      const hit = sku ? bySku.get(skuKey(sku)) : undefined;
+      if (!hit) return;
+      const fileName = cName === undefined ? '' : text(row[cName]);
+      const filePrice = cPrice === undefined ? null : num(row[cPrice]);
+      const fileBarcode = cBar === undefined ? '' : text(row[cBar]);
+      const accountPrice = hit.price ?? null;
+      const accountBarcode = text(hit.barcode);
+      const diffs: ExistingDiff[] = [];
+      if (fileName && !sameName(fileName, hit.name)) diffs.push('name');
+      if (filePrice !== null && accountPrice !== null && Math.abs(filePrice - accountPrice) > 1e-9) diffs.push('price');
+      if (fileBarcode && accountBarcode && identifierKey(fileBarcode) !== identifierKey(accountBarcode)) diffs.push('barcode');
+      out.push({
+        sku, kind: f.kind, fileRow: r, fileName, accountName: hit.name, filePrice, accountPrice,
+        fileBarcode, accountBarcode, fileTax: cTax === undefined ? '' : text(row[cTax]), accountId: hit.id, diffs,
+      });
+    });
+  }
+  return out;
+}
+
+const REPORT = {
+  ar: {
+    head: ['SKU', 'النوع', 'الاسم في ملف العميل', 'الاسم في الحساب', 'سعر البيع في الملف', 'سعر البيع في الحساب', 'الباركود في الملف', 'الباركود في الحساب', 'الفرق', 'وش صار'],
+    kind: { simple: 'بسيط', variable: 'متعدد', composite: 'مركب' },
+    diff: { name: 'الاسم', price: 'السعر', barcode: 'الباركود' },
+    same: 'مطابق',
+    action: { update: 'تم تحديثه', skip: 'ما تغيّر (موجود من قبل)', pending: 'بانتظار القرار' },
+  },
+  en: {
+    head: ['SKU', 'Type', 'Name in client file', 'Name in account', 'Retail price in file', 'Retail price in account', 'Barcode in file', 'Barcode in account', 'Difference', 'What happened'],
+    kind: { simple: 'Simple', variable: 'Variable', composite: 'Composite' },
+    diff: { name: 'Name', price: 'Price', barcode: 'Barcode' },
+    same: 'Same',
+    action: { update: 'Updated', skip: 'Not changed (already there)', pending: 'Waiting for a decision' },
+  },
+} as const;
+
+/** The existing products as rows for a sheet the client can read (header first). */
+export function existingReport(matches: readonly ExistingMatch[], action: ExistingChoice | null, lang: 'ar' | 'en' = 'ar'): Cell[][] {
+  const t = REPORT[lang];
+  const what = t.action[action ?? 'pending'];
+  return [
+    [...t.head],
+    ...matches.map((m) => [
+      m.sku, t.kind[m.kind], m.fileName, m.accountName, m.filePrice, m.accountPrice, m.fileBarcode, m.accountBarcode,
+      m.diffs.length ? m.diffs.map((d) => t.diff[d]).join('، ') : t.same, what,
+    ]),
+  ];
+}
+
+// --- The plan ------------------------------------------------------------------
+
+export type ExistingChoice = 'update' | 'skip';
+
+export interface UploadChoices {
+  /** What to do with products whose SKU is already in the account. No default. */
+  existing: ExistingChoice | null;
+  /** Delete every product in the account before uploading. No default. */
+  deleteAll: boolean | null;
+}
+
+export const NO_CHOICES: UploadChoices = { existing: null, deleteAll: null };
+
+export type StepKind = 'tax' | 'delete' | FileKind | 'update';
+
+export interface UploadStep {
+  kind: StepKind;
+  /** The file to import (simple / variable / composite). */
+  file?: OutputFile;
+  /** Rows to create (or products to update / delete). */
+  count: number;
+  /** Rows left out because they are already in the account. */
+  leftOut: number;
+}
+
+export interface UploadPlan {
+  steps: UploadStep[];
+  /** Choices the user still has to make. */
+  missing: ('existing' | 'deleteAll')[];
+  /** Why the upload cannot start yet. */
+  blockers: ('choices' | 'tax' | 'checks' | 'no-files')[];
+  canStart: boolean;
+  /** Products in the account that will be deleted. */
+  deletes: number;
+  /** Existing products that will be updated. */
+  updates: ExistingMatch[];
+}
+
+export interface PlanInput {
+  files: readonly OutputFile[];
+  matches: readonly ExistingMatch[];
+  /** How many products the account has now. */
+  accountProducts: number;
+  choices: UploadChoices;
+  /** Tax settings to change on the platform (false: already right). */
+  taxChange: boolean;
+  /** Phase 3/4 decision: tax decided (not "ask the customer"). */
+  taxReady: boolean;
+  /** Phase 4's pre-upload check found a blocking problem. */
+  checksBlocked: boolean;
+}
+
+/** A file without some of its rows (by row index in the file). */
+export function withoutRows(f: OutputFile, drop: ReadonlySet<number>): OutputFile {
+  if (!drop.size) return f;
+  const keep = f.rows.map((_, i) => i).filter((i) => !drop.has(i));
+  // A variable file: one product = several rows. Products are counted by their parent SKU / name.
+  const products = f.kind === 'variable' ? Math.max(0, f.products - countVariableParents(f, drop)) : keep.length;
+  return {
+    ...f,
+    rows: keep.map((i) => f.rows[i]),
+    marks: keep.map((i) => f.marks[i] ?? []),
+    source: keep.map((i) => f.source[i]),
+    products,
+  };
+}
+
+/** Variable products whose every row is dropped. */
+function countVariableParents(f: OutputFile, drop: ReadonlySet<number>): number {
+  const c = f.headers.indexOf('Product Name');
+  if (c < 0) return 0;
+  const rowsOf = new Map<string, number[]>();
+  f.rows.forEach((row, i) => {
+    const k = text(row[c]);
+    rowsOf.set(k, [...(rowsOf.get(k) ?? []), i]);
+  });
+  let n = 0;
+  for (const rows of rowsOf.values()) if (rows.every((i) => drop.has(i))) n++;
+  return n;
+}
+
+export function planUpload(input: PlanInput): UploadPlan {
+  const { files, matches, choices } = input;
+  const wipe = choices.deleteAll === true;
+  const missing: UploadPlan['missing'] = [];
+  if (input.accountProducts > 0 && choices.deleteAll === null) missing.push('deleteAll');
+  // After a delete-all nothing exists any more, so there is nothing to decide.
+  if (matches.length && !wipe && choices.existing === null) missing.push('existing');
+
+  const steps: UploadStep[] = [];
+  if (input.taxChange) steps.push({ kind: 'tax', count: 0, leftOut: 0 });
+  if (wipe && input.accountProducts > 0) steps.push({ kind: 'delete', count: input.accountProducts, leftOut: 0 });
+  const dropOf = (f: OutputFile) => new Set(wipe ? [] : matches.filter((m) => m.kind === f.kind).map((m) => m.fileRow));
+  for (const kind of ['simple', 'variable', 'composite'] as const) {
+    const f = files.find((x) => x.kind === kind);
+    if (!f) continue;
+    const drop = dropOf(f);
+    const file = withoutRows(f, drop);
+    if (file.rows.length) steps.push({ kind, file, count: file.rows.length, leftOut: drop.size });
+  }
+  const updates = !wipe && choices.existing === 'update' ? [...matches] : [];
+  if (updates.length) steps.push({ kind: 'update', count: updates.length, leftOut: 0 });
+
+  const blockers: UploadPlan['blockers'] = [];
+  if (missing.length) blockers.push('choices');
+  if (!input.taxReady) blockers.push('tax');
+  if (input.checksBlocked) blockers.push('checks');
+  if (!steps.some((s) => s.kind !== 'tax')) blockers.push('no-files');
+  return {
+    steps, missing, blockers, canStart: blockers.length === 0,
+    deletes: wipe ? input.accountProducts : 0, updates,
+  };
+}
+
+// --- Rejections ----------------------------------------------------------------
+
+export interface Rejection {
+  kind: FileKind | 'update';
+  /** The row in the uploaded file (1-based, as the platform reports it), if known. */
+  row?: number;
+  sku?: string;
+  name?: string;
+  /** The platform's message. */
+  message: string;
+}
+
+const FIXES: readonly [RegExp, { ar: string; en: string }][] = [
+  [/categor(y|ies).*(not\s*found|does\s*not\s*exist|invalid)/i, { ar: 'التصنيف مو موجود في الحساب — أنشئه أو غيّره وأعد الرفع', en: 'The category is not in the account — create or change it, then upload again' }],
+  [/barcode.*(already|exist|duplicate|used)/i, { ar: 'الباركود موجود في الحساب لمنتج آخر — احذفه من الصف أو صحّحه', en: 'The barcode belongs to another product in the account — remove or correct it' }],
+  [/sku.*(already|exist|duplicate|used)/i, { ar: 'الـ SKU موجود في الحساب — المنتج موجود من قبل', en: 'The SKU is already in the account — the product exists' }],
+  [/(product|ingredient|component).*not\s*found/i, { ar: 'المكوّن مو في الحساب — ارفعه كمنتج بسيط أول', en: 'The ingredient is not in the account — upload it as a simple product first' }],
+  [/tax/i, { ar: 'رمز الضريبة غير صحيح — لازم S أو VATEX-SA-OOS', en: 'Invalid tax code — must be S or VATEX-SA-OOS' }],
+  [/name.*(hyphen|dash)/i, { ar: 'اسم المنتج المتعدد فيه "-" — شيلها', en: 'The variable product name has a "-" — remove it' }],
+  [/(required|missing|empty|must not be empty|is mandatory)/i, { ar: 'حقل مطلوب فاضي — عبّه', en: 'A required field is empty — fill it in' }],
+  [/(price|cost|quantity|number|numeric|decimal)/i, { ar: 'قيمة رقمية غير صحيحة — صحّح الرقم', en: 'Invalid number — correct the value' }],
+  [/(supplier).*(not\s*found|exist)/i, { ar: 'المورد مو موجود في الحساب — أنشئه أو امسحه من الصف', en: 'The supplier is not in the account — create it or clear the cell' }],
+];
+
+/** A plain-language fix for a platform rejection; undefined when unknown. */
+export function suggestFix(message: string, lang: 'ar' | 'en' = 'ar'): string | undefined {
+  for (const [re, fix] of FIXES) if (re.test(message)) return fix[lang];
+  return undefined;
+}
+
+// --- The result and the Zoho note ---------------------------------------------------
+
+export type Outcome = 'ok' | 'flag' | 'error';
+
+export interface UploadResult {
+  outcome: Outcome;
+  when: Date;
+  /** Tax — absent when the tax step did not run. */
+  tax?: {
+    vat?: string;
+    /** "already": settings were right; "set": changed now. */
+    settings: 'set' | 'already';
+    /** The VAT number was added to the platform now. */
+    numberAdded?: boolean;
+    /** Products set to OOS (no-tax accounts). */
+    productTaxChanged?: number;
+  };
+  products?: {
+    mode: 'delete' | 'keep' | 'new';
+    before: number;
+    /** Rows sent / products created. */
+    fileRows: number;
+    created: number;
+    simple: number;
+    variableProducts: number;
+    variableRows: number;
+    composite: number;
+    updated: number;
+    total: number | null;
+    verify: boolean | null;
+  };
+  rejected: number;
+  existing: { count: number; action: ExistingChoice | null };
+  /** Problems the team must act on (each one line). */
+  problems: string[];
+  /** File names attached to the note. */
+  attachments: string[];
+}
+
+/** "16/12/2026 – 2:20 م" — Riyadh time, Western digits (as the CRM shows dates). */
+export function arStamp(d: Date = new Date()): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Riyadh', day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
+  }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year} – ${p.hour}:${p.minute} ${String(p.dayPeriod || '').toLowerCase().startsWith('p') ? 'م' : 'ص'}`;
+}
+
+const n = (x: number | null | undefined) => (x === null || x === undefined ? '—' : Number(x).toLocaleString('en-US'));
+
+/** "إعداد الحساب (الضريبة + المنتجات)" / "رفع المنتجات" / "إعداد الضريبة". */
+export function noteTitle(r: Pick<UploadResult, 'products' | 'tax'>): string {
+  return r.products ? (r.tax ? 'إعداد الحساب (الضريبة + المنتجات)' : 'رفع المنتجات') : 'إعداد الضريبة';
+}
+
+export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'problems'>): boolean {
+  return r.outcome !== 'ok' || r.rejected > 0 || r.problems.length > 0;
+}
+
+/**
+ * The note posted on the Zoho task — the Account Setup userscript's format
+ * (header + stamp + "👉 المطلوب" + one line per point), with the rejected rows
+ * and the existing products in "المطلوب" and the attachments listed.
+ */
+export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: string } = {}): string {
+  const P = r.products;
+  const what = noteTitle(r);
+  const review = opts.flag ?? shouldFlag(r);
+  const head = r.outcome === 'error' ? `❌ ${what} – لم يكتمل` : review ? `⚠️ ${what} – يحتاج مراجعة` : `✅ تم ${what}`;
+  const out = [head, arStamp(r.when), ''];
+  // FLAG = "needs review" + the task owner mentioned (the userscript's way).
+  if (review && opts.mention) out.push(`👉 ${opts.mention} يرجى المراجعة`, '');
+
+  const todo = [...r.problems];
+  if (r.rejected) todo.unshift(`${n(r.rejected)} صف رفضتها المنصة – مرفق ملف المرفوض مع السبب`);
+  if (r.existing.count && P?.mode !== 'delete') {
+    const did = r.existing.action === 'update' ? 'تم تحديثها' : r.existing.action === 'skip' ? 'ما تغيّرت' : 'بانتظار القرار';
+    todo.push(`${n(r.existing.count)} منتج موجود في الحساب من قبل – مرفق تقرير للعميل (${did})`);
+  }
+  if (todo.length) out.push('👉 المطلوب:', ...todo.map((x) => '• ' + x), '');
+
+  if (r.tax) {
+    const t = r.tax.vat ? `الضريبة: خاضع لضريبة القيمة المضافة – الرقم الضريبي ${r.tax.vat}` : 'الضريبة: غير خاضع للضريبة (ما فيه رقم ضريبي)';
+    const bits: string[] = [];
+    if (r.tax.numberAdded) bits.push('الرقم انضاف على المنصة');
+    bits.push(r.tax.settings === 'set' ? 'تم ضبط الإعدادات' : 'الإعدادات مضبوطة من قبل');
+    if (r.tax.productTaxChanged) bits.push(`تم تحويل ${n(r.tax.productTaxChanged)} منتج لغير خاضع للضريبة`);
+    out.push(`${t} – ${bits.join('، ')} ✅`, '');
+  }
+
+  if (P) {
+    out.push(P.mode === 'delete' ? `تم حذف المنتجات الحالية قبل الرفع، وكان عددها ${n(P.before)}.`
+      : P.mode === 'keep' ? `تمت الإضافة بدون حذف المنتجات الحالية، وكان عددها ${n(P.before)}.`
+      : 'تم الرفع على حساب جديد (ما كان عليه منتجات).', '');
+    out.push(`المنتجات اللي انرفعت: ${n(P.created)}${P.created !== P.fileRows ? ` من ${n(P.fileRows)}` : ''}`);
+    if (P.simple) out.push(`• منتجات من نوع واحد: ${n(P.simple)}`);
+    if (P.variableRows) out.push(`• منتجات متعددة (أحجام/خيارات): ${n(P.variableProducts)} منتج – ${n(P.variableRows)} خيار`);
+    if (P.composite) out.push(`• منتجات مركّبة: ${n(P.composite)}`);
+    if (P.updated) out.push(`• تحديث منتجات موجودة: ${n(P.updated)}`);
+    if (P.total !== null) out.push('', `إجمالي المنتجات على المنصة: ${n(P.total)}`);
+    if (P.verify !== null) out.push('', P.verify ? 'التحقق: العدد في المنصة مطابق للمرفوع ✅' : 'التحقق: فيه اختلافات – راجع المطلوب فوق');
+  }
+  if (r.attachments.length) out.push('', 'المرفقات:', ...r.attachments.map((a) => '• ' + a));
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}

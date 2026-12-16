@@ -21,8 +21,9 @@ import {
   type CheckRun,
 } from '../utils/core/review';
 import { planTax, taxMarks, type VatSources } from '../utils/core/tax';
-import { buildOutputs, checkOutputs, toSheetRows, safeFileBase, type OutputFile, type FullReason, type OutputCheck, type FileKind } from '../utils/core/output';
+import { buildOutputs, checkOutputs, safeFileBase, type OutputFile, type FullReason, type OutputCheck, type FileKind } from '../utils/core/output';
 import { downloadBytes, XLSX_MIME, ZIP_MIME } from '../services/download';
+import { workbookBytes } from '../services/outputWorkbook';
 import type { ReviewState, TaxState } from './ReviewStep';
 
 interface Props {
@@ -44,7 +45,20 @@ interface Props {
   addLog: (msg: string, type?: LogEntry['type']) => void;
   onBack: () => void;
   onFixTax: () => void;
+  /** The files as built now, for phase 5. */
+  onBuilt?: (b: BuiltOutputs) => void;
+  /** Go to phase 5. */
+  onNext?: () => void;
   sheetPicker?: React.ReactNode;
+}
+
+export interface BuiltOutputs {
+  files: OutputFile[];
+  /** A red item in the pre-upload check. */
+  blocked: boolean;
+  taxReady: boolean;
+  /** The merchant's VAT number when registered (from the tax decision). */
+  vat?: string;
 }
 
 const T = {
@@ -145,11 +159,6 @@ const T = {
 const PREVIEW_LIMIT = 100;
 const MARK_BG = { fix: 'bg-emerald-100', gen: 'bg-blue-100' } as const;
 
-function workbookBytes(f: OutputFile): Uint8Array {
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(toSheetRows(f)), f.sheetName);
-  return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
-}
 
 const OutputStep: React.FC<Props> = (p) => {
   const t = T[p.lang];
@@ -161,6 +170,8 @@ const OutputStep: React.FC<Props> = (p) => {
   const [changedOnly, setChangedOnly] = useState(false);
   const branches = useMemo(() => (p.branches?.length ? p.branches : ['DEF']), [p.branches]);
   const [pickedBranches, setPickedBranches] = useState<string[]>(() => [...branches]);
+  // New branch names from the account (phase 5): all of them, by default.
+  useEffect(() => { setPickedBranches([...branches]); }, [branches]);
   const { edits, decisions } = p.review;
   const [ownRun, setOwnRun] = useState<CheckRun | null>(null);
   useEffect(() => {
@@ -205,6 +216,13 @@ const OutputStep: React.FC<Props> = (p) => {
     }
     return { ...out, plan, checks, groups, stats: { auto, accepted, rejected, generated } };
   }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
+
+  // Phase 5 uploads exactly what is shown here.
+  useEffect(() => {
+    if (built && p.onBuilt) p.onBuilt({ files: built.files, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat });
+    // onBuilt is a fresh function every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [built]);
 
   const Arrow = p.lang === 'ar' ? ArrowLeft : ArrowRight;
   const BackArrow = p.lang === 'ar' ? ArrowRight : ArrowLeft;
@@ -468,7 +486,7 @@ const OutputStep: React.FC<Props> = (p) => {
             <button onClick={() => setTab('a')} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
             <div className="flex gap-2">
               <button onClick={() => void downloadAll()} disabled={!files.length} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2 font-semibold disabled:opacity-50"><Download size={16} /> {t.downloadAll}</button>
-              <button disabled className="bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" title={t.nextPhase}><Upload size={16} /> {t.nextPhase}</button>
+              <button disabled={!p.onNext} onClick={p.onNext} data-testid="to-phase-5" className="bg-indigo-600 disabled:bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" title={t.nextPhase}><Upload size={16} /> {t.nextPhase}</button>
             </div>
           </div>
         </div>

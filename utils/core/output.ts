@@ -394,6 +394,22 @@ export function toSheetRows(f: OutputFile): Cell[][] {
   return [...f.above, f.headers, ...f.below, ...f.rows];
 }
 
+/** The column of a field in a built file (Quick by position, Full / composite by header). */
+export function fieldColumn(f: Pick<OutputFile, 'template' | 'headers'>, field: string): number | undefined {
+  if (f.template.startsWith('quick')) {
+    const i = (QUICK_FIELDS as readonly string[]).indexOf(field);
+    return i < 0 ? undefined : i;
+  }
+  // Variable files: the variant SKU / barcode is the one that identifies a row.
+  const prefer = field === 'sku' ? ['Variant SKU', 'Product SKU'] : field === 'barcode' ? ['Variant BARCODE', 'Barcode'] : [];
+  for (const h of prefer) {
+    const i = f.headers.indexOf(h);
+    if (i >= 0) return i;
+  }
+  const i = f.headers.findIndex((h) => FULL_FIELDS[h] === field);
+  return i < 0 ? undefined : i;
+}
+
 // --- Checks across the files ------------------------------------------------------
 
 export type CheckStatus = 'ok' | 'warn' | 'block';
