@@ -33,6 +33,7 @@ import type { StepState } from '../services/rewaa/runUpload';
 import { sheetsWorkbook } from '../services/outputWorkbook';
 import { downloadBytes, XLSX_MIME } from '../services/download';
 import { bytesToBase64 } from '../utils/zohoBridge';
+import { arMade } from '../utils/core/plural';
 
 interface Props {
   lang: 'ar' | 'en';
@@ -75,7 +76,7 @@ const T = {
     oRaws: (n: number, all: number) => `المواد الخام الجديدة: ${n} من ${all}`, oRawsWhy: 'الموجودة في الحساب بنفس الرمز ما تنضاف. الجديدة تنضاف كمنتجات قابلة للشراء بتكلفتها.',
     oCats: (n: number) => `الفئات الجديدة: ${n}`, oCreate: (n: number) => `المنتجات المصنّعة: ${n} جديد`, oCreateWhy: 'كل منتج «مصنّع» بمكوناته وكمياته وسعره وفئته وضريبته — طلب مباشر لكل منتج.',
     oVerify: 'المطابقة', oVerifyWhy: 'تقرأ كل منتج ووصفته من المنصة وتقارنها بالملف ← تقرير إكسل.',
-    existing: (n: number) => `${n} منتج مصنّع رمزه موجود في الحساب`, existingRule: 'نقارن وصفته وقت الرفع: نفس المكونات بنفس المقادير ← نحدّث السعر والضريبة. مختلفة ← ما نلمسه، ويطلع في التقرير.',
+    existing: (n: number) => `${arMade(n)} — الرمز موجود في الحساب`, existingRule: 'نقارن وصفته وقت الرفع: نفس المكونات بنفس المقادير ← نحدّث السعر والضريبة. مختلفة ← ما نلمسه، ويطلع في التقرير.',
     costDiff: (n: number) => `${n} مادة خام تكلفتها في الملف تختلف عن الحساب`, costRule: 'ما نغيّرها — تطلع في التقرير (تكلفة الملف / تكلفة الحساب).',
     missing: (n: number) => `${n} مادة خام مو موجودة لا في الملف ولا في الحساب — أضفها لورقة المواد الخام أو احذفها من الوصفات`,
     tax: 'الضريبة', taxVat: (v: string) => `S — الرقم الضريبي ${v}`, taxAsk: 'ما فيه رقم ضريبي — اسأل العميل واختر:', taxS: 'خاضع (S)', taxOos: 'غير خاضع (VATEX-SA-OOS)',

@@ -10,6 +10,7 @@ import type { FileKind, OutputFile } from '../../utils/core/output';
 import type { ImportRejection } from '../../utils/core/backdoor';
 import type { ExistingChoice, UploadPlan, UploadResult, UploadStep } from '../../utils/core/upload';
 import { Platform, TAX_OOS, TAX_S, type TaxCode, type Variant } from './platform';
+import { arProducts, arRows, arExisting } from '../../utils/core/plural';
 
 export type StepState = 'wait' | 'run' | 'done' | 'warn' | 'error' | 'skip';
 
@@ -174,7 +175,7 @@ export async function runUpload(input: RunInput): Promise<RunOutput> {
       if (oos && vat.length) {
         const r = await api.bulkUpdate(vat.map((v) => ({ productVariantId: v.id, taxId: oos.id })));
         tax.productTaxChanged = r.ok;
-        if (r.errors.length) { raise('flag'); problems.push(`${r.errors.length} منتج ما تحوّل لغير خاضع للضريبة`); }
+        if (r.errors.length) { raise('flag'); problems.push(`ما تحوّل ${arProducts(r.errors.length)} لغير خاضع للضريبة`); }
       }
     } catch (e) {
       problems.push(`نوع ضريبة المنتجات: ${(e as Error).message}`);
@@ -256,10 +257,10 @@ export async function dryRunUpload(input: RunInput): Promise<RunOutput> {
         if (!taxes.length) taxes = await api.taxes();
         const ids = new Set(taxes.map((t) => t.code));
         const noTax = plan.updates.filter((m) => !ids.has(m.fileTax) && !ids.has(m.accountTax)).length;
-        lines.push(`🧪 كان سيتم تحديث ${n(plan.updates.length - noTax)} منتج موجود (السعر والضريبة من ملف العميل)`);
-        if (noTax) { raise(); problems.push(`${n(noTax)} منتج موجود ما له رمز ضريبة – ما راح يتحدّث`); }
+        lines.push(`🧪 كان سيتم تحديث ${arExisting(plan.updates.length - noTax)} (السعر والضريبة من ملف العميل)`);
+        if (noTax) { raise(); problems.push(`${arExisting(noTax)} بدون رمز ضريبة – ما راح يتحدّث`); }
       } else if (s.file) {
-        lines.push(`🧪 كان سيتم رفع ${s.file.fileName} – ${n(s.file.rows.length)} صف (${s.file.template})${s.leftOut ? ` – بدون ${n(s.leftOut)} موجود` : ''}`);
+        lines.push(`🧪 كان سيتم رفع ${s.file.fileName} – ${arRows(s.file.rows.length)} (${s.file.template})${s.leftOut ? ` – بدون ${arExisting(s.leftOut)}` : ''}`);
         if (s.file.droppedSubcategories) lines.push('⚠ قالب Full فيه عمود تصنيف واحد – التصنيفات الفرعية ما راح تنرفع');
         if (s.file.missingIngredients.length) { raise(); problems.push(`مكوّنات مو موجودة في الملفات: ${s.file.missingIngredients.slice(0, 5).join('، ')}`); }
       }
@@ -274,7 +275,7 @@ export async function dryRunUpload(input: RunInput): Promise<RunOutput> {
   if (!input.vat && outcome !== 'error' && plan.steps.some((s) => s.kind === 'tax')) {
     try {
       const vat = (await api.allVariants()).filter((v) => v.taxType && v.taxType !== TAX_OOS).length;
-      if (vat) lines.push(`🧪 كان سيتم تحويل ${n(vat)} منتج موجود لغير خاضع للضريبة`);
+      if (vat) lines.push(`🧪 كان سيتم تحويل ${arExisting(vat)} لغير خاضع للضريبة`);
     } catch (e) { problems.push(`نوع ضريبة المنتجات: ${(e as Error).message}`); raise(); }
   }
   const fileRows = plan.steps.reduce((a, s) => a + (s.file ? s.file.rows.length : 0), 0);

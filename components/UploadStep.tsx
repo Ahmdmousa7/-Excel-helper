@@ -35,7 +35,7 @@ import type { BuiltOutputs } from './OutputStep';
 import LearnPanel, { type GroupRows } from './LearnPanel';
 import { groupRejections, recordUpload, countFixed, matchRule, fixFor, builtinAsRule, clientKey, type RejectGroup } from '../utils/core/learning';
 import { useLearning, updateLearning } from '../services/learningStore';
-import { arPlural, arRows, arProducts, enCount } from '../utils/core/plural';
+import { arRows, arProducts, arExisting, enCount } from '../utils/core/plural';
 
 export interface AccountInfo {
   taskVat: string;
@@ -82,7 +82,7 @@ const T = {
     vatFound: (v: string) => `الضريبة: لقينا الرقم الضريبي ${v} ← المنتجات S، و"لا" عند العميل ← VATEX-SA-OOS.`,
     vatMismatch: (a: string, b: string) => `الرقم الضريبي في التاسك (${a}) يختلف عن المنصة (${b}) — الضريبة ما بتتغيّر، وبيطلع FLAG.`,
     branchesUpd: (b: string) => `الفروع: الملفات تجددت بأسماء الفروع — ${b}.`,
-    existingWarn: (n: number) => `${arPlural(n, { zero: 'ولا منتج موجود', one: 'منتج واحد موجود', two: 'منتجين موجودين', few: '{n} منتجات موجودة', many: '{n} منتج موجود' })} في الحساب بنفس SKU — شوف خطة الرفع.`,
+    existingWarn: (n: number) => `${arExisting(n)} في الحساب بنفس SKU — شوف خطة الرفع.`,
     next: 'التالي: خطة الرفع', back: 'رجوع',
     existingTitle: (n: number) => `المنتجات الموجودة في الحساب (${n})`, mustPick: 'لازم تختار — ما فيه اختيار افتراضي',
     existingWhy: 'نفس SKU موجود في الحساب. الأداة تسألك كل مرة وش تسوي فيها:',

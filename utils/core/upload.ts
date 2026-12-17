@@ -17,7 +17,7 @@
  */
 import { identifierKey } from '../identifiers';
 import { fieldColumn, type Cell, type FileKind, type OutputFile } from './output';
-import { arPlural, arProducts, arRows } from './plural';
+import { arPlural, arProducts, arRows, arExisting } from './plural';
 
 // --- Existing products -------------------------------------------------------------
 
@@ -485,7 +485,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
   if (r.rejected) todo.unshift(`${arRows(r.rejected)} رفضتها المنصة – مرفق ملف المرفوض مع السبب`);
   if (r.existing.count && P?.mode !== 'delete') {
     const did = r.existing.action === 'update' ? 'تم تحديثها' : r.existing.action === 'skip' ? 'ما تغيّرت' : 'بانتظار القرار';
-    todo.push(`${arPlural(r.existing.count, { zero: 'ولا منتج موجود', one: 'منتج واحد موجود', two: 'منتجين موجودين', few: '{n} منتجات موجودة', many: '{n} منتج موجود' })} في الحساب من قبل – مرفق تقرير للعميل (${did})`);
+    todo.push(`${arExisting(r.existing.count)} في الحساب من قبل – مرفق تقرير للعميل (${did})`);
   }
   if (r.nameless) todo.push(namelessLine(r.nameless));
   if (todo.length) out.push('👉 المطلوب:', ...todo.map((x) => '• ' + x), '');

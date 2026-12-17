@@ -19,6 +19,7 @@
  *     list it in the report.
  */
 import { identifierText, parseLocaleNumber } from './numbers';
+import { arPlural, arExisting, arMade } from './plural';
 
 export type RecipeFormat = 'wide' | 'bom';
 
@@ -503,22 +504,22 @@ export const resultCounts = (r: RecipeResult) => ({
 export function recipeNoteLines(r: RecipeResult): { todo: string[]; lines: string[] } {
   const c = resultCounts(r);
   const todo: string[] = [];
-  if (c.rejected) todo.push(`${c.rejected} منتج مصنّع رفضته المنصة – التفاصيل في التقرير`);
+  if (c.rejected) todo.push(`رفضت المنصة ${arMade(c.rejected)} – التفاصيل في التقرير`);
   if (r.rawsFailed.length) todo.push(`${r.rawsFailed.length} مادة خام ما انضافت – منتجاتها ما انرفعت`);
-  if (c.diff) todo.push(`${c.diff} منتج موجود في الحساب بوصفة مختلفة – ما تغيّر، والفرق في التقرير`);
+  if (c.diff) todo.push(`${arExisting(c.diff)} في الحساب بوصفة مختلفة – ما تغيّر، والفرق في التقرير`);
   if (r.costDiffs.length) todo.push(`${r.costDiffs.length} مادة خام تكلفتها في الملف تختلف عن الحساب – ما تغيّرت، وهي في التقرير`);
-  if (r.match && r.match.bad) todo.push(`المطابقة: ${r.match.bad} منتج فيه اختلاف – في التقرير`);
+  if (r.match && r.match.bad) todo.push(`المطابقة: ${arPlural(r.match.bad, { zero: 'ولا منتج فيه اختلاف', one: 'منتج واحد فيه اختلاف', two: 'منتجين فيهم اختلاف', few: '{n} منتجات فيها اختلاف', many: '{n} منتج فيه اختلاف' })} – في التقرير`);
   todo.push(...r.problems);
   const lines: string[] = [];
   if (r.dry) {
-    lines.push(`🧪 كان سيتم إضافة ${r.rows.filter((x) => x.state === 'dry').length} منتج مصنّع بالوصفات`);
-    if (c.updated) lines.push(`🧪 كان سيتم تحديث سعر وضريبة ${c.updated} منتج مصنّع موجود (نفس الوصفة)`);
+    lines.push(`🧪 كان سيتم إضافة ${arMade(r.rows.filter((x) => x.state === 'dry').length)} بالوصفات`);
+    if (c.updated) lines.push(`🧪 كان سيتم تحديث سعر وضريبة ${arMade(c.updated)} في الحساب (نفس الوصفة)`);
   } else {
     if (r.rawsCreated) lines.push(`مواد خام جديدة: ${r.rawsCreated}`);
     if (r.categoriesCreated.length) lines.push(`فئات جديدة: ${r.categoriesCreated.join('، ')}`);
     lines.push(`منتجات مصنّعة بالوصفات: ${c.created} من ${c.created + c.rejected}`);
     if (c.updated) lines.push(`منتجات مصنّعة موجودة: ${c.updated} تحدّث سعرها وضريبتها (نفس الوصفة)`);
-    if (r.match) lines.push(`المطابقة: ${r.match.ok} منتج مطابق من ${r.match.ok + r.match.bad} – مرفق تقرير المقارنة`);
+    if (r.match) lines.push(`المطابقة: ${arPlural(r.match.ok, { zero: 'ولا منتج مطابق', one: 'منتج واحد مطابق', two: 'منتجين مطابقين', few: '{n} منتجات مطابقة', many: '{n} منتج مطابق' })} من ${r.match.ok + r.match.bad} – مرفق تقرير المقارنة`);
   }
   if (r.stopped) lines.push('⏸ توقف الرفع قبل ما يخلص');
   return { todo, lines };

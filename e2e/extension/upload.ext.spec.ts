@@ -264,7 +264,7 @@ test('phase 5: connect, plan, upload, rejected rows, Zoho note', async ({ ctx, e
   await expect(page.getByTestId('conn-products')).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
   await expect(page.getByTestId('what-changed')).toContainText('300000000000003');
   await expect(page.getByTestId('what-changed')).toContainText('HQ Quantity');
-  await expect(page.getByTestId('what-changed')).toContainText('1 products already');
+  await expect(page.getByTestId('what-changed')).toContainText('1 product already');
 
   // B. Plan: both choices are required; nothing preselected.
   await page.getByTestId('to-plan').click();
@@ -286,7 +286,7 @@ test('phase 5: connect, plan, upload, rejected rows, Zoho note', async ({ ctx, e
   await expect(page.getByTestId('rejected')).toContainText('Category not found');
   const note = page.getByTestId('note-text');
   await expect(note).toHaveValue(/⚠️ إعداد الحساب \(الضريبة \+ المنتجات\) – يحتاج مراجعة/);
-  await expect(note).toHaveValue(/1 صف رفضتها المنصة/);
+  await expect(note).toHaveValue(/صف واحد رفضتها المنصة/);
   await expect(note).toHaveValue(/crm\[user#9#777\]crm يرجى المراجعة/);
   await expect(page.getByTestId('summary-image')).toBeVisible();
   await expect(page.getByTestId('flag')).toBeChecked();
@@ -502,7 +502,7 @@ test('phase 6: recipes are checked, fixed, created one by one, matched and noted
   await expect(page.getByTestId('recipe-match')).toContainText('4/4');
   const note = page.getByTestId('recipe-note-text');
   await expect(note).toHaveValue(/⚠️ رفع المنتجات المصنّعة – يحتاج مراجعة/);
-  await expect(note).toHaveValue(/1 منتج موجود في الحساب بوصفة مختلفة/);
+  await expect(note).toHaveValue(/منتج واحد موجود في الحساب بوصفة مختلفة/);
   await expect(note).toHaveValue(/1 مادة خام تكلفتها في الملف تختلف عن الحساب/);
   await expect(note).toHaveValue(/منتجات مصنّعة بالوصفات: 3 من 3/);
   const [report] = await Promise.all([page.waitForEvent('download'), page.getByTestId('recipe-report').click()]);

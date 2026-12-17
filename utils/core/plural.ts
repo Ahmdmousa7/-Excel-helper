@@ -30,3 +30,11 @@ export const arProducts = (n: number): string =>
 
 /** "1 row", "5 rows" (`many` defaults to `one` + "s"). */
 export const enCount = (n: number, one: string, many = `${one}s`): string => `${fmt(n)} ${n === 1 ? one : many}`;
+
+/** "منتج واحد موجود", "منتجين موجودين", "5 منتجات موجودة", "40 منتج موجود". */
+export const arExisting = (n: number): string =>
+  arPlural(n, { zero: 'ولا منتج موجود', one: 'منتج واحد موجود', two: 'منتجين موجودين', few: '{n} منتجات موجودة', many: '{n} منتج موجود' });
+
+/** Composite (made) products: "منتج مصنّع واحد", "منتجين مصنّعين", "5 منتجات مصنّعة", "40 منتج مصنّع". */
+export const arMade = (n: number): string =>
+  arPlural(n, { zero: 'ولا منتج مصنّع', one: 'منتج مصنّع واحد', two: 'منتجين مصنّعين', few: '{n} منتجات مصنّعة', many: '{n} منتج مصنّع' });
