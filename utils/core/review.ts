@@ -235,10 +235,10 @@ export interface Readiness {
 
 /**
  * Fixes that replaced a blocking problem: undoing one brings the problem back
- * (an empty name, a code with invalid characters, two products with one SKU —
- * the platform rejects the second), so a rejected one blocks.
+ * (an empty name, a code with invalid characters, two products with one SKU or
+ * barcode — the platform rejects the second), so a rejected one blocks.
  */
-export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-duplicate']);
+export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-duplicate', 'barcode-duplicate']);
 
 /** Findings whose fix was rejected and which therefore block (see `BLOCKS_WHEN_REJECTED`). */
 export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decisions): number {
