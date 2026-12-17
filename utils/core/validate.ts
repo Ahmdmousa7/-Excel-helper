@@ -98,6 +98,7 @@ export const RULES = {
   'number-negative': { severity: 'auto', en: 'Negative value set to 0', ar: 'قيمة سالبة صارت 0' },
   'boolean-normalized': { severity: 'auto', en: 'Yes/no value normalized', ar: 'قيمة نعم/لا وُحّدت' },
   'boolean-invalid': { severity: 'block', en: 'Invalid yes/no value', ar: 'قيمة نعم/لا غير صحيحة' },
+  'boolean-x': { severity: 'confirm', en: '"x" in a yes/no column — pick what it means', ar: '"x" في عمود نعم/لا — اختر وش تعني' },
   'tax-normalized': { severity: 'auto', en: 'Tax code capitalized', ar: 'رمز الضريبة صُحّح' },
   'tax-invalid': { severity: 'block', en: "Tax must be empty, 'S' or 'VATEX-SA-OOS'", ar: 'رمز الضريبة غير صحيح' },
   'category-same-name': { severity: 'block', en: 'Category levels share a name', ar: 'مستويات التصنيف بنفس الاسم' },
@@ -128,10 +129,16 @@ export function normalizeBoolean(val: unknown): BooleanStatus {
   const s = String(val).trim().toLowerCase();
   // ✅ / ❌: the Quick Import template's own drop-down values.
   if (['yes', 'y', 'true', '1', 'نعم', 'صحيح', '✅', '✔', '✓'].includes(s)) return 'yes';
-  // `x`: a crossed box — the user's rule (a real file marked 1,560 products so in "Enable stock management").
-  if (['no', 'n', 'false', '0', 'لا', 'خطأ', '❌', '✖', '✗', 'x'].includes(s)) return 'no';
+  if (['no', 'n', 'false', '0', 'لا', 'خطأ', '❌', '✖', '✗'].includes(s)) return 'no';
   return 'Invalid';
 }
+
+/**
+ * `x` in a yes/no column: a crossed box ("no") in some files, a tick ("yes") in
+ * others — a real file marked 1,560 products so. Never guessed: the user picks
+ * per column (`boolean-x`).
+ */
+export const isBooleanX = (val: unknown): boolean => /^[x×]$/i.test(String(val ?? '').trim());
 
 export const TAX_CODES = ['S', 'VATEX-SA-OOS'] as const;
 
@@ -237,6 +244,13 @@ export interface ValidationOptions {
   variableRows?: ReadonlySet<number>;
   /** Rows the user deleted: not checked, not counted, and their codes are free. */
   skipRows?: ReadonlySet<number>;
+  /**
+   * Apply the fixes that need the user's decision (placeholder name, repaired or
+   * cleared codes) and ask about `x`. Only for a caller with a decision step
+   * (Auto Import's review). Off: they stay errors, as before, with the
+   * suggestion in the message.
+   */
+  repairs?: boolean;
   /** Called every 500 rows with the fraction done; awaited, so the UI can paint. */
   onProgress?: (fraction: number) => void | Promise<void>;
 }
@@ -327,7 +341,7 @@ export async function validateRows(
             // The user's rule: a row with a SKU and a retail price is a product —
             // it goes up as "منتج بدون اسم" and is listed in the report. Without
             // them there is nothing to go on: the row blocks.
-            if (getVal('sku') && parseLocaleNumber(getVal('retail_price')) !== null) {
+            if (opts.repairs && getVal('sku') && parseLocaleNumber(getVal('retail_price')) !== null) {
               row[cIdx] = NAMELESS;
               act(r, cIdx, 'name-placeholder', `Empty Name — set to ${NAMELESS}`);
             } else fail(cIdx, 'name-empty', `[${header}]: Empty Name`);
@@ -372,11 +386,13 @@ export async function validateRows(
 
           if (hasInvalidIdChars(strVal)) {
             const fixed = repairIdentifier(strVal);
-            if (fixed) {
+            if (fixed && !opts.repairs) {
+              fail(cIdx, 'id-invalid-chars', `[${header}]: Invalid characters (suggested: ${fixed})`);
+            } else if (fixed) {
               row[cIdx] = fixed;
               strVal = fixed;
               act(r, cIdx, 'id-repaired', `Recovered ${field.label}`);
-            } else if ((field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'))) && isKeyboardGarbage(strVal)) {
+            } else if (opts.repairs && (field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'))) && isKeyboardGarbage(strVal)) {
               row[cIdx] = '';
               act(r, cIdx, 'barcode-cleared', `Removed Unreadable ${field.label}`);
               continue;
@@ -412,7 +428,10 @@ export async function validateRows(
           }
         } else if (field.type === 'boolean') {
           const status = normalizeBoolean(val);
-          if (status === 'Invalid') {
+          if (isBooleanX(val)) {
+            if (opts.repairs) act(r, cIdx, 'boolean-x', `"x" in ${field.label}`);
+            else fail(cIdx, 'boolean-invalid', `[${header}]: "x" — yes or no?`);
+          } else if (status === 'Invalid') {
             fail(cIdx, 'boolean-invalid', `[${header}]: Invalid Boolean`);
           } else if (status === 'Empty') {
             row[cIdx] = '';

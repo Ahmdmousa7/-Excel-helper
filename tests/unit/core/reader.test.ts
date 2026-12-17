@@ -47,7 +47,7 @@ describe('productRows', () => {
   const fields = { name: [0], sku: [1], barcode: [2], tax: [3] };
   it('skips a template\'s pre-filled rows: no name, SKU or barcode', () => {
     const rows = [['شاي', 'T1', '', 'S'], ['', '', '', 'S'], ['', 'C2', '', 'S'], ['', '', '', '']];
-    expect(productRows(rows, [1, 2, 3, 4], fields)).toEqual({ rows: [rows[0], rows[2]], sourceRows: [1, 3], skipped: 2 });
+    expect(productRows(rows, [1, 2, 3, 4], fields)).toEqual({ rows: [rows[0], rows[2]], sourceRows: [1, 3], skipped: 2, skippedRows: [2, 4] });
   });
   it('keeps every row when nothing would stay, or no identity column is mapped', () => {
     const rows = [['', '', '', 'S'], ['', '', '', 'S']];

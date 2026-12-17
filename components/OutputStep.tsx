@@ -31,6 +31,8 @@ interface Props {
   headers: string[];
   rows: unknown[][];
   sourceRows: number[];
+  /** Template filler rows left out (file row numbers), for the summary and the Zoho note. */
+  skippedRows?: number[];
   fields: Record<string, number[]>;
   groups: readonly ProductGroup[];
   /** Phase 3's result; when missing (phase 3 not opened yet) the checks run here. */
@@ -60,6 +62,8 @@ export interface BuiltOutputs {
   taxReady: boolean;
   /** The merchant's VAT number when registered (from the tax decision). */
   vat?: string;
+  /** Empty template rows left out of the sheet. */
+  skipped?: number;
 }
 
 const T = {
@@ -99,10 +103,10 @@ const T = {
       ingredients: ['مكوّنات المركّب', 'مكوّنات مو في الملف — يتأكد منها في الحساب قبل الرفع'],
       existing: ['منتجات موجودة في الحساب', 'ما نعرف إلا بعد الربط — الأداة تسألك في الرفع: تحديث أو تخطي، مع تقرير للعميل'],
       tax: ['قرار الضريبة', ''],
-      phase3: ['مشاكل باقية من الفحص', 'لازم تنصلح في المرحلة 3 قبل الرفع'],
+      phase3: ['مشاكل أو قرارات باقية من الفحص', 'لازم تنصلح أو تقررها في المرحلة 3 قبل الرفع'],
     } as Record<OutputCheck['id'], [string, string]>,
     taxOk: 'متخذ ✓', taxWaiting: 'بانتظار القرار — تقدر تنزّل الملفات، بس الرفع موقوف', changeDecision: 'غيّر القرار', phase5: 'المرحلة 5', view: 'عرض',
-    rowsInL: 'صفوف دخلت', deletedL: 'صفوف حذفتها أنت', rowsOutL: 'صفوف طلعت', autoL: 'إصلاحات تلقائية', acceptedL: 'إصلاحات وافقت عليها',
+    skippedL: 'صفوف قالب فاضية تجاهلناها', rowsInL: 'صفوف دخلت', deletedL: 'صفوف حذفتها أنت', rowsOutL: 'صفوف طلعت', autoL: 'إصلاحات تلقائية', acceptedL: 'إصلاحات وافقت عليها',
     rejectedL: 'إصلاحات رفضتها', generatedL: 'SKU مولّد', report: 'تقرير التغييرات (Excel)',
     blocked: 'الرفع موقوف:', blockedWhy: 'فيه بنود حمراء فوق. الملفات جاهزة للتنزيل.', allGood: 'كل شي جاهز للرفع ✓',
     nextPhase: 'التالي: الرفع — المرحلة 5', downloaded: (n: string) => `نزل: ${n}`,
@@ -145,10 +149,10 @@ const T = {
       ingredients: ['Composite ingredients', 'Not in the file — checked in the account before upload'],
       existing: ['Products already in the account', 'Known only after connecting — the upload step asks: update or skip, with a report for the client'],
       tax: ['Tax decision', ''],
-      phase3: ['Issues left from the checks', 'Must be fixed in phase 3 before upload'],
+      phase3: ['Issues or decisions left from the checks', 'Must be fixed or decided in phase 3 before upload'],
     } as Record<OutputCheck['id'], [string, string]>,
     taxOk: 'made ✓', taxWaiting: 'Pending — you can download the files, but upload is blocked', changeDecision: 'Change decision', phase5: 'Phase 5', view: 'View',
-    rowsInL: 'Rows in', deletedL: 'Rows you deleted', rowsOutL: 'Rows out', autoL: 'Automatic fixes', acceptedL: 'Fixes you accepted',
+    skippedL: 'Empty template rows left out', rowsInL: 'Rows in', deletedL: 'Rows you deleted', rowsOutL: 'Rows out', autoL: 'Automatic fixes', acceptedL: 'Fixes you accepted',
     rejectedL: 'Fixes you rejected', generatedL: 'Generated SKUs', report: 'Changes report (Excel)',
     blocked: 'Upload blocked:', blockedWhy: 'see the red items above. The files are ready to download.', allGood: 'Everything is ready to upload ✓',
     nextPhase: 'Next: upload — phase 5', downloaded: (n: string) => `Downloaded: ${n}`,
@@ -209,7 +213,8 @@ const OutputStep: React.FC<Props> = (p) => {
       }).files
       : out.files;
     const groups = groupFindings(run);
-    const blocking = readiness(groups, p.rows.length, edits, decisions).block;
+    const rd = readiness(groups, p.rows.length, edits, decisions);
+    const blocking = rd.block + rd.pending;
     const checks = checkOutputs(out.files, { taxReady: plan.ready, phase3Blocking: blocking });
     // What changed.
     let auto = 0; let accepted = 0; let rejected = 0; let generated = 0;
@@ -229,7 +234,7 @@ const OutputStep: React.FC<Props> = (p) => {
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {
-    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat });
+    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0 });
     // onBuilt is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [built]);
@@ -477,6 +482,7 @@ const OutputStep: React.FC<Props> = (p) => {
               <h3 className="font-semibold mb-2">{t.changes}</h3>
               <table className="w-full text-sm" data-testid="change-summary"><tbody>
                 <SumRow l={t.rowsInL} v={p.rows.length} b />
+                {!!p.skippedRows?.length && <SumRow l={t.skippedL} v={p.skippedRows.length} />}
                 <SumRow l={t.deletedL} v={edits.deleted.length} />
                 <SumRow l={t.rowsOutL} v={files.reduce((n, f) => n + f.rows.length, 0)} b />
                 <SumRow l={t.autoL} v={stats.auto} tone="text-emerald-700" />

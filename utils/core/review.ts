@@ -86,6 +86,7 @@ export async function runChecks(check: CheckInput, edits: ReviewEdits = NO_EDITS
     retailIncVat: check.retailIncVat ?? true,
     variableRows: check.variableRows,
     skipRows: new Set(edits.deleted),
+    repairs: true,
   });
   return { input, result };
 }
@@ -142,6 +143,22 @@ export interface Decisions {
 }
 
 export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
+
+/**
+ * Fixes that change a code or invent a value: nothing is accepted for the user —
+ * each needs an explicit accept or reject (per rule or per row) before the file
+ * is ready. `boolean-x` is answered by choosing yes/no for the column (an edit).
+ */
+export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
+  'name-placeholder', 'id-repaired', 'barcode-cleared', 'sku-missing', 'pack-sku-missing',
+  'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
+]);
+
+/** A finding still waiting for the user's decision (see `NEEDS_DECISION`). */
+export function isPending(d: Decisions, rule: RuleId, row: number): boolean {
+  if (rule === 'boolean-x') return true;
+  return NEEDS_DECISION.has(rule) && (d.rows[`${rule}:${row}`] ?? d.rules[rule]) === undefined;
+}
 
 /** What applies to one finding. Blocking findings change nothing, so they are never "rejected". */
 export function decisionFor(d: Decisions, rule: RuleId, row: number): Decision {
@@ -210,7 +227,9 @@ export interface Readiness {
   block: number;
   confirm: number;
   auto: number;
-  /** No blocking finding left. */
+  /** Findings waiting for an explicit decision (see `NEEDS_DECISION`). */
+  pending: number;
+  /** No blocking finding and no pending decision left. */
   ready: boolean;
 }
 
@@ -229,7 +248,8 @@ export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decis
 export function readiness(groups: readonly IssueGroup[], rowCount: number, edits: ReviewEdits = NO_EDITS, decisions: Decisions = NO_DECISIONS): Readiness {
   const n = (s: Severity) => groups.filter((g) => g.severity === s).reduce((sum, g) => sum + g.findings.length, 0);
   const block = n('block') + rejectedBlocking(groups, decisions);
-  return { rows: rowCount - edits.deleted.length, block, confirm: n('confirm'), auto: n('auto'), ready: block === 0 };
+  const pending = groups.reduce((sum, g) => sum + g.findings.filter((f) => isPending(decisions, f.rule, f.rowIndex)).length, 0);
+  return { rows: rowCount - edits.deleted.length, block, confirm: n('confirm'), auto: n('auto'), pending, ready: block === 0 && pending === 0 };
 }
 
 /** The issues report: one line per finding, worst first. `excelRow` maps a row index to its row in the file. */

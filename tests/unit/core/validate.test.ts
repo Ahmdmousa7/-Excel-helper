@@ -110,7 +110,7 @@ describe('identifiers', () => {
   it('scanner mistakes are recovered and must be confirmed; an unreadable barcode is removed', async () => {
     const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [
       ['A', ']C16287019650934', ''], ['B', '\'_ç(é"ç&"ç&"(', ''], ['C', '21`6281011411021', 'اففحس:ظظلاشهي'], ['D', 'S#1', ''],
-    ]);
+    ], { repairs: true });
     expect(r.col('SKU')).toEqual(['6287019650934', '4895239139135', '6281011411021', 'S#1']);
     expect(r.col('Barcode')).toEqual(['', '', '', '']);
     expect(r.rules).toEqual(['id-repaired', 'id-repaired', 'id-repaired', 'barcode-cleared', 'id-invalid-chars']);
@@ -139,15 +139,28 @@ describe('identifiers', () => {
   });
 
   it('an unnamed row with a SKU and a retail price goes up as "منتج بدون اسم"; without them it blocks', async () => {
-    const r = await run({ Name: 'name', SKU: 'sku', Price: 'retail_price' }, [['', 'A1', 5], ['', 'A2', ''], ['', '', 7]]);
+    const r = await run({ Name: 'name', SKU: 'sku', Price: 'retail_price' }, [['', 'A1', 5], ['', 'A2', ''], ['', '', 7]], { repairs: true });
     expect(r.col('Name')).toEqual(['منتج بدون اسم', '', '']);
     expect(r.rules).toEqual(['name-placeholder', 'name-empty', 'name-empty', 'sku-missing']);
     expect(RULES['name-placeholder'].severity).toBe('confirm');
   });
 
-  it('"x" in a yes/no column means no', () => {
-    expect(normalizeBoolean('x')).toBe('no');
-    expect(normalizeBoolean('X')).toBe('no');
+  it('"x" in a yes/no column is never guessed: a question with repairs, an error without', async () => {
+    expect(normalizeBoolean('x')).toBe('Invalid');
+    const cols = { Name: 'name', SKU: 'sku', Stock: 'stock_mgmt' };
+    const asked = await run(cols, [['A', 'A1', 'x'], ['B', 'B1', ' X ']], { repairs: true });
+    expect(asked.rules).toEqual(['boolean-x', 'boolean-x']);
+    expect(asked.col('Stock')).toEqual(['x', ' X ']);
+    expect((await run(cols, [['A', 'A1', 'x']])).rules).toEqual(['boolean-invalid']);
+  });
+
+  it('without repairs (the old Files Validation tool) nothing needing a decision is applied', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode', Price: 'retail_price' }, [['', '[6281036002389]', 'اففحس:ظظ', 5]]);
+    expect(r.col('SKU')).toEqual(['[6281036002389]']);
+    expect(r.col('Name')).toEqual(['']);
+    expect(r.rules).toEqual(expect.arrayContaining(['name-empty', 'id-invalid-chars']));
+    expect(r.rules).not.toContain('id-repaired');
+    expect(r.errors.map((e) => e.msg).join(' ')).toContain('suggested: 6281036002389');
   });
 
   it('a price stored as text with Excel\'s apostrophe is a number; a quantity with a unit is flagged and blocks', async () => {

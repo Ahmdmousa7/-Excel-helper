@@ -302,6 +302,7 @@ const UploadStep: React.FC<Props> = (p) => {
         platformVat: isValidVatNumber(conn.platformVat) ? conn.platformVat : '', bytesOf: workbookBytes,
         onEvent: (e) => setEvents((prev) => ({ ...prev, [e.step]: { ...prev[e.step], ...e } })),
       });
+      if (p.outputs?.skipped) res.result.skippedRows = p.outputs.skipped;
       setOut(res);
       setFlag(shouldFlag(res.result));
       // Phase 7: every real upload is recorded — the rate, the rules that matched, new messages.

@@ -71,13 +71,18 @@ export function productRows(
   rows: readonly (readonly unknown[])[],
   sourceRows: readonly number[],
   fields: Readonly<Record<string, readonly number[] | undefined>>,
-): { rows: unknown[][]; sourceRows: number[]; skipped: number } {
+): { rows: unknown[][]; sourceRows: number[]; skipped: number; skippedRows: number[] } {
   const cols = Object.entries(fields).filter(([k]) => ROW_FIELD.test(k)).flatMap(([, c]) => c ?? []);
-  const all = { rows: rows as unknown[][], sourceRows: [...sourceRows], skipped: 0 };
+  const all = { rows: rows as unknown[][], sourceRows: [...sourceRows], skipped: 0, skippedRows: [] as number[] };
   if (!cols.length) return all;
   const keep = rows.map((row, i) => i).filter((i) => cols.some((c) => !isBlank(rows[i][c])));
   if (!keep.length || keep.length === rows.length) return all;
-  return { rows: keep.map((i) => rows[i] as unknown[]), sourceRows: keep.map((i) => sourceRows[i]), skipped: rows.length - keep.length };
+  const kept = new Set(keep);
+  return {
+    rows: keep.map((i) => rows[i] as unknown[]), sourceRows: keep.map((i) => sourceRows[i]), skipped: rows.length - keep.length,
+    // The skipped rows' places in the file (0-based, like `sourceRows`), for the report and the note.
+    skippedRows: sourceRows.filter((_, i) => !kept.has(i)),
+  };
 }
 
 /**

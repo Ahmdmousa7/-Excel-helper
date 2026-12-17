@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   toValidationMapping, applyEdits, runChecks, groupFindings, finalRows, readiness, decisionFor, issueReport,
-  NO_DECISIONS, NO_EDITS, cellKey, type CheckInput,
+  NO_DECISIONS, NO_EDITS, NEEDS_DECISION, cellKey, type CheckInput,
 } from '../../../utils/core/review';
 import {
   isValidVatNumber, readTaxMark, taxMarks, summarizeTaxColumn, knownVat, planTax, TAX_OOS, TAX_S, ZOHO_NOTE,
@@ -57,7 +57,10 @@ describe('runChecks + groupFindings', () => {
     const edits = { cells: { [cellKey(2, 0)]: 'ماء صحتين' }, deleted: [4] };
     const groups = groupFindings(await runChecks(input, edits));
     expect(groups.some((g) => g.severity === 'block')).toBe(false);
-    expect(readiness(groups, rows.length, edits)).toMatchObject({ rows: 4, block: 0, ready: true });
+    expect(readiness(groups, rows.length, edits)).toMatchObject({ rows: 4, block: 0, ready: false });
+    // Generated and suffixed codes wait for an explicit decision.
+    const all = { rules: Object.fromEntries([...NEEDS_DECISION].map((r) => [r, 'accept' as const])), rows: {} };
+    expect(readiness(groups, rows.length, edits, all)).toMatchObject({ pending: 0, ready: true });
   });
 
   it('a deleted row frees its SKU', async () => {
@@ -180,7 +183,9 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
   it('a rejected placeholder name or repaired code blocks the sheet', async () => {
     const run = await runChecks({ rows: [['', 'A1', 5], ['Tea', "'6281036002389", 7]], headers: h, fields: f });
     const groups = groupFindings(run);
-    expect(readiness(groups, 2).ready).toBe(true);
+    const accepted = { rules: { 'name-placeholder': 'accept' as const, 'id-repaired': 'accept' as const }, rows: {} };
+    expect(readiness(groups, 2).pending).toBe(2);
+    expect(readiness(groups, 2, NO_EDITS, accepted).ready).toBe(true);
     expect(readiness(groups, 2, NO_EDITS, rej('name-placeholder', 0)).ready).toBe(false);
     expect(readiness(groups, 2, NO_EDITS, rej('id-repaired', 1)).block).toBe(1);
   });

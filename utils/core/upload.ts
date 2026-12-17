@@ -352,6 +352,8 @@ export type Outcome = 'ok' | 'flag' | 'error';
 export interface UploadResult {
   outcome: Outcome;
   when: Date;
+  /** Empty template rows the tool left out of the client's sheet (not products). */
+  skippedRows?: number;
   /** A dry run: everything read, nothing written. `dryLines` says what would have been done. */
   dry?: boolean;
   dryLines?: string[];
@@ -415,6 +417,8 @@ export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'probl
  * (header + stamp + "👉 المطلوب" + one line per point), with the rejected rows
  * and the existing products in "المطلوب" and the attachments listed.
  */
+const skippedLine = (k: number) => `تم تجاهل ${n(k)} صف فاضي من القالب (ما فيه اسم ولا SKU ولا باركود ولا خيار)`;
+
 export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: string } = {}): string {
   const P = r.products;
   const what = noteTitle(r);
@@ -424,6 +428,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     const out = [`🧪 ${what} – تجربة فقط، لم يتم أي تغيير`, arStamp(r.when), ''];
     if (r.problems.length) out.push('👉 المطلوب:', ...r.problems.map((x) => '• ' + x), '');
     out.push(...(r.dryLines ?? []).map((x) => '• ' + x));
+    if (r.skippedRows) out.push('• ' + skippedLine(r.skippedRows));
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
   const head = r.outcome === 'error' ? `❌ ${what} – لم يكتمل` : review ? `⚠️ ${what} – يحتاج مراجعة` : `✅ تم ${what}`;
@@ -456,6 +461,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     if (P.simple) out.push(`• منتجات من نوع واحد: ${n(P.simple)}`);
     if (P.variableRows) out.push(`• منتجات متعددة (أحجام/خيارات): ${n(P.variableProducts)} منتج – ${n(P.variableRows)} خيار`);
     if (P.composite) out.push(`• منتجات مركّبة: ${n(P.composite)}`);
+    if (r.skippedRows) out.push(`• ${skippedLine(r.skippedRows)}`);
     if (P.updated) out.push(`• تحديث منتجات موجودة: ${n(P.updated)}`);
     if (P.total !== null) out.push('', `إجمالي المنتجات على المنصة: ${n(P.total)}`);
     if (P.verify !== null) out.push('', P.verify ? 'التحقق: العدد في المنصة مطابق للمرفوع ✅' : 'التحقق: فيه اختلافات – راجع المطلوب فوق');

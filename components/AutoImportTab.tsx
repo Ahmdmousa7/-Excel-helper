@@ -73,6 +73,10 @@ const T = {
     noFile: 'ارفع ملف المنتجات من الأعلى — والأداة تتعرف عليه وتربط أعمدته وتقسّم منتجاته.',
     tabA: 'أ. الشيتات والمصدر', tabB: 'ب. ربط الأعمدة', tabC: 'ج. تقسيم المنتجات',
     sheets: (n: number, k: number) => `${n} شيت — ${k} فيها منتجات.`,
+    wipeTitle: (n: number) => `عندك ${n.toLocaleString('en')} تعديل أو قرار في المرحلة 3`,
+    wipeBody: (a: number, b: number) => `هذا التغيير يغيّر أي صفوف تُعتبر منتجات (${a.toLocaleString('en')} ← ${b.toLocaleString('en')})، فالتعديلات والحذف والقرارات اللي سويتها بتنمسح وتبدأ المراجعة من جديد.`,
+    wipeYes: 'غيّر وامسح التعديلات', wipeNo: 'إلغاء',
+    products: (n: number) => `${n.toLocaleString('en')} منتج`, skippedShort: (n: number) => `${n.toLocaleString('en')} صف قالب فاضي بنتجاهله`,
     headerRow: 'صف العناوين', rows: 'الصفوف', confidence: 'الثقة', source: 'المصدر',
     notProducts: 'ليس منتجات', row: 'الصف',
     mapped: 'عمود انربط', high: 'ثقة عالية', review: 'راجعها', ignored: 'متجاهلة',
@@ -94,6 +98,10 @@ const T = {
     noFile: 'Upload a product file above — the tool identifies it, maps its columns and groups its products.',
     tabA: 'A. Sheets & source', tabB: 'B. Column mapping', tabC: 'C. Product grouping',
     sheets: (n: number, k: number) => `${n} sheet(s) — ${k} with products.`,
+    wipeTitle: (n: number) => `You have ${n.toLocaleString('en')} edit(s) or decision(s) in phase 3`,
+    wipeBody: (a: number, b: number) => `This change alters which rows are products (${a.toLocaleString('en')} → ${b.toLocaleString('en')}), so your edits, deletions and decisions will be wiped and the review starts over.`,
+    wipeYes: 'Change and wipe edits', wipeNo: 'Cancel',
+    products: (n: number) => `${n.toLocaleString('en')} product(s)`, skippedShort: (n: number) => `${n.toLocaleString('en')} empty template row(s) left out`,
     headerRow: 'Header row', rows: 'Rows', confidence: 'Confidence', source: 'Source',
     notProducts: 'Not products', row: 'Row',
     mapped: 'columns mapped', high: 'high confidence', review: 'to review', ignored: 'ignored',
@@ -185,6 +193,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   // files, so phase 5 can only upload what phase 4 last showed.
   /** A new mapping can change which rows are products and whether a SKU column is added: phase 3's row-based edits start over, and files built from the old rows are dropped. */
   const dropReview = (i: number) => { setReviews((prev) => { const next = { ...prev }; delete next[i]; return next; }); setOutputs(null); };
+  /** A mapping change that would wipe phase 3 work, waiting for the user's OK. */
+  const [wipeAsk, setWipeAsk] = useState<{ next: ColumnMapping[]; work: number; before: number; after: number; done?: () => void } | null>(null);
   const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
   /** A recipe file found in the workbook (phase 6) and whether its path is open. */
   const [recipes, setRecipes] = useState<RecipeFile | null>(null);
@@ -229,6 +239,31 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     // No SKU column: an empty one is added so the checks generate every SKU.
     return { ...kept, ...withSkuColumn(current.headers, kept.rows, fields) };
   }, [current]);
+  // A new mapping keeps phase 3's work when the rows and columns stay the same
+  // (edits are keyed by row and column); otherwise the work is wiped — after a
+  // warning when there is any.
+  const shapeOf = (mapping: ColumnMapping[]) => {
+    const f = toFieldIndex(mapping);
+    const k = productRows(current!.rows, current!.sourceRows, f);
+    return { key: `${k.sourceRows.join(',')}|${withSkuColumn(current!.headers, [], f).headers.length}`, count: k.rows.length };
+  };
+  const applyMapping = (next: ColumnMapping[], keepReview: boolean) => {
+    setDecisions(new Map());
+    if (keepReview) setOutputs(null); else dropReview(activeSheet);
+    updateSheet(activeSheet, { mapping: next });
+  };
+  const changeMapping = (next: ColumnMapping[], done?: () => void) => {
+    if (!current) return;
+    const rv = reviews[activeSheet];
+    const work = rv ? Object.keys(rv.edits.cells).length + rv.edits.deleted.length + Object.keys(rv.decisions.rows).length + Object.keys(rv.decisions.rules).length : 0;
+    const a = shapeOf(current.mapping);
+    const b = shapeOf(next);
+    if (a.key === b.key || !work) { applyMapping(next, a.key === b.key); done?.(); return; }
+    setWipeAsk({ next, work, before: a.count, after: b.count, done });
+  };
+  // Each sheet's real product count, shown on its card from the start.
+  const sheetCounts = useMemo(() => sheets.map((s) => (s.source.source === 'not-products'
+    ? null : productRows(s.rows, s.sourceRows, toFieldIndex(s.mapping)))), [sheets]);
 
   const classification = useMemo(() => {
     if (!current || !product) return null;
@@ -283,6 +318,19 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
 
   return (
     <div className="space-y-4" data-testid="auto-import">
+      {wipeAsk && (
+        <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" data-testid="wipe-ask">
+          <div className="bg-white rounded-xl shadow-xl p-5 max-w-lg w-full">
+            <h3 className="font-semibold mb-2">⚠️ {t.wipeTitle(wipeAsk.work)}</h3>
+            <p className="text-sm text-slate-700">{t.wipeBody(wipeAsk.before, wipeAsk.after)}</p>
+            <div className="flex gap-2 mt-4">
+              <button className="bg-red-700 text-white font-semibold rounded-lg px-4 py-2" data-testid="wipe-yes"
+                onClick={() => { applyMapping(wipeAsk.next, false); wipeAsk.done?.(); setWipeAsk(null); }}>{t.wipeYes}</button>
+              <button className="border border-slate-200 rounded-lg px-4 py-2" data-testid="wipe-no" onClick={() => setWipeAsk(null)}>{t.wipeNo}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {recipes && !busy && (
         <div className="bg-violet-50 border border-violet-200 rounded-lg p-3 text-sm text-violet-900 flex justify-between items-center flex-wrap gap-2" data-testid="recipe-banner">
           <span>🍽 {t.recipeBanner}</span>
@@ -313,6 +361,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           headers={product!.headers}
           rows={product!.rows}
           sourceRows={product!.sourceRows}
+          skippedRows={product!.skippedRows.map((r) => r + 1)}
           fields={fieldIndex}
           variableRows={variableRows}
           review={reviews[activeSheet] ?? EMPTY_REVIEW}
@@ -339,6 +388,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           headers={product!.headers}
           rows={product!.rows}
           sourceRows={product!.sourceRows}
+          skippedRows={product!.skippedRows.map((r) => r + 1)}
           fields={fieldIndex}
           groups={classification.applied.groups}
           run={runs[activeSheet] ?? null}
@@ -406,7 +456,9 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                 <table className="w-full text-sm">
                   <tbody>
                     <tr><td className="text-slate-500 py-0.5">{t.headerRow}</td><td>{t.row} {s.headerRow + 1}</td></tr>
-                    <tr><td className="text-slate-500 py-0.5">{t.rows}</td><td>{s.rows.length.toLocaleString('en')}</td></tr>
+                    <tr><td className="text-slate-500 py-0.5">{t.rows}</td><td data-testid={`sheet-rows-${i}`}>{sheetCounts[i]
+                      ? <>{t.products(sheetCounts[i]!.rows.length)}{sheetCounts[i]!.skipped > 0 && <span className="text-amber-700"> · {t.skippedShort(sheetCounts[i]!.skipped)}</span>}</>
+                      : s.rows.length.toLocaleString('en')}</td></tr>
                     <tr><td className="text-slate-500 py-0.5">{t.confidence}</td><td>{pct(s.source.confidence)}</td></tr>
                   </tbody>
                 </table>
@@ -460,11 +512,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                           <select className="border border-slate-200 rounded-md px-2 py-1 max-w-[220px]" value={m.field ?? ''} data-testid={`map-select-${m.index}`}
                             onChange={(e) => {
                               const field = (e.target.value || null) as TargetField | null;
-                              setDecisions(new Map());
-                              dropReview(activeSheet);
-                              updateSheet(activeSheet, { mapping: setColumnField(current.mapping, m.index, field) });
                               // Phase 7: the tool remembers this column name for the next files.
-                              if (m.header) updateLearning((st) => recordAlias(st, m.header, field));
+                              changeMapping(setColumnField(current.mapping, m.index, field), () => { if (m.header) updateLearning((st) => recordAlias(st, m.header, field)); });
                             }}>
                             <option value="">{t.ignore}</option>
                             {[...new Set([...(m.field ? [m.field] : []), ...PICKABLE_FIELDS])].map((f) => <option key={f} value={f}>{fieldLabel(f, lang)}</option>)}
@@ -514,7 +563,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                   <Save size={14} /> {t.save}
                 </button>
                 <button className="border border-slate-200 rounded-md px-3 py-1.5 text-sm font-semibold flex items-center gap-1 hover:bg-slate-50"
-                  onClick={() => { setDecisions(new Map()); dropReview(activeSheet); updateSheet(activeSheet, { mapping: current.autoMapping }); }}>
+                  onClick={() => changeMapping(current.autoMapping)}>
                   <RotateCcw size={14} /> {t.reset}
                 </button>
               </div>

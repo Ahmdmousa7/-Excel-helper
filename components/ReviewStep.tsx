@@ -13,9 +13,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { XCircle, AlertTriangle, CheckCircle2, Download, Trash2, RotateCcw, ArrowLeft, ArrowRight, Copy, Layers } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import type { LogEntry } from '../types';
-import { RULES, type RuleId, type Severity } from '../utils/core/validate';
+import { FIELDS, RULES, isBooleanX, normalizeBoolean, type RuleId, type Severity } from '../utils/core/validate';
 import {
-  runChecks, groupFindings, readiness, decisionFor, issueReport, BLOCKS_WHEN_REJECTED, cellKey, cellText, before, after,
+  runChecks, groupFindings, readiness, decisionFor, issueReport, BLOCKS_WHEN_REJECTED, NEEDS_DECISION, isPending, cellKey, cellText, before, after,
   type CheckRun, type Decisions, type ReviewEdits, type IssueGroup, type Decision,
 } from '../utils/core/review';
 import { planTax, summarizeTaxColumn, taxMarks, knownVat, isValidVatNumber, type TaxDecision, type VatSources } from '../utils/core/tax';
@@ -68,6 +68,8 @@ interface Props {
   sheetPicker?: React.ReactNode;
   /** The client's hash when the account is known (rules limited to one client). */
   client?: string;
+  /** Template filler rows left out of the sheet (no name, SKU, barcode or option), as file row numbers (1-based). */
+  skippedRows?: number[];
 }
 
 const T = {
@@ -78,6 +80,13 @@ const T = {
     byType: 'المشاكل حسب النوع', acceptSafe: 'اقبل كل الآمن', report: 'تقرير Excel',
     sec: { block: 'لازم تصلحها أنت', confirm: 'إصلاح يحتاج موافقتك', auto: 'إصلاح تلقائي (آمن — ما يغيّر المعنى)' } as Record<Severity, string>,
     nRows: (n: number) => `${n} صف`, fixHere: 'صلّحها هنا ←', accept: 'اقبل', reject: 'ارفض', view: 'عرض', ignore: 'تجاهل',
+    pending: '⏳ بانتظار قرارك (أكواد + x)', pendingLeft: (n: number) => `⏳ باقي ${n} قرار قبل ما يصير جاهز`, decide: '⏳ قرارك',
+    secDecide: 'إصلاحات تغيّر الأكواد — تحتاج موافقتك قبل الرفع',
+    decideHint: 'ما فيه شي مقبول افتراضياً هنا: اقبل أو ارفض كل مجموعة (أو صف صف من "عرض"). الرفض يرجّع القيمة الأصلية، ولو هي ما تنرفع يتوقف الشيت.',
+    xTitle: '⏳ "x" في أعمدة نعم/لا — وش تعني في هذا الملف؟', xHint: 'بعض الملفات تكتب x بمعنى "لا"، وبعضها بمعنى ✓ "نعم". اختر لكل عمود.',
+    xCol: 'العمود', xRows: 'عدد الصفوف', xOthers: 'قيم ثانية في نفس العمود', xMeans: 'x تعني', no: 'لا', yes: 'نعم', xSuggest: 'مقترح',
+    skipped: (n: number, k: number) => `ℹ️ ${k} منتج من الشيت — تجاهلنا ${n} صف قالب فاضي (ما فيها اسم ولا SKU ولا باركود ولا خيار).`, skippedRows: 'أرقام الصفوف',
+    nextWait: (n: number) => `(بعد ${n} قرار)`,
     rejectBlocks: 'رفضت الإصلاح — القيمة الأصلية ما تنرفع: صلّحها بنفسك أو احذف الصف', applied: 'مطبّق', undo: 'تراجع', empty: '(فاضي)', checking: 'جاري الفحص…', noIssues: 'ما فيه أي مشكلة — الملف نظيف ✓',
     next: 'التالي: الضريبة', backPhase: 'رجوع للتقسيم', backSummary: 'رجوع للملخص', back: 'رجوع',
     row: 'الصف', name: 'اسم المنتج', price: 'السعر', category: 'التصنيف', value: 'القيمة', beforeCol: 'قبل', afterCol: 'بعد',
@@ -109,6 +118,13 @@ const T = {
     byType: 'Issues by type', acceptSafe: 'Accept all safe', report: 'Excel report',
     sec: { block: 'You must fix', confirm: 'Fixes that need your OK', auto: 'Automatic fixes (safe — meaning unchanged)' } as Record<Severity, string>,
     nRows: (n: number) => `${n} row(s)`, fixHere: 'Fix here →', accept: 'Accept', reject: 'Reject', view: 'View', ignore: 'Ignore',
+    pending: '⏳ Waiting for your decision (codes + x)', pendingLeft: (n: number) => `⏳ ${n} decision(s) left before it is ready`, decide: '⏳ Decide',
+    secDecide: 'Fixes that change codes — need your approval before upload',
+    decideHint: 'Nothing here is accepted for you: accept or reject each group (or row by row under "View"). Rejecting restores the original; if that cannot be uploaded, the sheet stops.',
+    xTitle: '⏳ "x" in yes/no columns — what does it mean in this file?', xHint: 'Some files write x for "no", others for ✓ "yes". Pick for each column.',
+    xCol: 'Column', xRows: 'Rows', xOthers: 'Other values in the column', xMeans: 'x means', no: 'No', yes: 'Yes', xSuggest: 'suggested',
+    skipped: (n: number, k: number) => `ℹ️ ${k} products in the sheet — ${n} empty template row(s) left out (no name, SKU, barcode or option).`, skippedRows: 'Row numbers',
+    nextWait: (n: number) => `(after ${n} decision(s))`,
     rejectBlocks: 'Fix rejected — the original value cannot be uploaded: correct it yourself or delete the row', applied: 'Applied', undo: 'Undo', empty: '(empty)', checking: 'Checking…', noIssues: 'No issues — the file is clean ✓',
     next: 'Next: tax', backPhase: 'Back to grouping', backSummary: 'Back to summary', back: 'Back',
     row: 'Row', name: 'Product name', price: 'Price', category: 'Category', value: 'Value', beforeCol: 'Before', afterCol: 'After',
@@ -234,7 +250,40 @@ const ReviewStep: React.FC<Props> = (p) => {
   };
   const setRow = (rule: RuleId, r: number, d: Decision) =>
     p.onReview({ ...p.review, decisions: { ...decisions, rows: { ...decisions.rows, [`${rule}:${r}`]: d } } });
-  const acceptSafe = () => p.onReview({ ...p.review, decisions: { rules: {}, rows: {} } });
+  // "Accept all safe" resets the optional fixes; explicit decisions on codes stay the user's.
+  const acceptSafe = () => p.onReview({
+    ...p.review,
+    decisions: {
+      rules: Object.fromEntries(Object.entries(decisions.rules).filter(([k]) => NEEDS_DECISION.has(k as RuleId))),
+      rows: Object.fromEntries(Object.entries(decisions.rows).filter(([k]) => NEEDS_DECISION.has(k.slice(0, k.lastIndexOf(':')) as RuleId))),
+    },
+  });
+  // --- "x" in yes/no columns: the user picks what it means, per column (written as edits).
+  const xColumns = useMemo(() => {
+    const deleted = new Set(edits.deleted);
+    const out: { col: number; header: string; rows: number[]; yes: number; no: number; choice: 'no' | 'yes' | null }[] = [];
+    for (const f of FIELDS) {
+      if (f.type !== 'boolean') continue;
+      for (const c of p.fields[f.key] ?? []) {
+        const rows: number[] = []; let yes = 0; let no = 0;
+        p.rows.forEach((row, r) => {
+          if (deleted.has(r)) return;
+          if (isBooleanX(row[c])) rows.push(r);
+          else { const b = normalizeBoolean(row[c]); if (b === 'yes') yes++; else if (b === 'no') no++; }
+        });
+        if (!rows.length) continue;
+        const picked = rows.map((r) => edits.cells[cellKey(r, c)]);
+        const choice = picked.every((v) => v === 'no') ? 'no' : picked.every((v) => v === 'yes') ? 'yes' : null;
+        out.push({ col: c, header: p.headers[c] ?? '', rows, yes, no, choice });
+      }
+    }
+    return out;
+  }, [p.rows, p.fields, p.headers, edits]);
+  const pickX = (col: number, rows: number[], v: 'no' | 'yes') => {
+    const cells = { ...edits.cells };
+    for (const r of rows) cells[cellKey(r, col)] = v;
+    p.onReview({ ...p.review, edits: { ...edits, cells } });
+  };
   const touch = (rule: RuleId, r: number) => {
     const list = touched[rule] ?? [];
     return list.includes(r) ? touched : { ...touched, [rule]: [...list, r] };
@@ -284,16 +333,27 @@ const ReviewStep: React.FC<Props> = (p) => {
       {/* ===== A: summary ===== */}
       {run && tab === 'a' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="review-kpis">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="review-kpis">
             <Kpi n={ready.rows} l={t.rows} />
             <Kpi n={ready.auto} l={t.auto} tone="text-emerald-700" />
-            <Kpi n={ready.confirm} l={t.confirm} tone="text-amber-700" />
+            <Kpi n={ready.confirm - ready.pending} l={t.confirm} tone="text-amber-700" />
+            <div className={`rounded-xl p-3 ${ready.pending ? 'border-2 border-dashed border-amber-400 bg-amber-50/40' : 'bg-white border border-slate-200'}`} data-testid="kpi-pending">
+              <div className="text-2xl font-bold text-amber-700">{ready.pending}</div>
+              <div className="text-xs text-slate-500">{t.pending}</div>
+            </div>
             <Kpi n={ready.block} l={t.block} tone="text-red-700" />
           </div>
+          {!!p.skippedRows?.length && (
+            <div className="text-sm text-slate-600" data-testid="review-skipped">
+              {t.skipped(p.skippedRows.length, p.rows.length)}{' '}
+              <details className="inline"><summary className="inline cursor-pointer text-indigo-700 underline">{t.skippedRows}</summary>
+                <span className="block text-xs text-slate-500 mt-1 break-words" dir="ltr">{p.skippedRows.slice(0, 300).join(', ')}{p.skippedRows.length > 300 ? ' …' : ''}</span></details>
+            </div>
+          )}
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <div className="flex justify-between items-center mb-2 text-sm">
               <b>{t.readiness}</b>
-              <span className={ready.ready ? 'text-emerald-700 font-semibold' : 'text-slate-500'} data-testid="readiness">{ready.ready ? t.ready : t.left(ready.block)}</span>
+              <span className={ready.ready ? 'text-emerald-700 font-semibold' : 'text-slate-500'} data-testid="readiness">{ready.ready ? t.ready : ready.block ? t.left(ready.block) : t.pendingLeft(ready.pending)}</span>
             </div>
             <ReadinessBar block={ready.block} confirm={ready.confirm} total={Math.max(ready.rows, 1)} />
           </div>
@@ -310,12 +370,13 @@ const ReviewStep: React.FC<Props> = (p) => {
               </div>
             </div>
             {groups.length === 0 && <div className="text-emerald-700 font-semibold p-3" data-testid="no-issues">{t.noIssues}</div>}
-            {(['block', 'confirm', 'auto'] as const).map((sev) => {
-              const list = groups.filter((g) => g.severity === sev);
+            {(['block', 'decide', 'confirm', 'auto'] as const).map((sev) => {
+              const list = groups.filter((g) => g.rule !== 'boolean-x' && (sev === 'decide' ? NEEDS_DECISION.has(g.rule) : g.severity === sev && !NEEDS_DECISION.has(g.rule)));
               if (!list.length) return null;
               return (
-                <div key={sev} className="mb-2">
-                  <div className="text-xs font-bold text-slate-500 my-2 flex items-center gap-1">{sev === 'block' ? '⛔' : sev === 'confirm' ? '⚠' : '✓'} {t.sec[sev]}</div>
+                <div key={sev} className={sev === 'decide' ? 'mb-2 border-2 border-dashed border-amber-300 rounded-lg p-3 bg-amber-50/30' : 'mb-2'} data-testid={`section-${sev}`}>
+                  <div className="text-xs font-bold text-slate-500 my-2 flex items-center gap-1">{sev === 'block' ? '⛔' : sev === 'decide' ? '' : sev === 'confirm' ? '⚠' : '✓'} {sev === 'decide' ? t.secDecide : t.sec[sev]}</div>
+                  {sev === 'decide' && <div className="text-xs text-slate-500 mb-2">{t.decideHint}</div>}
                   {list.map((g) => (
                     <GroupRow key={g.rule} g={g} run={run} t={t} lang={p.lang} decisions={decisions} show={show}
                       onDecide={(d) => setRule(g.rule, d)}
@@ -325,9 +386,40 @@ const ReviewStep: React.FC<Props> = (p) => {
               );
             })}
           </div>
+          {xColumns.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 p-4" data-testid="x-card">
+              <h3 className="font-semibold">{t.xTitle}</h3>
+              <div className="text-xs text-slate-500 mb-2">{t.xHint}</div>
+              <table className="w-full text-sm">
+                <thead><tr className="text-slate-500 bg-slate-50"><th className="text-start p-2">{t.xCol}</th><th className="text-start p-2">{t.xRows}</th><th className="text-start p-2">{t.xOthers}</th><th className="text-start p-2">{t.xMeans}</th></tr></thead>
+                <tbody>
+                  {xColumns.map((x) => {
+                    const suggest = x.choice === null && x.yes > 0 && x.no === 0 ? 'no' : x.choice === null && x.no > 0 && x.yes === 0 ? 'yes' : null;
+                    return (
+                      <tr key={x.col} className="border-t border-slate-100" data-testid={`x-col-${x.col}`}>
+                        <td className="p-2">{x.header}</td>
+                        <td className="p-2">{x.rows.length}</td>
+                        <td className="p-2 text-slate-500">{x.yes || x.no ? [x.yes ? `${t.yes} (${x.yes})` : '', x.no ? `${t.no} (${x.no})` : ''].filter(Boolean).join(' · ') : '—'}</td>
+                        <td className="p-2">
+                          <div className="inline-flex border border-slate-200 rounded-lg overflow-hidden text-xs font-semibold">
+                            {x.choice === null && <span className="px-3 py-1.5 text-amber-700">⏳</span>}
+                            {(['no', 'yes'] as const).map((v) => (
+                              <button key={v} onClick={() => pickX(x.col, x.rows, v)} data-testid={`x-${x.col}-${v}`}
+                                className={`px-3 py-1.5 ${x.choice === v ? 'bg-indigo-600 text-white' : suggest === v ? 'bg-amber-100 text-amber-900' : 'bg-white text-slate-700'}`}
+                                title={suggest === v ? t.xSuggest : undefined}>{v === 'no' ? t.no : t.yes}</button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
           <div className="flex justify-between">
             <button onClick={p.onBack} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.backPhase}</button>
-            <button onClick={() => setTab('c')} className="bg-indigo-600 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" data-testid="review-next">{t.next} <Arrow size={16} /></button>
+            <button onClick={() => setTab('c')} disabled={ready.pending > 0} className="bg-indigo-600 disabled:bg-indigo-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" data-testid="review-next">{t.next} {ready.pending > 0 && t.nextWait(ready.pending)} <Arrow size={16} /></button>
           </div>
         </div>
       )}
@@ -408,7 +500,7 @@ const ReviewStep: React.FC<Props> = (p) => {
                                 <button onClick={() => setDeleted(rule, r, true)} className="text-xs border border-slate-200 rounded px-2 py-1 bg-white flex items-center gap-1" data-testid={`delete-${r}`}><Trash2 size={12} /> {t.del}</button>
                               ) : (
                                 <label className="text-xs flex items-center gap-1">
-                                  <input type="checkbox" checked={decisionFor(decisions, rule, r) === 'accept'} data-testid={`accept-${r}`}
+                                  <input type="checkbox" checked={!isPending(decisions, rule, r) && decisionFor(decisions, rule, r) === 'accept'} data-testid={`accept-${r}`}
                                     onChange={(e) => setRow(rule, r, e.target.checked ? 'accept' : 'reject')} /> {t.accept}
                                 </label>
                               )}
@@ -523,7 +615,9 @@ const GroupRow: React.FC<{
   g: IssueGroup; run: CheckRun; t: Texts; lang: 'ar' | 'en'; decisions: Decisions;
   show: (v: unknown) => string; onDecide: (d: Decision) => void; onOpen: () => void;
 }> = ({ g, run, t, lang, decisions, show, onDecide, onOpen }) => {
-  const d = decisions.rules[g.rule] ?? 'accept';
+  const explicit = NEEDS_DECISION.has(g.rule);
+  const d = decisions.rules[g.rule] ?? (explicit ? undefined : 'accept');
+  const waiting = g.findings.filter((f) => isPending(decisions, f.rule, f.rowIndex)).length;
   const samples = g.findings.slice(0, SAMPLE_COUNT);
   return (
     <div className="flex items-center justify-between gap-3 py-3 border-b border-slate-100 flex-wrap" data-testid={`issue-group-${g.rule}`}>
@@ -553,6 +647,7 @@ const GroupRow: React.FC<{
         <div className="flex border border-slate-200 rounded-lg overflow-hidden text-xs font-semibold">
           {g.changes ? (
             <>
+              {waiting > 0 && <span className="px-3 py-1.5 text-amber-700 bg-white" data-testid={`pending-${g.rule}`}>{t.decide}{waiting < g.findings.length ? ` (${waiting})` : ''}</span>}
               <Seg on={d === 'accept'} onClick={() => onDecide('accept')} id={`decide-${g.rule}-accept`}>{g.severity === 'auto' ? t.applied : t.accept}</Seg>
               <Seg on={d === 'reject'} onClick={() => onDecide('reject')} id={`decide-${g.rule}-reject`}>{g.severity === 'auto' ? t.undo : t.reject}</Seg>
             </>

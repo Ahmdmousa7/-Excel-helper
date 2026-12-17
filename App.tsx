@@ -172,6 +172,8 @@ const App: React.FC = () => {
   const [geminiStatus, setGeminiStatus] = useState<ApiKeyStatus>('idle');
 
   const [resetKey, setResetKey] = useState(0);
+  /** A file that could not be read: shown above the file picker, not only in the logs. */
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const keyCount = geminiKey.split(/[\n,]+/).filter(k => k.trim().length > 0).length;
   const t = TRANSLATIONS[language]; 
@@ -343,18 +345,27 @@ const App: React.FC = () => {
   };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const input = event.target;
+    const file = input.files?.[0];
     if (!file) return;
 
     try {
       addLog(`${t.actions.uploadFile}: ${file.name}...`, 'info');
       const { readExcelFile } = await import('./services/excelService');
       const data = await readExcelFile(file);
+      setLoadError(null);
       setFileData(data);
       addToRecentFiles(file.name, 'local');
       addLog(`${t.system.fileLoaded}. ${t.system.sheets}: ${data.sheets.join(', ')}`, 'success');
     } catch (error: any) {
-      addLog(`Error loading file: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      const msg = error instanceof Error ? error.message : String(error);
+      addLog(`Error loading file: ${msg}`, 'error');
+      // The reader's message is "Arabic … (English)": show the half in the UI language.
+      const en = msg.match(/\(([^()]*)\)\s*$/);
+      setLoadError(en ? (language === 'ar' ? msg.slice(0, en.index).trim() : en[1]) : msg);
+    } finally {
+      // Picking the same file again (after repairing it) must fire onChange again.
+      input.value = '';
     }
   };
 
@@ -498,6 +509,8 @@ const App: React.FC = () => {
                     fileData={fileData}
                     resetKey={resetKey}
                     handleFileUpload={handleFileUpload}
+                    loadError={loadError}
+                    onDismissError={() => setLoadError(null)}
                     gsheetUrl={gsheetUrl}
                     setGsheetUrl={setGsheetUrl}
                     handleGSheetImport={handleGSheetImport}

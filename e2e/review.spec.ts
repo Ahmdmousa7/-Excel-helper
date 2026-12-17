@@ -41,7 +41,10 @@ test('Auto Import phase 3: issues, fix a blocking row, tax decision', async ({ a
   // Reject, then accept again.
   await page.getByTestId('decide-sku-missing-reject').click();
   await expect(page.getByTestId('decide-sku-missing-reject')).toHaveAttribute('aria-pressed', 'true');
+  // "Accept all safe" leaves decisions on codes to the user.
   await page.getByTestId('accept-all-safe').click();
+  await expect(page.getByTestId('decide-sku-missing-reject')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('decide-sku-missing-accept').click();
   await expect(page.getByTestId('decide-sku-missing-accept')).toHaveAttribute('aria-pressed', 'true');
 
   // B. Fix the empty name.
