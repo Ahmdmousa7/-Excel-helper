@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as XLSX from 'xlsx';
-import { getSheetData, usedRange } from '../../services/excelService';
+import { getSheetData, usedRange, sheetFirstRow } from '../../services/excelService';
 
 /**
  * TD-038 regression, driven through the REAL `getSheetData` against a REAL file.
@@ -215,5 +215,17 @@ describe('usedRange — sheets with nothing but formatting', () => {
     ws['!ref'] = 'A1:D5000';
     ws['D5000'] = { t: 's', v: '' };
     expect(usedRange(ws)).toBe('A1:A2');
+  });
+});
+
+describe('sheetFirstRow — row numbers match Excel', () => {
+  it('is the row the read starts at', () => {
+    // Some writers declare the range from the first filled cell (`B3:C4`), not A1.
+    const ws = XLSX.utils.aoa_to_sheet([['Name', 'SKU'], ['Tea', 'A1']], { origin: 'B3' } as XLSX.AOA2SheetOpts);
+    ws['!ref'] = 'B3:C4';
+    const wb = { Sheets: { S: ws }, SheetNames: ['S'] };
+    expect(sheetFirstRow(wb, 'S')).toBe(2);
+    expect(getSheetData(wb, 'S', true)[0]).toEqual(['Name', 'SKU']);
+    expect(sheetFirstRow(wb, 'missing')).toBe(0);
   });
 });

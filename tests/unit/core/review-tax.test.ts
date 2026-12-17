@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   toValidationMapping, applyEdits, runChecks, groupFindings, finalRows, readiness, decisionFor, issueReport,
-  NO_DECISIONS, NO_EDITS, NEEDS_DECISION, cellKey, type CheckInput,
+  NO_DECISIONS, NO_EDITS, NEEDS_DECISION, cellKey, applyWeighted, countWeighted, countNameless, type CheckInput,
 } from '../../../utils/core/review';
 import {
   isValidVatNumber, readTaxMark, taxMarks, summarizeTaxColumn, knownVat, planTax, TAX_OOS, TAX_S, ZOHO_NOTE,
@@ -194,5 +194,52 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     const run = await runChecks({ rows: [['A', 'B1', 5], ['B', '[B1]', 6]], headers: h, fields: f });
     const fin = finalRows(run, h.length, rej('sku-duplicate', 1));
     expect(fin.rows[1][1]).toBe('B1');
+  });
+
+  it('a rejected duplicate-SKU suffix blocks: two products with one SKU do not upload', async () => {
+    const run = await runChecks({ rows: [['A', 'B1', 5], ['B', 'B1', 6]], headers: h, fields: f });
+    const groups = groupFindings(run);
+    expect(readiness(groups, 2, NO_EDITS, { rules: { 'sku-duplicate': 'accept' }, rows: {} }).ready).toBe(true);
+    expect(readiness(groups, 2, NO_EDITS, { rules: { 'sku-duplicate': 'reject' }, rows: {} }).block).toBe(1);
+  });
+
+  it('a repair that cut part of the code off waits for its own decision, and rejecting it blocks', async () => {
+    const run = await runChecks({ rows: [['A', '6281011411021/2', 5]], headers: h, fields: f });
+    const groups = groupFindings(run);
+    expect(groups.map((g) => g.rule)).toEqual(['id-repaired-trimmed']);
+    expect(readiness(groups, 1).pending).toBe(1);
+    expect(readiness(groups, 1, NO_EDITS, rej('id-repaired-trimmed', 0)).block).toBe(1);
+    expect(finalRows(run, h.length, { rules: { 'id-repaired-trimmed': 'accept' }, rows: {} }).rows[0][1]).toBe('6281011411021');
+  });
+
+  it('the placeholder name carries the SKU into the output', async () => {
+    const run = await runChecks({ rows: [['', 'A-17', 5]], headers: h, fields: f });
+    expect(finalRows(run, h.length, { rules: { 'name-placeholder': 'accept' }, rows: {} }).rows[0][0]).toBe('منتج بدون اسم – A-17');
+  });
+});
+
+describe('weighted by category (phase 3)', () => {
+  const source = [['Bread', 'Bakery', ''], ['Kunafa', 'Sweets by kg', ''], ['Salad', 'Salads', 'yes'], ['Cake', 'Sweets by kg', '']];
+  const rows = source.map((r) => [...r]);
+
+  it('adds a "Weighted" column when none is mapped, and writes the answers', () => {
+    const out = applyWeighted({ headers: ['Name', 'Category'], fields: { name: [0], category: [1] }, rows: rows.map((r) => r.slice(0, 2)) }, source, { 'Sweets by kg': 'yes', Bakery: 'no' });
+    expect(out.headers).toEqual(['Name', 'Category', 'Weighted']);
+    expect(out.fields.weighted).toEqual([2]);
+    expect(out.rows.map((r) => r?.[2])).toEqual(['no', 'yes', undefined, 'yes']);
+    expect(countWeighted(out)).toBe(2);
+  });
+
+  it('writes in the mapped column; a row the user edited keeps its value; deleted rows stay out', () => {
+    const sheet = { headers: ['Name', 'Category', 'W'], fields: { name: [0], category: [1], weighted: [2] }, rows: [rows[0], null, rows[2], rows[3]] };
+    const edits = { cells: { [cellKey(3, 2)]: 'no' }, deleted: [1] };
+    const out = applyWeighted(sheet, source, { 'Sweets by kg': 'yes', Salads: 'no' }, edits);
+    expect(out.headers).toEqual(sheet.headers);
+    expect(out.rows.map((r) => r?.[2] ?? null)).toEqual(['', null, 'no', '']);
+    expect(applyWeighted(sheet, source, undefined)).toBe(sheet);
+  });
+
+  it('counts the products the tool named', () => {
+    expect(countNameless({ headers: ['Name'], fields: { name: [0] }, rows: [['منتج بدون اسم – A-17'], ['Tea'], null] })).toBe(1);
   });
 });

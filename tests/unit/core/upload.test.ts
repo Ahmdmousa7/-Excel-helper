@@ -197,6 +197,16 @@ describe('zohoNote', () => {
     expect(shouldFlag(result)).toBe(true);
   });
 
+  it('unnamed products and a scale with no weighted products go in المطلوب (real and dry)', () => {
+    const clean = { ...result, rejected: 0, existing: { count: 0, action: null }, nameless: 3, noWeighted: true };
+    for (const t of [zohoNote(clean), zohoNote({ ...clean, dry: true, dryLines: [] })]) {
+      expect(t).toContain('👉 المطلوب:');
+      expect(t).toContain('• 3 منتج بدون اسم – تحتاج الاسم من العميل');
+      expect(t).toContain('• العميل عنده ميزان – ما فيه منتجات موزونة في الملف (تأكد)');
+    }
+    expect(zohoNote({ ...clean, nameless: 0, noWeighted: false })).not.toContain('ميزان');
+  });
+
   it('delete mode does not mention existing products', () => {
     const t = zohoNote({ ...result, products: { ...result.products!, mode: 'delete' } });
     expect(t).toContain('تم حذف المنتجات الحالية قبل الرفع، وكان عددها 1,204.');

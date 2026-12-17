@@ -124,6 +124,16 @@ export function usedRange(worksheet: any): string {
   return XLSX.utils.encode_range({ s: range.s, e: { r: Math.min(maxR, range.e.r), c: Math.min(maxC, range.e.c) } });
 }
 
+/**
+ * The Excel row (0-based) of `getSheetData`'s first row: a sheet whose range
+ * starts lower (`B3:F90`) is read from there, so row numbers shown to the user
+ * add this to match Excel.
+ */
+export function sheetFirstRow(workbook: any, sheetName: string): number {
+  const worksheet = workbook?.Sheets?.[sheetName];
+  return worksheet ? XLSX.utils.decode_range(usedRange(worksheet)).s.r : 0;
+}
+
 export const getSheetData = (workbook: any, sheetName: string, raw: boolean = false): SheetData => {
   const worksheet = workbook.Sheets[sheetName];
   if (!worksheet) return [];

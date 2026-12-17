@@ -15,7 +15,7 @@ import * as XLSX from 'xlsx';
 import type { LogEntry } from '../types';
 import { FIELDS, RULES, isBooleanX, normalizeBoolean, type RuleId, type Severity } from '../utils/core/validate';
 import {
-  runChecks, groupFindings, readiness, decisionFor, issueReport, BLOCKS_WHEN_REJECTED, NEEDS_DECISION, isPending, cellKey, cellText, before, after,
+  runChecks, groupFindings, readiness, decisionFor, issueReport, BLOCKS_WHEN_REJECTED, NEEDS_DECISION, isPending, cellKey, cellText, before, after, type WeightedChoices,
   type CheckRun, type Decisions, type ReviewEdits, type IssueGroup, type Decision,
 } from '../utils/core/review';
 import { planTax, summarizeTaxColumn, taxMarks, knownVat, isValidVatNumber, type TaxDecision, type VatSources } from '../utils/core/tax';
@@ -30,6 +30,8 @@ export interface ReviewState {
   touched: Record<string, number[]>;
   /** Phase 7: the learned fixes were put in the edits; rules the user undid; "ask" rules answered. */
   learned?: { applied: boolean; off: string[]; asked: string[] };
+  /** Weighted by category (category text → yes/no), applied to the output files. */
+  weighted?: WeightedChoices;
 }
 
 export const EMPTY_REVIEW: ReviewState = { edits: { cells: {}, deleted: [] }, decisions: { rules: {}, rows: {} }, touched: {} };
@@ -59,6 +61,10 @@ interface Props {
   lang: 'ar' | 'en';
   addLog: (msg: string, type?: LogEntry['type']) => void;
   onBack: () => void;
+  /** Back to phase 2's column mapping (words in the barcode column). */
+  onMapping?: () => void;
+  /** Open the weighted-by-category card (phase 5 sent the user back: the client has a scale). */
+  openWeighted?: boolean;
   /** Go to phase 4. */
   onNext?: () => void;
   /** Every new check result, for phase 4. */
@@ -87,7 +93,11 @@ const T = {
     xCol: 'العمود', xRows: 'عدد الصفوف', xOthers: 'قيم ثانية في نفس العمود', xMeans: 'x تعني', no: 'لا', yes: 'نعم', xSuggest: 'مقترح',
     skipped: (n: number, k: number) => `ℹ️ ${k} منتج من الشيت — تجاهلنا ${n} صف قالب فاضي (ما فيها اسم ولا SKU ولا باركود ولا خيار).`, skippedRows: 'أرقام الصفوف',
     nextWait: (n: number) => `(بعد ${n} قرار)`,
-    rejectBlocks: 'رفضت الإصلاح — القيمة الأصلية ما تنرفع: صلّحها بنفسك أو احذف الصف', applied: 'مطبّق', undo: 'تراجع', empty: '(فاضي)', checking: 'جاري الفحص…', noIssues: 'ما فيه أي مشكلة — الملف نظيف ✓',
+    rejectBlocks: 'رفضت الإصلاح — القيمة الأصلية ما تنرفع: صلّحها بنفسك أو احذف الصف',
+    rejectBlocksDup: 'رفضت الإصلاح — كودين متشابهين ما ينرفعون (المنصة ترفض الثاني): صلّح الكود بنفسك أو احذف الصف', toMapping: 'رجوع لربط الأعمدة',
+    trimmedHint: 'الجزء المظلّل انحذف — ممكن يكون رقم عبوة أو خيار.',
+    wTitle: '⚖️ تحديد الموزون حسب التصنيف', wHint: 'اختياري — لو العميل يبيع بالوزن. ينكتب في عمود "موزون" (ينضاف لو مو موجود)، والصف اللي عدّلته بنفسك يبقى على تعديله.',
+    wCat: 'التصنيف', wCount: 'منتجات', wQ: 'موزون؟', wMixed: 'مختلط', wMore: (n: number) => `+${n} تصنيف ثاني`, applied: 'مطبّق', undo: 'تراجع', empty: '(فاضي)', checking: 'جاري الفحص…', noIssues: 'ما فيه أي مشكلة — الملف نظيف ✓',
     next: 'التالي: الضريبة', backPhase: 'رجوع للتقسيم', backSummary: 'رجوع للملخص', back: 'رجوع',
     row: 'الصف', name: 'اسم المنتج', price: 'السعر', category: 'التصنيف', value: 'القيمة', beforeCol: 'قبل', afterCol: 'بعد',
     del: 'احذف الصف', restore: 'استرجع', fixed: 'صلّح ✓', deleted: 'محذوف', typeHere: 'اكتب هنا…', more: (n: number) => `+ ${n} صف آخر`,
@@ -125,7 +135,11 @@ const T = {
     xCol: 'Column', xRows: 'Rows', xOthers: 'Other values in the column', xMeans: 'x means', no: 'No', yes: 'Yes', xSuggest: 'suggested',
     skipped: (n: number, k: number) => `ℹ️ ${k} products in the sheet — ${n} empty template row(s) left out (no name, SKU, barcode or option).`, skippedRows: 'Row numbers',
     nextWait: (n: number) => `(after ${n} decision(s))`,
-    rejectBlocks: 'Fix rejected — the original value cannot be uploaded: correct it yourself or delete the row', applied: 'Applied', undo: 'Undo', empty: '(empty)', checking: 'Checking…', noIssues: 'No issues — the file is clean ✓',
+    rejectBlocks: 'Fix rejected — the original value cannot be uploaded: correct it yourself or delete the row',
+    rejectBlocksDup: 'Fix rejected — two products with one code do not upload (the platform rejects the second): correct it yourself or delete the row', toMapping: 'Back to column mapping',
+    trimmedHint: 'The highlighted part was removed — it may be a pack or option number.',
+    wTitle: '⚖️ Weighted by category', wHint: 'Optional — when the client sells by weight. Written in the "Weighted" column (added if missing); a row you edited yourself keeps its value.',
+    wCat: 'Category', wCount: 'Products', wQ: 'Weighted?', wMixed: 'mixed', wMore: (n: number) => `+${n} more categories`, applied: 'Applied', undo: 'Undo', empty: '(empty)', checking: 'Checking…', noIssues: 'No issues — the file is clean ✓',
     next: 'Next: tax', backPhase: 'Back to grouping', backSummary: 'Back to summary', back: 'Back',
     row: 'Row', name: 'Product name', price: 'Price', category: 'Category', value: 'Value', beforeCol: 'Before', afterCol: 'After',
     del: 'Delete row', restore: 'Restore', fixed: 'Fixed ✓', deleted: 'Deleted', typeHere: 'Type here…', more: (n: number) => `+ ${n} more row(s)`,
@@ -284,6 +298,26 @@ const ReviewStep: React.FC<Props> = (p) => {
     for (const r of rows) cells[cellKey(r, col)] = v;
     p.onReview({ ...p.review, edits: { ...edits, cells } });
   };
+  // --- Weighted by category: one yes/no per category, applied to the output files.
+  const weightedCats = useMemo(() => {
+    const catCol = p.fields.category?.[0];
+    if (catCol === undefined) return [];
+    const wCol = p.fields.weighted?.[0];
+    const deleted = new Set(edits.deleted);
+    const by = new Map<string, { n: number; yes: number }>();
+    p.rows.forEach((row, r) => {
+      if (deleted.has(r)) return;
+      const cat = cellText(row[catCol]).trim();
+      if (!cat) return;
+      const e = by.get(cat) ?? { n: 0, yes: 0 };
+      e.n++;
+      if (wCol !== undefined && normalizeBoolean(edits.cells[cellKey(r, wCol)] ?? row[wCol]) === 'yes') e.yes++;
+      by.set(cat, e);
+    });
+    return [...by].map(([cat, e]) => ({ cat, ...e })).sort((a, b) => b.n - a.n);
+  }, [p.rows, p.fields, edits]);
+  const pickWeighted = (cat: string, v: 'yes' | 'no') => p.onReview({ ...p.review, weighted: { ...(p.review.weighted ?? {}), [cat]: v } });
+  const [allCats, setAllCats] = useState(false);
   const touch = (rule: RuleId, r: number) => {
     const list = touched[rule] ?? [];
     return list.includes(r) ? touched : { ...touched, [rule]: [...list, r] };
@@ -380,7 +414,7 @@ const ReviewStep: React.FC<Props> = (p) => {
                   {list.map((g) => (
                     <GroupRow key={g.rule} g={g} run={run} t={t} lang={p.lang} decisions={decisions} show={show}
                       onDecide={(d) => setRule(g.rule, d)}
-                      onOpen={() => { setPick(g.rule); setTab('b'); }} />
+                      onOpen={() => { setPick(g.rule); setTab('b'); }} onMapping={p.onMapping ?? p.onBack} />
                   ))}
                 </div>
               );
@@ -416,6 +450,36 @@ const ReviewStep: React.FC<Props> = (p) => {
                 </tbody>
               </table>
             </div>
+          )}
+          {weightedCats.length > 0 && (
+            <details className="bg-white rounded-xl border border-slate-200 p-4" data-testid="weighted-card" open={p.openWeighted || !!Object.keys(p.review.weighted ?? {}).length}>
+              <summary className="font-semibold cursor-pointer">{t.wTitle}</summary>
+              <div className="text-xs text-slate-500 my-2">{t.wHint}</div>
+              <table className="w-full text-sm">
+                <thead><tr className="text-slate-500 bg-slate-50"><th className="text-start p-2">{t.wCat}</th><th className="text-start p-2">{t.wCount}</th><th className="text-start p-2">{t.wQ}</th></tr></thead>
+                <tbody>
+                  {(allCats ? weightedCats : weightedCats.slice(0, 12)).map((c, i) => {
+                    const v = p.review.weighted?.[c.cat] ?? (c.yes === 0 ? null : c.yes === c.n ? 'yes' : 'mixed');
+                    return (
+                      <tr key={c.cat} className="border-t border-slate-100" data-testid={`weighted-row-${i}`}>
+                        <td className="p-2">{c.cat}</td>
+                        <td className="p-2">{c.n}</td>
+                        <td className="p-2">
+                          <div className="inline-flex border border-slate-200 rounded-lg overflow-hidden text-xs font-semibold">
+                            {v === 'mixed' && <span className="px-3 py-1.5 text-slate-500">{t.wMixed}</span>}
+                            {(['yes', 'no'] as const).map((x) => (
+                              <button key={x} onClick={() => pickWeighted(c.cat, x)} data-testid={`weighted-${i}-${x}`}
+                                className={`px-3 py-1.5 ${v === x ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700'}`}>{x === 'no' ? t.no : t.yes}</button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!allCats && weightedCats.length > 12 && <button onClick={() => setAllCats(true)} className="text-xs text-indigo-700 underline mt-2">{t.wMore(weightedCats.length - 12)}</button>}
+            </details>
           )}
           <div className="flex justify-between">
             <button onClick={p.onBack} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.backPhase}</button>
@@ -613,14 +677,14 @@ type Texts = typeof T['ar'];
 
 const GroupRow: React.FC<{
   g: IssueGroup; run: CheckRun; t: Texts; lang: 'ar' | 'en'; decisions: Decisions;
-  show: (v: unknown) => string; onDecide: (d: Decision) => void; onOpen: () => void;
-}> = ({ g, run, t, lang, decisions, show, onDecide, onOpen }) => {
+  show: (v: unknown) => string; onDecide: (d: Decision) => void; onOpen: () => void; onMapping?: () => void;
+}> = ({ g, run, t, lang, decisions, show, onDecide, onOpen, onMapping }) => {
   const explicit = NEEDS_DECISION.has(g.rule);
   const d = decisions.rules[g.rule] ?? (explicit ? undefined : 'accept');
   const waiting = g.findings.filter((f) => isPending(decisions, f.rule, f.rowIndex)).length;
   const samples = g.findings.slice(0, SAMPLE_COUNT);
   return (
-    <div className="flex items-center justify-between gap-3 py-3 border-b border-slate-100 flex-wrap" data-testid={`issue-group-${g.rule}`}>
+    <div className={`flex items-center justify-between gap-3 py-3 border-b border-slate-100 flex-wrap ${d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) ? 'bg-red-50/60 px-2 rounded-lg' : ''}`} data-testid={`issue-group-${g.rule}`}>
       <div className="flex items-start gap-3 min-w-0">
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ICON_BG[g.severity]}`}>{ICON[g.severity]}</div>
         <div className="min-w-0">
@@ -629,7 +693,9 @@ const GroupRow: React.FC<{
             {samples.map((f, i) => (
               <span key={i}>
                 {i > 0 && <span className="mx-2 text-slate-300">·</span>}
-                {g.changes ? (
+                {g.rule === 'id-repaired-trimmed' ? (
+                  <><Trimmed from={show(before(run, f))} kept={show(after(run, f))} /> → <span className="text-emerald-700 font-semibold">{show(after(run, f))}</span></>
+                ) : g.changes ? (
                   <><span className="line-through text-red-500">{show(before(run, f))}</span> → <span className="text-emerald-700 font-semibold">{show(after(run, f))}</span></>
                 ) : (
                   <span className="font-mono">{show(before(run, f))}</span>
@@ -638,7 +704,9 @@ const GroupRow: React.FC<{
             ))}
             {g.findings.length > SAMPLE_COUNT && '…'}
           </div>
-          {d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) && <div className="text-xs text-red-700 mt-1" data-testid={`reject-blocks-${g.rule}`}>⛔ {t.rejectBlocks}</div>}
+          {g.rule === 'id-repaired-trimmed' && <div className="text-xs text-amber-700 mt-1">{t.trimmedHint}</div>}
+          {g.rule === 'barcode-text' && onMapping && <button onClick={onMapping} className="text-xs text-indigo-700 underline mt-1" data-testid="to-mapping">{t.toMapping} ←</button>}
+          {d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) && <div className="text-xs text-red-700 mt-1" data-testid={`reject-blocks-${g.rule}`}>⛔ {g.rule === 'sku-duplicate' ? t.rejectBlocksDup : t.rejectBlocks}</div>}
         </div>
       </div>
       {g.severity === 'block' ? (
@@ -659,6 +727,14 @@ const GroupRow: React.FC<{
       )}
     </div>
   );
+};
+
+/** A repaired code with the part that was cut off highlighted (`6281011411021[/2]`). */
+const Trimmed: React.FC<{ from: string; kept: string }> = ({ from, kept }) => {
+  const i = from.indexOf(kept);
+  if (i < 0) return <span className="font-mono">{from}</span>;
+  const cut = (x: string) => x && <mark className="bg-amber-200 rounded px-0.5">{x}</mark>;
+  return <span className="font-mono" dir="ltr" data-testid="trimmed">{cut(from.slice(0, i))}{kept}{cut(from.slice(i + kept.length))}</span>;
 };
 
 const Seg: React.FC<{ on: boolean; onClick: () => void; id: string; children: React.ReactNode }> = ({ on, onClick, id, children }) => (

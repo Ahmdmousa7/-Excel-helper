@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  validateRows, normalizeBoolean, normalizeTax, hasInvalidIdChars, lossAlert, RULES, FIELDS, repairIdentifier, isValidGtin,
+  validateRows, normalizeBoolean, normalizeTax, hasInvalidIdChars, lossAlert, RULES, FIELDS, repairIdentifier, isValidGtin, repairIdentifierDetail, isBarcodeText, isNamelessName,
   type ValidationOptions,
 } from '../../../utils/core/validate';
 
@@ -113,8 +113,36 @@ describe('identifiers', () => {
     ], { repairs: true });
     expect(r.col('SKU')).toEqual(['6287019650934', '4895239139135', '6281011411021', 'S#1']);
     expect(r.col('Barcode')).toEqual(['', '', '', '']);
-    expect(r.rules).toEqual(['id-repaired', 'id-repaired', 'id-repaired', 'barcode-cleared', 'id-invalid-chars']);
+    // `21\`` held digits: it may have been part of the code, so it is asked apart.
+    expect(r.rules).toEqual(['id-repaired', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'id-invalid-chars']);
     expect(RULES['id-repaired'].severity).toBe('confirm');
+    expect(RULES['id-repaired-trimmed'].severity).toBe('confirm');
+  });
+
+  it('repairIdentifierDetail says what was cut off when it held letters or digits', () => {
+    expect(repairIdentifierDetail('[6281036002389]')).toEqual({ value: '6281036002389', trimmed: null });
+    expect(repairIdentifierDetail("'6281036002389")).toEqual({ value: '6281036002389', trimmed: null });
+    expect(repairIdentifierDetail(']C16287019650934')).toEqual({ value: '6287019650934', trimmed: null });
+    expect(repairIdentifierDetail('6281036002389|.')).toEqual({ value: '6281036002389', trimmed: null });
+    expect(repairIdentifierDetail('6281011411021/2')).toEqual({ value: '6281011411021', trimmed: '/2' });
+    expect(repairIdentifierDetail('6281011411021.1')).toEqual({ value: '6281011411021', trimmed: '.1' });
+    expect(repairIdentifierDetail('0.06281071111169')).toEqual({ value: '6281071111169', trimmed: '0.' });
+    expect(repairIdentifierDetail('S#1')).toBeNull();
+  });
+
+  it('words in the barcode column block instead of being cleared; an Arabic-keyboard scan is still cleared', async () => {
+    const cols = { Name: 'name', SKU: 'sku', Barcode: 'barcode' };
+    const r = await run(cols, [
+      ['عصير برتقال', 'A1', 'عصير (كبير)'], ['منتج حلو', 'A2', 'منتج/1'], ['C', 'A3', 'كرتون 12 حبة'], ['D', 'A4', 'اففحس:ظظلاشهي'],
+      ...[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((i) => [`P${i}`, `A${i}`, '6281036002389']),
+    ], { repairs: true });
+    expect(r.rules.filter((x) => x !== 'barcode-duplicate')).toEqual(['barcode-text', 'barcode-text', 'barcode-cleared']); // `كرتون 12 حبة` has only allowed characters: untouched
+    expect(r.col('Barcode').slice(0, 4)).toEqual(['عصير (كبير)', 'منتج/1', 'كرتون 12 حبة', '']);
+    expect(RULES['barcode-text'].severity).toBe('block');
+    // A column where words are common is a mapping mistake: every Arabic cell blocks.
+    const col = await run(cols, [['A', 'A1', 'شاي/1'], ['B', 'B1', 'قهوة:2'], ['C', 'C1', 'سكر.3'], ['D', 'D1', '6281036002389']], { repairs: true });
+    expect(col.rules).toEqual(['barcode-text', 'barcode-text', 'barcode-text']);
+    expect(isBarcodeText('اففحس:ظظ')).toBe(false);
   });
 
   it('a barcode that may be the client\'s own code is not removed', async () => {
@@ -138,10 +166,12 @@ describe('identifiers', () => {
     expect(isValidGtin('6281071111168')).toBe(false);
   });
 
-  it('an unnamed row with a SKU and a retail price goes up as "منتج بدون اسم"; without them it blocks', async () => {
-    const r = await run({ Name: 'name', SKU: 'sku', Price: 'retail_price' }, [['', 'A1', 5], ['', 'A2', ''], ['', '', 7]], { repairs: true });
-    expect(r.col('Name')).toEqual(['منتج بدون اسم', '', '']);
-    expect(r.rules).toEqual(['name-placeholder', 'name-empty', 'name-empty', 'sku-missing']);
+  it('an unnamed row with a SKU and a retail price above 0 goes up as "منتج بدون اسم – SKU"; otherwise it blocks', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Price: 'retail_price' }, [['', 'A1', 5], ['', 'A2', ''], ['', '', 7], ['', 'A4', 0], ['', 'A5', '3']], { repairs: true });
+    expect(r.col('Name')).toEqual(['منتج بدون اسم – A1', '', '', '', 'منتج بدون اسم – A5']);
+    expect(r.rules).toEqual(['name-placeholder', 'name-empty', 'name-empty', 'name-empty', 'name-placeholder', 'sku-missing']);
+    expect(isNamelessName('منتج بدون اسم – A1')).toBe(true);
+    expect(isNamelessName('منتج')).toBe(false);
     expect(RULES['name-placeholder'].severity).toBe('confirm');
   });
 

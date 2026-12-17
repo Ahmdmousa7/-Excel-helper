@@ -17,7 +17,7 @@ import JSZip from 'jszip';
 import type { LogEntry } from '../types';
 import type { ProductGroup } from '../utils/core/classify';
 import {
-  runChecks, finalRows, bySheetRow, cellMarks, groupFindings, readiness, decisionFor, issueReport, cellText, before, after,
+  runChecks, finalRows, bySheetRow, cellMarks, applyWeighted, countWeighted, countNameless, groupFindings, readiness, decisionFor, issueReport, cellText, before, after,
   type CheckRun,
 } from '../utils/core/review';
 import { planTax, taxMarks, type VatSources } from '../utils/core/tax';
@@ -64,6 +64,10 @@ export interface BuiltOutputs {
   vat?: string;
   /** Empty template rows left out of the sheet. */
   skipped?: number;
+  /** Products marked weighted (phase 5 warns when the client has a scale and this is 0). */
+  weighted?: number;
+  /** Products named "منتج بدون اسم – SKU" (listed in the Zoho note). */
+  nameless?: number;
 }
 
 const T = {
@@ -177,7 +181,7 @@ const OutputStep: React.FC<Props> = (p) => {
   const [pickedBranches, setPickedBranches] = useState<string[]>(() => [...branches]);
   // New branch names from the account (phase 5): all of them, by default.
   useEffect(() => { setPickedBranches([...branches]); }, [branches]);
-  const { edits, decisions } = p.review;
+  const { edits, decisions, weighted: weightedChoices } = p.review;
   const [ownRun, setOwnRun] = useState<CheckRun | null>(null);
   useEffect(() => {
     if (p.run) return;
@@ -194,13 +198,14 @@ const OutputStep: React.FC<Props> = (p) => {
   const built = useMemo(() => {
     if (!run) return null;
     const fin = finalRows(run, p.headers.length, decisions, edits);
-    const rows = bySheetRow(fin, p.rows.length);
+    const sheet = applyWeighted({ headers: p.headers, fields: p.fields, rows: bySheetRow(fin, p.rows.length) }, p.rows, weightedChoices, edits);
+    const { headers, fields, rows } = sheet;
     const marks = cellMarks(run, decisions, edits);
     const taxCols = [...(p.fields.tax ?? []), ...(p.fields.taxable ?? [])];
     const taxDecision = p.tax.decision?.kind === 'vat' ? { kind: 'vat' as const, number: p.tax.typed } : p.tax.decision;
     const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols), noProducts: p.tax.noProducts, lang: p.lang });
     const out = buildOutputs({
-      headers: p.headers, fields: p.fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
+      headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
       simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
     });
     // The platform's import API takes the Full template only (a Quick file is rejected as
@@ -208,7 +213,7 @@ const OutputStep: React.FC<Props> = (p) => {
     // to upload always use Full for simple products; the downloads keep the chosen template.
     const upload = out.files.some((f) => f.template.startsWith('quick'))
       ? buildOutputs({
-        headers: p.headers, fields: p.fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
+        headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
         simpleTemplate: 'full', lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
       }).files
       : out.files;
@@ -229,12 +234,12 @@ const OutputStep: React.FC<Props> = (p) => {
         if (ok && (f.rule === 'sku-missing' || f.rule === 'pack-sku-missing')) generated++;
       }
     }
-    return { ...out, upload, plan, checks, groups, stats: { auto, accepted, rejected, generated } };
-  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
+    return { ...out, upload, plan, checks, groups, weighted: countWeighted(sheet), nameless: countNameless(sheet), stats: { auto, accepted, rejected, generated } };
+  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, weightedChoices, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {
-    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0 });
+    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0, weighted: built.weighted, nameless: built.nameless });
     // onBuilt is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [built]);

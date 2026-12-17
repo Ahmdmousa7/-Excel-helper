@@ -20,7 +20,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, AlertTriangle, FileSpreadsheet, Save, RotateCcw, ShieldCheck, ArrowLeft, ArrowRight } from 'lucide-react';
 import type { FileData, LogEntry } from '../types';
 import type { Language } from '../utils/translations';
-import { getSheetData } from '../services/excelService';
+import { getSheetData, sheetFirstRow } from '../services/excelService';
 import { detectSource, type SourceMatch } from '../utils/core/source';
 import { readProductSheet, productRows, withSkuColumn } from '../utils/core/reader';
 import {
@@ -149,13 +149,15 @@ function buildSheet(workbook: unknown, name: string): SheetState {
   const raw = getSheetData(workbook, name, true) as unknown[][];
   const source = detectSource(name, raw);
   const sheet = readProductSheet(raw);
+  // Row numbers in the report and the note match Excel, even when the sheet does not start at row 1.
+  const first = sheetFirstRow(workbook, name);
   const saved = loadProfile(STORE, sheet.headers);
   // Column names learned from the user's corrections in earlier files (phase 7).
   const learned = aliasesFor(loadLearning(), sheet.headers) as Record<string, TargetField>;
   const autoMapping = mapColumns(sheet.headers, sheet.rows, { fromTemplate: source.source === 'rewaa-template', learned });
   const mapping = saved ? mapColumns(sheet.headers, sheet.rows, { saved }) : autoMapping;
   return {
-    name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow, sourceRows: sheet.sourceRows,
+    name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow, sourceRows: first ? sheet.sourceRows.map((r) => r + first) : sheet.sourceRows,
     mapping, autoMapping, included: source.source !== 'not-products' && sheet.rows.length > 0,
   };
 }
@@ -186,6 +188,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   /** Phase 3's latest check result, per sheet — phase 4 builds the files from it. */
   const [runs, setRuns] = useState<Record<number, CheckRun>>({});
   const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
+  // Phase 5 sent the user back to mark weighted products (the client has a scale).
+  const [openWeighted, setOpenWeighted] = useState(false);
   /** Phase 3 edits and decisions, per sheet. */
   const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
   // Phase 4 rebuilds the files whenever it opens; anything changed before it
@@ -372,6 +376,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           lang={lang}
           addLog={addLog}
           onBack={() => { setPhase(2); setStep('c'); }}
+          onMapping={() => { setPhase(2); setStep('b'); }}
+          openWeighted={openWeighted}
           onNext={() => setPhase(4)}
           onRun={(run) => setRuns((prev) => ({ ...prev, [activeSheet]: run }))}
           initialTab={reviewTab}
@@ -419,6 +425,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           onBusy={setBusy}
           onBack={() => setPhase(4)}
           onFixTax={() => { setReviewTab('c'); setPhase(3); }}
+          onWeighted={() => { setReviewTab('a'); setOpenWeighted(true); setPhase(3); }}
         />
         </div>
       )}

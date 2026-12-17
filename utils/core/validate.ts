@@ -79,13 +79,15 @@ export type Severity = 'auto' | 'confirm' | 'block';
 
 export const RULES = {
   'name-empty': { severity: 'block', en: 'Empty product name', ar: 'اسم المنتج فاضي' },
-  'name-placeholder': { severity: 'confirm', en: 'Empty name — written "منتج بدون اسم" (the row has a SKU and a retail price)', ar: 'اسم المنتج فاضي — كتبنا "منتج بدون اسم" (الصف فيه SKU وسعر بيع)' },
+  'name-placeholder': { severity: 'confirm', en: 'Empty name — written "منتج بدون اسم" + the SKU (the row has a SKU and a retail price above 0)', ar: 'اسم المنتج فاضي — كتبنا "منتج بدون اسم" + الـSKU (الصف فيه SKU وسعر بيع أكبر من 0)' },
   'name-line-break': { severity: 'auto', en: 'Line break in name', ar: 'سطر جديد داخل الاسم' },
   'name-hyphen-variable': { severity: 'auto', en: 'Hyphen in a variable product name', ar: 'شرطة في اسم منتج متعدد' },
   'id-normalized': { severity: 'auto', en: 'SKU/barcode written in plain ASCII digits', ar: 'رمز/باركود حُوّل لأرقام إنجليزية' },
   'id-lost-scientific': { severity: 'block', en: 'SKU/barcode stored as scientific notation — digits lost', ar: 'رمز/باركود بصيغة علمية وضاعت أرقامه' },
   'id-invalid-chars': { severity: 'block', en: 'Invalid characters in SKU/barcode', ar: 'رموز غير مسموحة في الرمز/الباركود' },
-  'id-repaired': { severity: 'confirm', en: 'SKU/barcode recovered (scanner prefix, keyboard layout or junk around it)', ar: 'رمز/باركود انصلح (بادئة الماسح أو لغة الكيبورد أو رموز زايدة)' },
+  'id-repaired': { severity: 'confirm', en: 'SKU/barcode recovered with confidence (only brackets, quotes, scanner prefix or keyboard layout)', ar: 'رمز/باركود انصلح بثقة (بس انشالت أقواس أو علامة أو بادئة الماسح أو لغة الكيبورد)' },
+  'id-repaired-trimmed': { severity: 'confirm', en: 'SKU/barcode recovered, but part of it was removed — check', ar: 'رمز/باركود انصلح بس انحذف جزء منه — تأكد' },
+  'barcode-text': { severity: 'block', en: 'Words in the barcode column — the column is probably mapped wrong', ar: 'كلام في عمود الباركود مو أكواد — يبدو إن العمود مربوط غلط' },
   'barcode-cleared': { severity: 'confirm', en: 'Unreadable barcode removed (barcode is optional)', ar: 'باركود غير مقروء انمسح (الباركود اختياري)' },
   'sku-missing': { severity: 'confirm', en: 'Missing SKU — generated', ar: 'SKU ناقص — تم توليده' },
   'pack-sku-missing': { severity: 'confirm', en: 'Missing pack SKU — generated', ar: 'SKU الحزمة ناقص — تم توليده' },
@@ -119,6 +121,12 @@ class CaselessSet extends Set<string> {
 
 /** The name given to a product the file left unnamed (see `name-placeholder`). */
 export const NAMELESS = 'منتج بدون اسم';
+
+/** The placeholder name with the row's SKU, so unnamed products stay apart: "منتج بدون اسم – A-17". */
+export const namelessName = (sku: string): string => (sku ? `${NAMELESS} – ${sku}` : NAMELESS);
+
+/** A name the tool wrote for an unnamed product (see `namelessName`). */
+export const isNamelessName = (name: unknown): boolean => typeof name === 'string' && name.startsWith(NAMELESS);
 
 // --- Single-value checks -----------------------------------------------------
 
@@ -190,6 +198,22 @@ export function isValidGtin(d: string): boolean {
  * Null when the value cannot be recovered with confidence.
  */
 export function repairIdentifier(id: string): string | null {
+  return repairIdentifierDetail(id)?.value ?? null;
+}
+
+export interface IdRepair {
+  value: string;
+  /**
+   * What was cut off when it held letters or digits (`/2`, `.1`, `0.0`) — it may
+   * have been a pack or option number. Null when only brackets, quotes, a
+   * scanner prefix or the keyboard layout changed.
+   */
+  trimmed: string | null;
+}
+
+/** `repairIdentifier`, saying whether part of the code was cut off. */
+export function repairIdentifierDetail(id: string): IdRepair | null {
+  const ok = (value: string): IdRepair => ({ value, trimmed: null });
   const s = id.trim();
   // Codes are short; a long cell is a description or a mistake, and capping it
   // keeps every check below cheap.
@@ -197,26 +221,29 @@ export function repairIdentifier(id: string): string | null {
   // `[6281036002389]`, `"6281036002389"`: a whole code wrapped in brackets or quotes.
   if (WRAP_OPEN.includes(s[0]) && WRAP_CLOSE.includes(s[s.length - 1]) && s.length > 2) {
     const inner = s.slice(1, -1).trim();
-    if (inner && !/[[\](){}"'«»“”]/.test(inner) && !hasInvalidIdChars(inner)) return inner;
+    if (inner && !/[[\](){}"'«»“”]/.test(inner) && !hasInvalidIdChars(inner)) return ok(inner);
   }
   // A stray quote or apostrophe on one side (Excel's "store as text" mark): `'6281036002389`.
   const unquoted = s.replace(/^['’‘"“”]+|['’‘"“”]+$/g, '').trim();
-  if (unquoted && unquoted !== s && !hasInvalidIdChars(unquoted)) return unquoted;
+  if (unquoted && unquoted !== s && !hasInvalidIdChars(unquoted)) return ok(unquoted);
   const aim = s.match(/^\][A-Za-z][0-9A-Za-z](.+)$/);
-  if (aim && !hasInvalidIdChars(aim[1])) return aim[1];
+  if (aim && !hasInvalidIdChars(aim[1])) return ok(aim[1]);
   // A French-layout scan types only symbols — no digit at all. The result must be
   // a real barcode, so a mixed value like `100&200` is never rewritten.
   const chars = [...s];
   if (chars.length >= 8 && chars.every((c) => c in AZERTY)) {
     const digits = chars.map((c) => AZERTY[c]).join('');
-    if (isValidGtin(digits)) return digits;
+    if (isValidGtin(digits)) return ok(digits);
   }
   // One valid barcode with a few stray symbols around it — not a description
   // that happens to hold a number, and not a cell listing several codes.
   if (/[A-Za-z؀-ۿ]/.test(s)) return null;
   const found = (s.match(/\d+/g) ?? []).filter((x) => isValidGtin(x.length === 14 && x[0] === '0' ? x.slice(1) : x));
   if (found.length !== 1 || s.length - found[0].length > 4) return null;
-  return found[0].length === 14 && found[0][0] === '0' ? found[0].slice(1) : found[0];
+  const value = found[0].length === 14 && found[0][0] === '0' ? found[0].slice(1) : found[0];
+  const i = s.indexOf(found[0]);
+  const junk = s.slice(0, i) + s.slice(i + found[0].length);
+  return { value, trimmed: /[0-9A-Za-z]/.test(junk) ? junk : null };
 }
 
 /** Cost above retail, both compared VAT-inclusive. Returns the compared values, or null. */
@@ -280,6 +307,44 @@ export interface ValidationResult {
 
 type Cell = { r: number; c: number };
 
+const ARABIC_WORD = /[\u0621-\u064A]{2,}/g;
+
+/**
+ * Words typed into a barcode cell (`عصير (كبير)`, `كرتون 12`, `منتج/1`), not
+ * an Arabic-keyboard scan (a scan has no spaces): Arabic words with a space
+ * between them, an Arabic word in closed brackets, or a word the row's name also has.
+ */
+export function isBarcodeText(id: string, name = ''): boolean {
+  const words = id.match(ARABIC_WORD) ?? [];
+  if (!words.length) return false;
+  // A space between words (a scan has none; a line break is several codes in one cell).
+  if (/[\u0621-\u064A] +\S| +[\u0621-\u064A]/.test(id.trim())) return true;
+  // An Arabic word inside closed brackets: `عصير (كبير)`.
+  if (/\([^()]*[\u0621-\u064A]{2,}[^()]*\)|\[[^[\]]*[\u0621-\u064A]{2,}[^[\]]*\]/.test(id)) return true;
+  return words.some((w) => w.length >= 3 && name.includes(w));
+}
+
+/**
+ * Barcode columns where Arabic words are common (a third of the filled cells,
+ * at least 3): the column is a name or description mapped as the barcode.
+ */
+function barcodeTextColumns(rows: readonly (readonly unknown[])[], mapping: Readonly<Record<string, readonly number[] | undefined>>, skip?: ReadonlySet<number>): Set<number> {
+  const out = new Set<number>();
+  const cols = Object.entries(mapping).filter(([k]) => k === 'barcode' || /^pack_\d+_barcode$/.test(k)).flatMap(([, v]) => v ?? []);
+  for (const c of cols) {
+    let filled = 0, words = 0;
+    rows.forEach((row, r) => {
+      if (skip?.has(r)) return;
+      const v = str(row[c]);
+      if (!v) return;
+      filled++;
+      if (/[\u0621-\u064A]{2,}/.test(v)) words++;
+    });
+    if (words >= 3 && words * 3 >= filled) out.add(c);
+  }
+  return out;
+}
+
 const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v).trim());
 
 /**
@@ -314,6 +379,8 @@ export async function validateRows(
     findings.push({ rowIndex: r, colIndex: c, rule });
   };
 
+  const textColumns = opts.repairs ? barcodeTextColumns(newRows, mapping, opts.skipRows) : new Set<number>();
+
   for (let r = 0; r < newRows.length; r++) {
     if (opts.skipRows?.has(r)) continue;
     const row = newRows[r];
@@ -338,12 +405,13 @@ export async function validateRows(
 
         if (field.key === 'name') {
           if (!strVal) {
-            // The user's rule: a row with a SKU and a retail price is a product —
-            // it goes up as "منتج بدون اسم" and is listed in the report. Without
-            // them there is nothing to go on: the row blocks.
-            if (opts.repairs && getVal('sku') && parseLocaleNumber(getVal('retail_price')) !== null) {
-              row[cIdx] = NAMELESS;
-              act(r, cIdx, 'name-placeholder', `Empty Name — set to ${NAMELESS}`);
+            // The user's rule: a row with a SKU and a retail price above 0 is a
+            // product — it goes up as "منتج بدون اسم – <SKU>" and is listed in the
+            // report. Without them there is nothing to go on: the row blocks.
+            const sku = identifierText(getVal('sku'));
+            if (opts.repairs && sku && (parseLocaleNumber(getVal('retail_price')) ?? 0) > 0) {
+              row[cIdx] = namelessName(sku);
+              act(r, cIdx, 'name-placeholder', `Empty Name — set to ${row[cIdx]}`);
             } else fail(cIdx, 'name-empty', `[${header}]: Empty Name`);
             continue;
           }
@@ -385,13 +453,20 @@ export async function validateRows(
           }
 
           if (hasInvalidIdChars(strVal)) {
-            const fixed = repairIdentifier(strVal);
+            const repair = repairIdentifierDetail(strVal);
+            const fixed = repair?.value;
+            const isBarcode = field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'));
+            if (opts.repairs && isBarcode && !fixed && ((textColumns.has(cIdx) && /[\u0621-\u064A]{2,}/.test(strVal)) || isBarcodeText(strVal, getVal('name')))) {
+              fail(cIdx, 'barcode-text', `[${header}]: Words, not a barcode — check the column mapping`);
+              continue;
+            }
             if (fixed && !opts.repairs) {
               fail(cIdx, 'id-invalid-chars', `[${header}]: Invalid characters (suggested: ${fixed})`);
             } else if (fixed) {
               row[cIdx] = fixed;
               strVal = fixed;
-              act(r, cIdx, 'id-repaired', `Recovered ${field.label}`);
+              if (repair.trimmed) act(r, cIdx, 'id-repaired-trimmed', `Recovered ${field.label} (removed "${repair.trimmed}")`);
+              else act(r, cIdx, 'id-repaired', `Recovered ${field.label}`);
             } else if (opts.repairs && (field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'))) && isKeyboardGarbage(strVal)) {
               row[cIdx] = '';
               act(r, cIdx, 'barcode-cleared', `Removed Unreadable ${field.label}`);

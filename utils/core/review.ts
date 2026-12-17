@@ -15,7 +15,7 @@
  */
 import { identifierText } from './numbers';
 import { removeLineBreaks, variableSafeName } from './text';
-import { FIELDS, NAMELESS, RULES, repairIdentifier, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
+import { FIELDS, RULES, isNamelessName, normalizeBoolean, repairIdentifier, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
 
 type Rows = readonly (readonly unknown[])[];
 type FieldIndex = Readonly<Record<string, readonly number[] | undefined>>;
@@ -150,7 +150,7 @@ export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
  * is ready. `boolean-x` is answered by choosing yes/no for the column (an edit).
  */
 export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
-  'name-placeholder', 'id-repaired', 'barcode-cleared', 'sku-missing', 'pack-sku-missing',
+  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-missing', 'pack-sku-missing',
   'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
 ]);
 
@@ -171,8 +171,8 @@ export function decisionFor(d: Decisions, rule: RuleId, row: number): Decision {
  * with more than one fix are names (line break + hyphen) and identifiers
  * (digits normalised + generated/suffixed).
  */
-function partialValue(original: unknown, kept: ReadonlySet<RuleId>): unknown {
-  if (kept.has('name-placeholder')) return NAMELESS;
+function partialValue(original: unknown, fixed: unknown, kept: ReadonlySet<RuleId>): unknown {
+  if (kept.has('name-placeholder')) return fixed;
   if (kept.has('barcode-cleared')) return '';
   if (kept.has('name-line-break') || kept.has('name-hyphen-variable')) {
     let v = cellText(original);
@@ -180,7 +180,7 @@ function partialValue(original: unknown, kept: ReadonlySet<RuleId>): unknown {
     if (kept.has('name-hyphen-variable')) v = variableSafeName(v);
     return v;
   }
-  if (kept.has('id-repaired')) {
+  if (kept.has('id-repaired') || kept.has('id-repaired-trimmed')) {
     const text = identifierText(original);
     return repairIdentifier(text) ?? text;
   }
@@ -208,7 +208,7 @@ export function finalRows(run: CheckRun, width: number, decisions: Decisions, ed
     const kept = new Set(findings.filter((f) => decisionFor(decisions, f.rule, f.rowIndex) === 'accept').map((f) => f.rule));
     if (kept.size === findings.length) continue;
     const [r, c] = k.split(':').map(Number);
-    rows[r][c] = kept.size === 0 ? run.input[r][c] : partialValue(run.input[r][c], kept);
+    rows[r][c] = kept.size === 0 ? run.input[r][c] : partialValue(run.input[r][c], run.result.rows[r][c], kept);
   }
   const deleted = new Set(edits.deleted);
   const out: FinalRows = { rows: [], source: [] };
@@ -235,9 +235,10 @@ export interface Readiness {
 
 /**
  * Fixes that replaced a blocking problem: undoing one brings the problem back
- * (an empty name, a code with invalid characters), so a rejected one blocks.
+ * (an empty name, a code with invalid characters, two products with one SKU —
+ * the platform rejects the second), so a rejected one blocks.
  */
-export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'barcode-cleared']);
+export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-duplicate']);
 
 /** Findings whose fix was rejected and which therefore block (see `BLOCKS_WHEN_REJECTED`). */
 export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decisions): number {
@@ -303,4 +304,60 @@ export function cellMarks(run: CheckRun, decisions: Decisions, edits: ReviewEdit
     else if (!marks.has(k)) marks.set(k, 'fix');
   }
   return marks;
+}
+
+// --- Weighted by category (phase 3) ------------------------------------------------
+
+/** Phase 3's quick "weighted?" answer per category (category text → yes/no). */
+export type WeightedChoices = Readonly<Record<string, 'yes' | 'no'>>;
+
+export interface WeightedSheet {
+  headers: string[];
+  fields: Record<string, number[]>;
+  rows: (unknown[] | null)[];
+}
+
+/**
+ * Puts the weighted-by-category answers in the rows for the output files: in
+ * the mapped "weighted" column, or in a "Weighted" column added at the end.
+ * A row the user edited in that column keeps its own value.
+ */
+export function applyWeighted(
+  sheet: WeightedSheet,
+  source: readonly (readonly unknown[])[],
+  choices: WeightedChoices | undefined,
+  edits: ReviewEdits = NO_EDITS,
+): WeightedSheet {
+  const catCol = sheet.fields.category?.[0];
+  if (!choices || catCol === undefined || !Object.keys(choices).length) return sheet;
+  let { headers, fields } = sheet;
+  let col = fields.weighted?.[0];
+  if (col === undefined) {
+    col = headers.length;
+    headers = [...headers, 'Weighted'];
+    fields = { ...fields, weighted: [col] };
+  }
+  const rows = sheet.rows.map((row, r) => {
+    if (!row) return row;
+    const pick = choices[cellText(source[r]?.[catCol]).trim()];
+    if (!pick || edits.cells[cellKey(r, col!)] !== undefined) return row;
+    const next = [...row];
+    next[col!] = pick;
+    return next;
+  });
+  return { headers, fields, rows };
+}
+
+/** Products named by the tool ("منتج بدون اسم – SKU") in the rows for the output files. */
+export function countNameless(sheet: WeightedSheet): number {
+  const col = sheet.fields.name?.[0];
+  if (col === undefined) return 0;
+  return sheet.rows.filter((row) => row && isNamelessName(row[col])).length;
+}
+
+/** Products marked weighted in the rows for the output files. */
+export function countWeighted(sheet: WeightedSheet): number {
+  const col = sheet.fields.weighted?.[0];
+  if (col === undefined) return 0;
+  return sheet.rows.filter((row) => row && normalizeBoolean(row[col]) === 'yes').length;
 }

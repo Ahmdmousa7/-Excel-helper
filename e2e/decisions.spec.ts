@@ -69,3 +69,51 @@ test('a damaged file is reported above the picker', async ({ app, page }) => {
   await expect(page.getByTestId('load-error')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('load-error')).toContainText('broken.xlsx');
 });
+
+function stabilize2Workbook(): Buffer {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['Product Name', 'SKU', 'Barcode', 'Retail Price', 'Category'],
+    ['', 'N-1', '', 5, 'Bakery'],                        // unnamed, price > 0: "منتج بدون اسم – N-1"
+    ['', 'N-2', '', 0, 'Bakery'],                        // unnamed, price 0: blocks
+    ['Tea', 'D-1', '6281011411021/2', 4, 'Drinks'],      // part of the barcode cut off: asked apart
+    ['Milk', 'D-1', '', 6, 'Drinks'],                    // duplicate SKU
+    ['عصير برتقال', 'J-1', 'عصير (كبير)', 7, 'Drinks'],  // words in the barcode column: blocks
+    ['Kunafa', 'K-1', '', 30, 'Sweets by kg'],
+  ]), 'Products');
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+}
+
+test('unnamed products carry the SKU, cut-off codes and words in barcodes are shown, rejected duplicates block, weighted by category', async ({ app, page }) => {
+  test.setTimeout(120_000);
+  await app.goto();
+  await app.openToolMatching(/Auto Import/);
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'stabilize2-demo.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: stabilize2Workbook(),
+  });
+  await expect(page.getByTestId('auto-import')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('step-c').click();
+  await page.getByTestId('to-phase-3').click();
+
+  await expect(page.getByTestId('issue-group-name-placeholder')).toContainText('منتج بدون اسم – N-1');
+  await expect(page.getByTestId('issue-group-name-empty')).toBeVisible();
+  await expect(page.getByTestId('trimmed').first()).toContainText('/2');
+  await expect(page.getByTestId('trimmed').first().locator('mark')).toHaveText('/2');
+  await expect(page.getByTestId('issue-group-barcode-text')).toBeVisible();
+  await expect(page.getByTestId('to-mapping')).toBeVisible();
+
+  await page.getByTestId('decide-sku-duplicate-reject').click();
+  await expect(page.getByTestId('reject-blocks-sku-duplicate')).toBeVisible();
+
+  const card = page.getByTestId('weighted-card');
+  await card.locator('summary').click();
+  const kunafa = card.locator('tr', { hasText: 'Sweets by kg' });
+  await kunafa.locator('[data-testid$="-yes"]').click();
+  await expect(kunafa.locator('[data-testid$="-yes"]')).toHaveClass(/bg-indigo-600/);
+
+  // Words in the barcode column: back to the column mapping.
+  await page.getByTestId('to-mapping').click();
+  await expect(page.getByTestId('map-select-0')).toBeVisible();
+});
