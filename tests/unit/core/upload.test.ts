@@ -272,3 +272,24 @@ describe('renumberGenerated — suffixed duplicates', () => {
     expect(sku).not.toContain('X-1');
   });
 });
+
+describe('renumberGenerated — the same file uploaded again', () => {
+  it('keeps a generated code that the account has under the same product name', async () => {
+    const s: unknown[][] = [['شاي', '', '', 5, 'مشروبات']];
+    const groups = classifyProducts(s, fields).groups;
+    const run = await runChecks({ rows: s, headers, fields });
+    const rows = bySheetRow(finalRows(run, headers.length, NO_DECISIONS), s.length);
+    const built = buildOutputs({ headers, fields, rows, groups, marks: cellMarks(run, NO_DECISIONS) }).files;
+    expect(renumberGenerated(built, [{ sku: 'Rewaa-1', name: 'شاي' }]).renamed).toBe(0);
+    expect(renumberGenerated(built, [{ sku: 'Rewaa-1', name: 'قهوة' }]).renamed).toBe(1);
+  });
+});
+
+describe('matchExisting — price noise', () => {
+  it('a price stored as 5.00000001 is not a change; 5.01 is', async () => {
+    const f = await files();
+    const at = (price: number) => matchExisting(f, [{ sku: 'T-1', name: 'شاي كرك', price }])[0].diffs;
+    expect(at(5.00000001)).not.toContain('price');
+    expect(at(5.01)).toContain('price');
+  });
+});

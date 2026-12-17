@@ -74,6 +74,14 @@ const sameName = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLower
 export function renumberGenerated(files: readonly OutputFile[], account: readonly AccountProduct[]): { files: OutputFile[]; renamed: number } {
   const inAccount = new Set(account.map((a) => skuKey(a.sku)).filter(Boolean));
   if (!inAccount.size) return { files: [...files], renamed: 0 };
+  const bySku = new Map<string, AccountProduct>();
+  for (const a of account) { const k = skuKey(a.sku); if (k && !bySku.has(k)) bySku.set(k, a); }
+  // The same code under the same name is the same product (the file uploaded
+  // before): it stays, and the existing-product decision handles it.
+  const sameProduct = (sku: string, name: string) => {
+    const hit = bySku.get(skuKey(sku));
+    return !!hit && !!name && [hit.name, ...(hit.altNames ?? [])].some((x) => sameName(name, x));
+  };
   // A product's own SKU columns (product, variant, packs) — not composite ingredient
   // references (`Product1 SKU`): those point at other products and follow them.
   const skuCols = (f: OutputFile) => {
@@ -94,10 +102,12 @@ export function renumberGenerated(files: readonly OutputFile[], account: readonl
     }
   };
   for (const f of files) {
+    const cName = fieldColumn(f, 'name');
     for (const c of skuCols(f)) {
       f.rows.forEach((row, r) => {
         const v = text(row[c]);
         if (f.marks[r]?.[c] !== 'gen' || !v || renamed.has(v) || !inAccount.has(skuKey(v))) return;
+        if (cName !== undefined && sameProduct(v, text(row[cName]))) return;
         renamed.set(v, fresh(v));
       });
     }
@@ -136,7 +146,8 @@ export function matchExisting(files: readonly OutputFile[], account: readonly Ac
       const accountBarcode = text(hit.barcode);
       const diffs: ExistingDiff[] = [];
       if (fileName && ![hit.name, ...(hit.altNames ?? [])].some((x) => sameName(fileName, x))) diffs.push('name');
-      if (filePrice !== null && accountPrice !== null && Math.abs(filePrice - accountPrice) > 1e-9) diffs.push('price');
+      // Half a halala: the platform keeps prices like 25.00000001, which are not a change.
+      if (filePrice !== null && accountPrice !== null && Math.abs(filePrice - accountPrice) >= 0.005) diffs.push('price');
       if (fileBarcode && accountBarcode && identifierKey(fileBarcode) !== identifierKey(accountBarcode)) diffs.push('barcode');
       out.push({
         sku, kind: f.kind, fileRow: r, fileName, accountName: hit.name, filePrice, accountPrice,
