@@ -15,7 +15,7 @@ import * as XLSX from 'xlsx';
 import type { LogEntry } from '../types';
 import { RULES, type RuleId, type Severity } from '../utils/core/validate';
 import {
-  runChecks, groupFindings, readiness, decisionFor, issueReport, cellKey, cellText, before, after,
+  runChecks, groupFindings, readiness, decisionFor, issueReport, BLOCKS_WHEN_REJECTED, cellKey, cellText, before, after,
   type CheckRun, type Decisions, type ReviewEdits, type IssueGroup, type Decision,
 } from '../utils/core/review';
 import { planTax, summarizeTaxColumn, taxMarks, knownVat, isValidVatNumber, type TaxDecision, type VatSources } from '../utils/core/tax';
@@ -78,7 +78,7 @@ const T = {
     byType: 'المشاكل حسب النوع', acceptSafe: 'اقبل كل الآمن', report: 'تقرير Excel',
     sec: { block: 'لازم تصلحها أنت', confirm: 'إصلاح يحتاج موافقتك', auto: 'إصلاح تلقائي (آمن — ما يغيّر المعنى)' } as Record<Severity, string>,
     nRows: (n: number) => `${n} صف`, fixHere: 'صلّحها هنا ←', accept: 'اقبل', reject: 'ارفض', view: 'عرض', ignore: 'تجاهل',
-    applied: 'مطبّق', undo: 'تراجع', empty: '(فاضي)', checking: 'جاري الفحص…', noIssues: 'ما فيه أي مشكلة — الملف نظيف ✓',
+    rejectBlocks: 'رفضت الإصلاح — القيمة الأصلية ما تنرفع: صلّحها بنفسك أو احذف الصف', applied: 'مطبّق', undo: 'تراجع', empty: '(فاضي)', checking: 'جاري الفحص…', noIssues: 'ما فيه أي مشكلة — الملف نظيف ✓',
     next: 'التالي: الضريبة', backPhase: 'رجوع للتقسيم', backSummary: 'رجوع للملخص', back: 'رجوع',
     row: 'الصف', name: 'اسم المنتج', price: 'السعر', category: 'التصنيف', value: 'القيمة', beforeCol: 'قبل', afterCol: 'بعد',
     del: 'احذف الصف', restore: 'استرجع', fixed: 'صلّح ✓', deleted: 'محذوف', typeHere: 'اكتب هنا…', more: (n: number) => `+ ${n} صف آخر`,
@@ -109,7 +109,7 @@ const T = {
     byType: 'Issues by type', acceptSafe: 'Accept all safe', report: 'Excel report',
     sec: { block: 'You must fix', confirm: 'Fixes that need your OK', auto: 'Automatic fixes (safe — meaning unchanged)' } as Record<Severity, string>,
     nRows: (n: number) => `${n} row(s)`, fixHere: 'Fix here →', accept: 'Accept', reject: 'Reject', view: 'View', ignore: 'Ignore',
-    applied: 'Applied', undo: 'Undo', empty: '(empty)', checking: 'Checking…', noIssues: 'No issues — the file is clean ✓',
+    rejectBlocks: 'Fix rejected — the original value cannot be uploaded: correct it yourself or delete the row', applied: 'Applied', undo: 'Undo', empty: '(empty)', checking: 'Checking…', noIssues: 'No issues — the file is clean ✓',
     next: 'Next: tax', backPhase: 'Back to grouping', backSummary: 'Back to summary', back: 'Back',
     row: 'Row', name: 'Product name', price: 'Price', category: 'Category', value: 'Value', beforeCol: 'Before', afterCol: 'After',
     del: 'Delete row', restore: 'Restore', fixed: 'Fixed ✓', deleted: 'Deleted', typeHere: 'Type here…', more: (n: number) => `+ ${n} more row(s)`,
@@ -213,7 +213,7 @@ const ReviewStep: React.FC<Props> = (p) => {
   });
 
   const groups = useMemo(() => (run ? groupFindings(run) : []), [run]);
-  const ready = readiness(groups, p.rows.length, edits);
+  const ready = readiness(groups, p.rows.length, edits, decisions);
 
   const taxCols = useMemo(() => [...(p.fields.tax ?? []), ...(p.fields.taxable ?? [])], [p.fields]);
   const marks = useMemo(() => taxMarks(p.rows, taxCols), [p.rows, taxCols]);
@@ -544,6 +544,7 @@ const GroupRow: React.FC<{
             ))}
             {g.findings.length > SAMPLE_COUNT && '…'}
           </div>
+          {d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) && <div className="text-xs text-red-700 mt-1" data-testid={`reject-blocks-${g.rule}`}>⛔ {t.rejectBlocks}</div>}
         </div>
       </div>
       {g.severity === 'block' ? (

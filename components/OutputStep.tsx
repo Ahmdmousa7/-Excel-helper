@@ -209,7 +209,7 @@ const OutputStep: React.FC<Props> = (p) => {
       }).files
       : out.files;
     const groups = groupFindings(run);
-    const blocking = readiness(groups, p.rows.length, edits).block;
+    const blocking = readiness(groups, p.rows.length, edits, decisions).block;
     const checks = checkOutputs(out.files, { taxReady: plan.ready, phase3Blocking: blocking });
     // What changed.
     let auto = 0; let accepted = 0; let rejected = 0; let generated = 0;

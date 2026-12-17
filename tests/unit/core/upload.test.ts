@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildOutputs, fieldColumn } from '../../../utils/core/output';
-import { bySheetRow, finalRows, runChecks, NO_DECISIONS } from '../../../utils/core/review';
+import { bySheetRow, cellMarks, finalRows, runChecks, NO_DECISIONS } from '../../../utils/core/review';
 import { classifyProducts } from '../../../utils/core/classify';
 import {
-  arStamp, existingReport, matchExisting, noteTitle, planUpload, shouldFlag, suggestFix, withoutRows, zohoNote,
+  arStamp, existingReport, matchExisting, renumberGenerated, noteTitle, planUpload, shouldFlag, suggestFix, withoutRows, zohoNote,
   NO_CHOICES, type UploadResult,
 } from '../../../utils/core/upload';
 
@@ -224,5 +224,22 @@ describe('noteTitle', () => {
   it('counts an update-only run as a products run', () => {
     expect(noteTitle({ tax: undefined, products: undefined, existing: { count: 20, action: 'update' } })).toBe('رفع المنتجات');
     expect(noteTitle({ tax: undefined, products: undefined, existing: { count: 20, action: 'skip' } })).toBe('إعداد الضريبة');
+  });
+});
+
+describe('renumberGenerated', () => {
+  it('gives a generated SKU that the account already uses a free code, everywhere it appears', async () => {
+    const s: unknown[][] = [['شاي', '', '', 5, 'مشروبات'], ['قهوة', 'Rewaa-2', '', 9, 'مشروبات']];
+    const groups = classifyProducts(s, fields).groups;
+    const run = await runChecks({ rows: s, headers, fields });
+    const rows = bySheetRow(finalRows(run, headers.length, NO_DECISIONS), s.length);
+    const built = buildOutputs({ headers, fields, rows, groups, marks: cellMarks(run, NO_DECISIONS) }).files;
+    const sku = (fs: typeof built) => fs.flatMap((x) => x.rows.map((r) => r[fieldColumn(x, 'sku')!]));
+    expect(sku(built)).toContain('Rewaa-1');
+    const out = renumberGenerated(built, [{ sku: 'rewaa-1', name: 'منتج قديم' }, { sku: 'Rewaa-3', name: 'آخر' }]);
+    expect(out.renamed).toBe(1);
+    expect(sku(out.files)).toEqual(expect.arrayContaining(['Rewaa-4', 'Rewaa-2']));
+    expect(sku(out.files)).not.toContain('Rewaa-1');
+    expect(renumberGenerated(built, [{ sku: 'X', name: 'x' }]).renamed).toBe(0);
   });
 });

@@ -52,7 +52,14 @@ export function withSkuColumn<F extends Readonly<Record<string, readonly number[
 }
 
 /**
- * The rows that are products: something in the name, SKU or barcode column.
+ * Columns that make a row part of a product: its identity (name, SKU, barcode)
+ * or its place in a variable / pack / composite product. A Salla `خيار` row has
+ * only an option value, and it is a variant, not template filler.
+ */
+const ROW_FIELD = /^(name|name_en|sku|barcode|variant_name|parent_name|row_type|option\d+_value|pack\d+_(sku|barcode)|ingredient\d+_sku)$/;
+
+/**
+ * The rows that are products: something in an identity or structure column (`ROW_FIELD`).
  * Measured on real task files: templates come with ~1,000 pre-filled rows
  * (tax, price 0, yes/no, a category) and no product — 64,000 rows across the
  * files were blocked as "empty name". Those rows are skipped, not reported.
@@ -65,7 +72,7 @@ export function productRows(
   sourceRows: readonly number[],
   fields: Readonly<Record<string, readonly number[] | undefined>>,
 ): { rows: unknown[][]; sourceRows: number[]; skipped: number } {
-  const cols = [...(fields.name ?? []), ...(fields.sku ?? []), ...(fields.barcode ?? [])];
+  const cols = Object.entries(fields).filter(([k]) => ROW_FIELD.test(k)).flatMap(([, c]) => c ?? []);
   const all = { rows: rows as unknown[][], sourceRows: [...sourceRows], skipped: 0 };
   if (!cols.length) return all;
   const keep = rows.map((row, i) => i).filter((i) => cols.some((c) => !isBlank(rows[i][c])));
@@ -102,10 +109,12 @@ export function findHeaderRow(rows: readonly (readonly unknown[])[], scanRows = 
  * (`Text | required`, `Number`, `list yes no Default yes`) — found as the first
  * "product" in 170 real sheets. Most of its filled cells are such hints.
  */
+const TYPE_HINT = /^((text|number|date)(\s*[|(,:].*)?|list\s+(yes|no)\b.*|sku from\b.*)$/is;
+
 export function isTypeHintRow(row: readonly unknown[] | undefined): boolean {
   const filled = (row ?? []).filter((v) => !isBlank(v)).map((v) => String(v).trim());
   if (filled.length < 3) return false;
-  const hints = filled.filter((v) => /^(text|number|date|list\b|sku from\b)/i.test(v)).length;
+  const hints = filled.filter((v) => TYPE_HINT.test(v)).length;
   return hints >= filled.length * 0.6;
 }
 

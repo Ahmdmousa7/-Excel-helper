@@ -171,3 +171,23 @@ describe('tax', () => {
 describe('NO_EDITS', () => {
   it('is empty', () => expect(NO_EDITS).toEqual({ cells: {}, deleted: [] }));
 });
+
+describe('rejecting a fix that replaced a block (review findings)', () => {
+  const h = ['Name', 'SKU', 'Price'];
+  const f = { name: [0], sku: [1], retail_price: [2] };
+  const rej = (rule: string, row: number) => ({ rules: {}, rows: { [`${rule}:${row}`]: 'reject' as const } });
+
+  it('a rejected placeholder name or repaired code blocks the sheet', async () => {
+    const run = await runChecks({ rows: [['', 'A1', 5], ['Tea', "'6281036002389", 7]], headers: h, fields: f });
+    const groups = groupFindings(run);
+    expect(readiness(groups, 2).ready).toBe(true);
+    expect(readiness(groups, 2, NO_EDITS, rej('name-placeholder', 0)).ready).toBe(false);
+    expect(readiness(groups, 2, NO_EDITS, rej('id-repaired', 1)).block).toBe(1);
+  });
+
+  it('rejecting a later fix keeps the repaired code', async () => {
+    const run = await runChecks({ rows: [['A', 'B1', 5], ['B', '[B1]', 6]], headers: h, fields: f });
+    const fin = finalRows(run, h.length, rej('sku-duplicate', 1));
+    expect(fin.rows[1][1]).toBe('B1');
+  });
+});

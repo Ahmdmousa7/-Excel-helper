@@ -110,13 +110,17 @@ export function usedRange(worksheet: any): string {
   for (const key of Object.keys(worksheet)) {
     if (key[0] === '!') continue;
     const cell = worksheet[key];
-    if (!cell || cell.t === 'z' || (cell.v === undefined && cell.f === undefined)) continue;
+    // Formatting only, or an empty string with no formula: not data.
+    if (!cell || cell.t === 'z' || ((cell.v === undefined || cell.v === '') && cell.f === undefined)) continue;
     const at = XLSX.utils.decode_cell(key);
     if (at.r > maxR) maxR = at.r;
     if (at.c > maxC) maxC = at.c;
     any = true;
   }
-  if (!any) return ref;
+  // A dense sheet keeps its cells in `!data`, not as keys: keep its range. A
+  // sheet whose cells are all formatting holds nothing — read just its first cell,
+  // not the million rows its declared range may span.
+  if (!any) return worksheet['!data'] ? ref : XLSX.utils.encode_cell(range.s);
   return XLSX.utils.encode_range({ s: range.s, e: { r: Math.min(maxR, range.e.r), c: Math.min(maxC, range.e.c) } });
 }
 

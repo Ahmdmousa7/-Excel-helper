@@ -180,8 +180,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
   /** Phase 3 edits and decisions, per sheet. */
   const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
-  /** A new mapping can change which rows are products: phase 3's row-based edits start over. */
-  const dropReview = (i: number) => setReviews((prev) => { const next = { ...prev }; delete next[i]; return next; });
+  /** A new mapping can change which rows are products and whether a SKU column is added: phase 3's row-based edits start over, and files built from the old rows are dropped. */
+  const dropReview = (i: number) => { setReviews((prev) => { const next = { ...prev }; delete next[i]; return next; }); setOutputs(null); };
   const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
   /** A recipe file found in the workbook (phase 6) and whether its path is open. */
   const [recipes, setRecipes] = useState<RecipeFile | null>(null);

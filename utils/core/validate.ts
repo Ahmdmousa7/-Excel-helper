@@ -155,6 +155,10 @@ export function isKeyboardGarbage(id: string): boolean {
   return /[؀-ۿ]/.test(id) && hasInvalidIdChars(id.replace(/[؀-ۿ]/g, ''));
 }
 
+const MAX_REPAIR_LENGTH = 64;
+const WRAP_OPEN = '[({"\'«“';
+const WRAP_CLOSE = '])}"\'»”';
+
 /** EAN-8 / UPC-A / EAN-13 / GTIN-14 with a correct check digit. */
 export function isValidGtin(d: string): boolean {
   if (!/^\d+$/.test(d) || ![8, 12, 13, 14].includes(d.length)) return false;
@@ -173,14 +177,25 @@ export function isValidGtin(d: string): boolean {
  */
 export function repairIdentifier(id: string): string | null {
   const s = id.trim();
+  // Codes are short; a long cell is a description or a mistake, and capping it
+  // keeps every check below cheap.
+  if (s.length > MAX_REPAIR_LENGTH) return null;
   // `[6281036002389]`, `"6281036002389"`: a whole code wrapped in brackets or quotes.
-  const wrapped = s.match(/^[[({"'«“]\s*([^[\](){}"'«»“”]+?)\s*[\])}"'»”]$/);
-  if (wrapped && !hasInvalidIdChars(wrapped[1])) return wrapped[1];
+  if (WRAP_OPEN.includes(s[0]) && WRAP_CLOSE.includes(s[s.length - 1]) && s.length > 2) {
+    const inner = s.slice(1, -1).trim();
+    if (inner && !/[[\](){}"'«»“”]/.test(inner) && !hasInvalidIdChars(inner)) return inner;
+  }
+  // A stray quote or apostrophe on one side (Excel's "store as text" mark): `'6281036002389`.
+  const unquoted = s.replace(/^['’‘"“”]+|['’‘"“”]+$/g, '').trim();
+  if (unquoted && unquoted !== s && !hasInvalidIdChars(unquoted)) return unquoted;
   const aim = s.match(/^\][A-Za-z][0-9A-Za-z](.+)$/);
   if (aim && !hasInvalidIdChars(aim[1])) return aim[1];
+  // A French-layout scan types only symbols — no digit at all. The result must be
+  // a real barcode, so a mixed value like `100&200` is never rewritten.
   const chars = [...s];
-  if (chars.length >= 6 && chars.every((c) => c in AZERTY || /\d/.test(c)) && chars.some((c) => c in AZERTY && c !== '-' && c !== '_')) {
-    return chars.map((c) => AZERTY[c] ?? c).join('');
+  if (chars.length >= 8 && chars.every((c) => c in AZERTY)) {
+    const digits = chars.map((c) => AZERTY[c]).join('');
+    if (isValidGtin(digits)) return digits;
   }
   // One valid barcode with a few stray symbols around it — not a description
   // that happens to hold a number, and not a cell listing several codes.
@@ -377,7 +392,7 @@ export async function validateRows(
           if (num === null) {
             // "5 حبة": flagged on its own and still blocks (the user's rule) — the
             // unit may mean a pack, so the number alone is not taken.
-            if (/^[\d٠-٩.,٫٬]+\s*[A-Za-z\u0600-\u06FF]+\.?$/.test(strVal.trim())) fail(cIdx, 'number-with-unit', `[${header}]: Number with a unit`);
+            if (/^[\d٠-٩.,٫٬]+\s*[A-Za-z\u0621-\u064A]+\.?$/.test(strVal.trim())) fail(cIdx, 'number-with-unit', `[${header}]: Number with a unit`);
             else fail(cIdx, 'number-invalid', `[${header}]: Not a number`);
             continue;
           }

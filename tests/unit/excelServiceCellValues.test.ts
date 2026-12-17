@@ -200,3 +200,20 @@ describe('getSheetData — declared range far beyond the data', () => {
     expect(getSheetData(wb, 'S', true)).toEqual([['', 'Name'], ['', 'Tea']]);
   });
 });
+
+describe('usedRange — sheets with nothing but formatting', () => {
+  it('reads one cell, not the declared million rows', () => {
+    const ws: any = { '!ref': 'A1:O1048472' };
+    for (let i = 1; i <= 50; i++) ws[`A${i}`] = { t: 'z' };
+    expect(usedRange(ws)).toBe('A1');
+    const t = Date.now();
+    getSheetData({ SheetNames: ['S'], Sheets: { S: ws } }, 'S', true);
+    expect(Date.now() - t).toBeLessThan(500);
+  });
+  it('an empty-string cell does not extend the range', () => {
+    const ws: any = XLSX.utils.aoa_to_sheet([['Name'], ['Tea']]);
+    ws['!ref'] = 'A1:D5000';
+    ws['D5000'] = { t: 's', v: '' };
+    expect(usedRange(ws)).toBe('A1:A2');
+  });
+});

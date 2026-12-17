@@ -65,6 +65,49 @@ const skuKey = (v: unknown) => identifierKey(v).toLowerCase();
 const sameName = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Products in our files whose SKU is already in the account. */
+/**
+ * Generated SKUs (`Rewaa-1`, `X-1`) only avoid the codes in the file. One that
+ * a product in the account already uses would be taken for that product and
+ * overwrite it, so it gets the next code free in both, in every file and
+ * every cell that carries it (variants, packs, ingredient references).
+ */
+export function renumberGenerated(files: readonly OutputFile[], account: readonly AccountProduct[]): { files: OutputFile[]; renamed: number } {
+  const inAccount = new Set(account.map((a) => skuKey(a.sku)).filter(Boolean));
+  if (!inAccount.size) return { files: [...files], renamed: 0 };
+  const skuCols = (f: OutputFile) => {
+    const cols = new Set(f.headers.map((h, i) => (/sku/i.test(h) ? i : -1)).filter((i) => i >= 0));
+    const c = fieldColumn(f, 'sku');
+    if (c !== undefined) cols.add(c);
+    return cols;
+  };
+  const taken = new Set(inAccount);
+  for (const f of files) for (const c of skuCols(f)) for (const row of f.rows) { const k = skuKey(row[c]); if (k) taken.add(k); }
+  const next = new Map<string, number>();
+  const renamed = new Map<string, string>();
+  const fresh = (old: string): string => {
+    const base = old.replace(/-\d+$/, '') || 'Rewaa';
+    for (let n = next.get(base) ?? 1; ; n++) {
+      const candidate = `${base}-${n}`;
+      if (!taken.has(skuKey(candidate))) { taken.add(skuKey(candidate)); next.set(base, n + 1); return candidate; }
+    }
+  };
+  for (const f of files) {
+    for (const c of skuCols(f)) {
+      f.rows.forEach((row, r) => {
+        const v = text(row[c]);
+        if (f.marks[r]?.[c] !== 'gen' || !v || renamed.has(v) || !inAccount.has(skuKey(v))) return;
+        renamed.set(v, fresh(v));
+      });
+    }
+  }
+  if (!renamed.size) return { files: [...files], renamed: 0 };
+  const out = files.map((f) => ({
+    ...f,
+    rows: f.rows.map((row, r) => row.map((cell, c) => (f.marks[r]?.[c] === 'gen' && renamed.has(text(cell)) ? renamed.get(text(cell))! : cell))),
+  }));
+  return { files: out, renamed: renamed.size };
+}
+
 export function matchExisting(files: readonly OutputFile[], account: readonly AccountProduct[]): ExistingMatch[] {
   const bySku = new Map<string, AccountProduct>();
   for (const p of account) {

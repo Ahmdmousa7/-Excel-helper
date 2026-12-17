@@ -18,7 +18,7 @@ import type { LogEntry } from '../types';
 import type { OutputFile, FileKind, Cell } from '../utils/core/output';
 import { fieldColumn } from '../utils/core/output';
 import {
-  existingReport, matchExisting, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp,
+  existingReport, matchExisting, renumberGenerated, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp,
   NO_CHOICES, type AccountProduct, type UploadChoices, type UploadStep as PlanStep,
 } from '../utils/core/upload';
 import { isValidVatNumber } from '../utils/core/tax';
@@ -76,6 +76,7 @@ const T = {
     linkProblem: { 'other-email': 'الرابط اللي في الملاحظات لحساب ثاني — ما ينستخدم.', expired: 'الرابط منتهي أو باقي عليه أقل من 30 دقيقة.', 'capital-email': 'إيميل الرابط فيه حروف كبيرة — المنصة ما تقبله.', none: '' },
     found: 'اللي لقيناه في الحساب', branches: 'الفروع', platformVat: 'الرقم الضريبي في المنصة', tax: 'الضريبة الحالية', existingN: 'منتجات موجودة',
     sameSku: (n: number) => `منها ${n} بنفس SKU في ملفاتنا`,
+    renumbered: (n: number) => `${n} رمز SKU مولّد كان مستخدم في الحساب — أعطيناه رمز جديد`,
     changed: 'وش تغيّر بعد الربط',
     vatFound: (v: string) => `الضريبة: لقينا الرقم الضريبي ${v} ← المنتجات S، و"لا" عند العميل ← VATEX-SA-OOS.`,
     vatMismatch: (a: string, b: string) => `الرقم الضريبي في التاسك (${a}) يختلف عن المنصة (${b}) — الضريبة ما بتتغيّر، وبيطلع FLAG.`,
@@ -133,6 +134,7 @@ const T = {
     linkProblem: { 'other-email': 'The link in the notes is for another account — not used.', expired: 'The link has expired or has less than 30 minutes left.', 'capital-email': 'The link email has capitals — the platform rejects it.', none: '' },
     found: 'Found in the account', branches: 'Branches', platformVat: 'VAT number on the platform', tax: 'Current tax', existingN: 'Existing products',
     sameSku: (n: number) => `${n} with the same SKU as our files`,
+    renumbered: (n: number) => `${n} generated SKU(s) were already used in the account — given a new code`,
     changed: 'What changed after connecting',
     vatFound: (v: string) => `Tax: VAT number ${v} found ← products S, the client's "no" ← VATEX-SA-OOS.`,
     vatMismatch: (a: string, b: string) => `The task VAT number (${a}) differs from the platform (${b}) — tax will not change, FLAG.`,
@@ -231,7 +233,12 @@ const UploadStep: React.FC<Props> = (p) => {
   };
   useEffect(() => { if (ext) void loadTasks(); }, [ext]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const files = p.outputs?.files ?? [];
+  // Generated SKUs that the account already uses get a free code before anything is matched or uploaded.
+  const renum = useMemo(() => {
+    const built = p.outputs?.files ?? [];
+    return conn ? renumberGenerated(built, conn.products) : { files: built, renamed: 0 };
+  }, [p.outputs, conn]);
+  const files = renum.files;
   const matches = useMemo(() => (conn ? matchExisting(files, conn.products) : []), [conn, files]);
   const plan = useMemo(() => planUpload({
     files, matches, accountProducts: conn?.variants.length ?? 0, choices, taxChange: !!conn,
@@ -580,7 +587,8 @@ const UploadStep: React.FC<Props> = (p) => {
                   <tr><td className="text-slate-500 py-1 w-2/5">{t.branches}</td><td>{conn.branches.length ? conn.branches.map((b) => <span key={b} className={`${pill('bg-slate-100 text-slate-700')} me-1`}>{b}</span>) : '—'}</td></tr>
                   <tr><td className="text-slate-500 py-1">{t.platformVat}</td><td>{conn.platformVat ? <span dir="ltr">{conn.platformVat}</span> : '—'}</td></tr>
                   <tr><td className="text-slate-500 py-1">{t.tax}</td><td>{conn.taxCode || '—'}</td></tr>
-                  <tr><td className="text-slate-500 py-1">{t.existingN}</td><td>{fmt(conn.variants.length)} <span className="text-slate-500">{matches.length ? `— ${t.sameSku(matches.length)}` : ''}</span></td></tr>
+                  <tr><td className="text-slate-500 py-1">{t.existingN}</td><td>{fmt(conn.variants.length)} <span className="text-slate-500">{matches.length ? `— ${t.sameSku(matches.length)}` : ''}</span>
+                    {renum.renamed > 0 && <div className="text-xs text-amber-700" data-testid="renumbered">{t.renumbered(renum.renamed)}</div>}</td></tr>
                 </tbody></table>
               </div>
               <div className={`${card} space-y-2 text-sm`} data-testid="what-changed">

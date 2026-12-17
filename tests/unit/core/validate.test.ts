@@ -294,3 +294,22 @@ describe('result shape', () => {
     expect(seen).toEqual([0]);
   });
 });
+
+describe('repairIdentifier — never rewrites an ordinary code (review findings)', () => {
+  it('strips a stray quote or apostrophe instead of reading it as a French-keyboard digit', () => {
+    for (const v of ["'6281036002389", "6281036002389'", '"6281036002389', '6281036002389(']) {
+      expect(repairIdentifier(v)).toBe('6281036002389');
+    }
+    expect(repairIdentifier("'123456")).toBe('123456');
+  });
+  it('maps a French-keyboard scan only when it is all symbols and a valid barcode', () => {
+    expect(repairIdentifier('100&200')).toBeNull();
+    expect(repairIdentifier("12'34'56")).toBeNull();
+    expect(repairIdentifier('&é"(-è_')).toBeNull(); // 7 symbols, not a barcode length
+  });
+  it('stays fast on a huge cell', () => {
+    const t = Date.now();
+    expect(repairIdentifier(`[${' '.repeat(30000)}!`)).toBeNull();
+    expect(Date.now() - t).toBeLessThan(100);
+  });
+});

@@ -83,3 +83,22 @@ describe('withSkuColumn', () => {
     expect(out).toEqual({ headers: ['SKU'], rows: [['A1']], fields: { sku: [0] } });
   });
 });
+
+describe('review findings — rows are not lost', () => {
+  it('productRows keeps variant rows that hold only an option value', () => {
+    const rows = [['تيشيرت', '', 'منتج', ''], ['', '', 'خيار', 'S'], ['', '', 'خيار', 'M']];
+    const r = productRows(rows, [1, 2, 3], { name: [0], sku: [1], row_type: [2], option1_value: [3] });
+    expect(r.rows).toHaveLength(3);
+    expect(r.skipped).toBe(0);
+    const r2 = productRows([['Shirt', 'Red'], ['', 'Blue'], ['', '']], [1, 2, 3], { name: [0], option1_value: [1] });
+    expect(r2.rows).toHaveLength(2);
+    expect(r2.skipped).toBe(1);
+  });
+  it('isTypeHintRow needs whole hint cells, so products starting with Date/Text/Number stay', () => {
+    expect(isTypeHintRow(['Date Sukkari 1kg', 'DATE-001', 'Dates', 25, 'yes'])).toBe(false);
+    expect(isTypeHintRow(['Textbook', 'Text-1', 'Number 2 pencils'])).toBe(false);
+    expect(isTypeHintRow(['Text | required', 'Number', 'list \nyes \nno \ndefault yes'])).toBe(true);
+    const s = readProductSheet([['Product Name', 'SKU', 'Category', 'Price'], ['Dates Sukkari', 'DATE-001', 'Dates', 25]]);
+    expect(s.rows).toHaveLength(1);
+  });
+});

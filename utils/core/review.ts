@@ -15,7 +15,7 @@
  */
 import { identifierText } from './numbers';
 import { removeLineBreaks, variableSafeName } from './text';
-import { FIELDS, RULES, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
+import { FIELDS, NAMELESS, RULES, repairIdentifier, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
 
 type Rows = readonly (readonly unknown[])[];
 type FieldIndex = Readonly<Record<string, readonly number[] | undefined>>;
@@ -155,11 +155,17 @@ export function decisionFor(d: Decisions, rule: RuleId, row: number): Decision {
  * (digits normalised + generated/suffixed).
  */
 function partialValue(original: unknown, kept: ReadonlySet<RuleId>): unknown {
+  if (kept.has('name-placeholder')) return NAMELESS;
+  if (kept.has('barcode-cleared')) return '';
   if (kept.has('name-line-break') || kept.has('name-hyphen-variable')) {
     let v = cellText(original);
     if (kept.has('name-line-break')) v = removeLineBreaks(v);
     if (kept.has('name-hyphen-variable')) v = variableSafeName(v);
     return v;
+  }
+  if (kept.has('id-repaired')) {
+    const text = identifierText(original);
+    return repairIdentifier(text) ?? text;
   }
   if (kept.has('id-normalized')) return identifierText(original);
   return original;
@@ -208,9 +214,21 @@ export interface Readiness {
   ready: boolean;
 }
 
-export function readiness(groups: readonly IssueGroup[], rowCount: number, edits: ReviewEdits = NO_EDITS): Readiness {
+/**
+ * Fixes that replaced a blocking problem: undoing one brings the problem back
+ * (an empty name, a code with invalid characters), so a rejected one blocks.
+ */
+export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'barcode-cleared']);
+
+/** Findings whose fix was rejected and which therefore block (see `BLOCKS_WHEN_REJECTED`). */
+export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decisions): number {
+  return groups.filter((g) => BLOCKS_WHEN_REJECTED.has(g.rule))
+    .reduce((sum, g) => sum + g.findings.filter((f) => decisionFor(decisions, f.rule, f.rowIndex) === 'reject').length, 0);
+}
+
+export function readiness(groups: readonly IssueGroup[], rowCount: number, edits: ReviewEdits = NO_EDITS, decisions: Decisions = NO_DECISIONS): Readiness {
   const n = (s: Severity) => groups.filter((g) => g.severity === s).reduce((sum, g) => sum + g.findings.length, 0);
-  const block = n('block');
+  const block = n('block') + rejectedBlocking(groups, decisions);
   return { rows: rowCount - edits.deleted.length, block, confirm: n('confirm'), auto: n('auto'), ready: block === 0 };
 }
 
