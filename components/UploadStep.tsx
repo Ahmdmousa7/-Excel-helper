@@ -27,6 +27,7 @@ import { isExtension, zohoTaskTabs, setPlatformClientId, type ZohoTaskTab } from
 import { MAX_NOTE_ATTACHMENTS, type ZohoFile } from '../services/rewaa/zoho';
 import { connectAccount, NeedClientId, type Conn, type ConnStep, type Dot } from '../services/rewaa/connect';
 import { runUpload, dryRunUpload, addedRows, type RunEvent, type RunOutput, type StepState, type Rejected } from '../services/rewaa/runUpload';
+import { parseLocaleNumber } from '../utils/core/numbers';
 import { summaryJpeg } from '../services/summaryImage';
 import { rowsWorkbook, workbookBytes } from '../services/outputWorkbook';
 import { downloadBytes, XLSX_MIME } from '../services/download';
@@ -487,8 +488,7 @@ const UploadStep: React.FC<Props> = (p) => {
           for (const row of f.rows) {
             const sku = String(row[c('sku') ?? -1] ?? '');
             if (isNamelessName(row[nc]) && !bad.has(sku)) {
-              const price = Number(row[c('retail_price') ?? -1]);
-              addedNow.push({ id: '', sku, productName: String(row[nc]), barcode: String(row[c('barcode') ?? -1] ?? ''), retailPrice: Number.isFinite(price) ? price : null });
+              addedNow.push({ id: '', sku, productName: String(row[nc]), barcode: String(row[c('barcode') ?? -1] ?? ''), retailPrice: parseLocaleNumber(row[c('retail_price') ?? -1]) });
             }
           }
         }

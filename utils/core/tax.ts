@@ -35,7 +35,7 @@ export function readTaxMark(v: unknown): TaxMark {
   if (s === '') return 'empty';
   const up = s.toUpperCase();
   if (up === 'S') return 'S';
-  if (up === TAX_OOS || up === 'OOS' || /^خارج (ال)?نطاق( الضريب[ةه])?$/.test(s.replace(/\s+/g, ' '))) return 'OOS';
+  if (up === TAX_OOS || up === 'OOS' || /^خارج (ال)?نطاق( (ال)?ضريب[ةهي])?$/.test(s.replace(/\s+/g, ' '))) return 'OOS';
   if (/^(15|15%|0?\.15|15\.0+%?)$/.test(s)) return 'yes';
   if (/^(0+(\.0+)?%?)$/.test(s)) return 'no';
   const b = normalizeBoolean(s);
@@ -53,19 +53,26 @@ export interface TaxColumnSummary {
 type Rows = readonly (readonly unknown[])[];
 
 /** One mark per row: the first non-empty tax column wins. */
-export function taxMarks(rows: Rows, cols: readonly number[]): TaxMark[] {
-  return rows.map((row) => {
+/** The user's phase-3 edits: typed cells (`"row:col"`) and deleted rows (read as empty). */
+export interface TaxEdits { cells: Readonly<Record<string, string>>; deleted: readonly number[] }
+
+export function taxMarks(rows: Rows, cols: readonly number[], edits?: TaxEdits): TaxMark[] {
+  const deleted = new Set(edits?.deleted ?? []);
+  return rows.map((row, r) => {
+    if (deleted.has(r)) return 'empty';
     for (const c of cols) {
-      const m = readTaxMark(row[c]);
+      const typed = edits?.cells[`${r}:${c}`];
+      const m = readTaxMark(typed ?? row[c]);
       if (m !== 'empty') return m;
     }
     return 'empty';
   });
 }
 
-export function summarizeTaxColumn(rows: Rows, cols: readonly number[]): TaxColumnSummary {
+export function summarizeTaxColumn(rows: Rows, cols: readonly number[], edits?: TaxEdits): TaxColumnSummary {
   const counts: Record<TaxMark, number> = { S: 0, OOS: 0, yes: 0, no: 0, empty: 0, invalid: 0 };
-  for (const m of taxMarks(rows, cols)) counts[m]++;
+  const gone = new Set(edits?.deleted ?? []);
+  taxMarks(rows, cols, edits).forEach((m, r) => { if (!gone.has(r)) counts[m]++; });
   return { hasColumn: cols.length > 0, counts };
 }
 

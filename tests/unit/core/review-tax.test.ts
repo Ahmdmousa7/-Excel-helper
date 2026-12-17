@@ -136,8 +136,16 @@ describe('tax', () => {
       .toEqual(['S', 'S', 'OOS', 'yes', 'yes', 'yes', 'yes', 'no', 'no', 'no', 'empty', 'no', 'invalid']);
   });
 
+  it('marks follow the user\'s edits; deleted rows are empty and not counted', () => {
+    const rows = [['a', 'خارج النطاق'], ['b', 'OOS'], ['c', 'نعم']];
+    const edits = { cells: { '1:1': 'نعم' }, deleted: [0] };
+    expect(taxMarks(rows, [1], edits)).toEqual(['empty', 'yes', 'yes']);
+    expect(summarizeTaxColumn(rows, [1], edits).counts).toMatchObject({ OOS: 0, yes: 2, empty: 0 });
+    expect(planTax({ sources: { platform: '300000000000003' }, marks: taxMarks(rows, [1], edits), lang: 'ar' }).ready).toBe(true);
+  });
+
   it('"out of scope" in Arabic is the OOS mark', () => {
-    expect(['خارج النطاق', 'خارج  نطاق الضريبة', 'خارج نطاق الضريبه', 'خارج'].map(readTaxMark)).toEqual(['OOS', 'OOS', 'OOS', 'invalid']);
+    expect(['خارج النطاق', 'خارج  نطاق الضريبة', 'خارج نطاق الضريبه', 'خارج النطاق الضريبي', 'خارج نطاق ضريبة', ' خارج النطاق ', 'خارج'].map(readTaxMark)).toEqual(['OOS', 'OOS', 'OOS', 'OOS', 'OOS', 'OOS', 'invalid']);
   });
 
   it('summarizes the column; the first non-empty column wins', () => {

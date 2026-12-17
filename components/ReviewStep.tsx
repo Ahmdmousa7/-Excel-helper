@@ -253,13 +253,14 @@ const ReviewStep: React.FC<Props> = (p) => {
   const ready = readiness(groups, p.rows.length, edits, decisions);
 
   const taxCols = useMemo(() => [...(p.fields.tax ?? []), ...(p.fields.taxable ?? [])], [p.fields]);
-  const marks = useMemo(() => taxMarks(p.rows, taxCols), [p.rows, taxCols]);
-  const taxSummary = useMemo(() => summarizeTaxColumn(p.rows, taxCols), [p.rows, taxCols]);
+  // The user's edits and deleted rows count: a deleted "out of scope" row asks nothing.
+  const marks = useMemo(() => taxMarks(p.rows, taxCols, edits), [p.rows, taxCols, edits]);
+  const taxSummary = useMemo(() => summarizeTaxColumn(p.rows, taxCols, edits), [p.rows, taxCols, edits]);
   const sources = p.vatSources ?? {};
   const found = knownVat(sources);
   const taxDecision: TaxDecision | undefined = p.tax.decision?.kind === 'vat' ? { kind: 'vat', number: p.tax.typed } : p.tax.decision;
   const plan = planTax({ sources, decision: taxDecision, marks, explicitOos: p.tax.explicitOos, lang: p.lang });
-  const oosRows = useMemo(() => marks.map((m, r) => (m === 'OOS' && !edits.deleted.includes(r) ? r : -1)).filter((r) => r >= 0), [marks, edits.deleted]);
+  const oosRows = useMemo(() => marks.map((m, r) => (m === 'OOS' ? r : -1)).filter((r) => r >= 0), [marks]);
 
   const excelRow = (r: number) => (p.sourceRows[r] ?? r) + 1;
   const col = (f: string) => p.fields[f]?.[0];

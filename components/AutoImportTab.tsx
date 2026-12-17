@@ -261,6 +261,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       setReviews((prev) => (prev[activeSheet] ? { ...prev, [activeSheet]: { ...prev[activeSheet], decisions: withoutCodeDecisions(prev[activeSheet].decisions) } } : prev));
     } else dropReview(activeSheet);
     updateSheet(activeSheet, { mapping: next });
+    // The tax column may now point at other rows: ask about "out of scope" again.
+    setTax((prev) => (prev.explicitOos ? { ...prev, explicitOos: undefined } : prev));
   };
   const changeMapping = (next: ColumnMapping[], done?: () => void) => {
     if (!current) return;
@@ -390,7 +392,11 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           review={reviews[activeSheet] ?? EMPTY_REVIEW}
           onReview={(next) => { setReviews((prev) => ({ ...prev, [activeSheet]: next })); setOutputs(null); }}
           tax={tax}
-          onTax={(next) => { setTax(next); setOutputs(null); }}
+          onTax={(next) => {
+            // A different tax decision (VAT ↔ ask ↔ OOS): the "out of scope" question is asked again.
+            setTax(next.decision?.kind !== tax.decision?.kind ? { ...next, explicitOos: undefined } : next);
+            setOutputs(null);
+          }}
           vatSources={vatSources}
           lang={lang}
           addLog={addLog}

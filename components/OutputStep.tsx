@@ -207,7 +207,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const marks = cellMarks(run, decisions, edits);
     const taxCols = [...(p.fields.tax ?? []), ...(p.fields.taxable ?? [])];
     const taxDecision = p.tax.decision?.kind === 'vat' ? { kind: 'vat' as const, number: p.tax.typed } : p.tax.decision;
-    const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols), explicitOos: p.tax.explicitOos, lang: p.lang });
+    const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols, edits), explicitOos: p.tax.explicitOos, lang: p.lang });
     const out = buildOutputs({
       headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
       simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
