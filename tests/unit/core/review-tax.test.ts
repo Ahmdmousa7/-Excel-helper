@@ -211,6 +211,14 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     expect(readiness(groups, 2, NO_EDITS, { rules: { 'barcode-duplicate': 'reject' }, rows: {} }).block).toBe(1);
   });
 
+  it('a rejected generated SKU blocks in phase 3, not only in phase 4', async () => {
+    const run = await runChecks({ rows: [['A', '', 5]], headers: h, fields: f });
+    const groups = groupFindings(run);
+    expect(groups.map((g) => g.rule)).toContain('sku-missing');
+    expect(readiness(groups, 1, NO_EDITS, { rules: { 'sku-missing': 'accept' }, rows: {} }).block).toBe(0);
+    expect(readiness(groups, 1, NO_EDITS, { rules: { 'sku-missing': 'reject' }, rows: {} }).block).toBe(1);
+  });
+
   it('a rejected barcode-equals-SKU suffix blocks too', async () => {
     const run = await runChecks({ rows: [['A', 'A1', 5, ''], ['B', 'B1', 6, 'A1']], headers: [...h, 'Barcode'], fields: { ...f, barcode: [3] } });
     const groups = groupFindings(run);
