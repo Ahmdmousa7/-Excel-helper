@@ -237,9 +237,9 @@ export interface Readiness {
  * Fixes that replaced a blocking problem: undoing one brings the problem back
  * (an empty name, a code with invalid characters, two products with one SKU or
  * barcode, a barcode that is another product's SKU — the platform rejects them;
- * a product without a SKU — phase 4 stops it), so a rejected one blocks.
+ * a product or pack without a SKU), so a rejected one blocks.
  */
-export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-missing', 'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku']);
+export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-missing', 'pack-sku-missing', 'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku']);
 
 /** Findings whose fix was rejected and which therefore block (see `BLOCKS_WHEN_REJECTED`). */
 export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decisions): number {

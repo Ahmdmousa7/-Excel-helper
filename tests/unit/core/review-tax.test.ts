@@ -219,6 +219,18 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     expect(readiness(groups, 1, NO_EDITS, { rules: { 'sku-missing': 'reject' }, rows: {} }).block).toBe(1);
   });
 
+  it('a rejected generated pack SKU blocks too', async () => {
+    const run = await runChecks({
+      rows: [['A', 'A1', 5, 'Box', 6, '']],
+      headers: [...h, 'Pack1 Label', 'Pack1 Size', 'Pack1 SKU'],
+      fields: { ...f, pack_1_label: [3], pack_1_size: [4], pack_1_sku: [5] },
+    });
+    const groups = groupFindings(run);
+    expect(groups.map((g) => g.rule)).toContain('pack-sku-missing');
+    expect(readiness(groups, 1, NO_EDITS, { rules: { 'pack-sku-missing': 'accept' }, rows: {} }).block).toBe(0);
+    expect(readiness(groups, 1, NO_EDITS, { rules: { 'pack-sku-missing': 'reject' }, rows: {} }).block).toBe(1);
+  });
+
   it('a rejected barcode-equals-SKU suffix blocks too', async () => {
     const run = await runChecks({ rows: [['A', 'A1', 5, ''], ['B', 'B1', 6, 'A1']], headers: [...h, 'Barcode'], fields: { ...f, barcode: [3] } });
     const groups = groupFindings(run);
