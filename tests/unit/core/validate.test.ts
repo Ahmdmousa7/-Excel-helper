@@ -313,3 +313,11 @@ describe('repairIdentifier — never rewrites an ordinary code (review findings)
     expect(Date.now() - t).toBeLessThan(100);
   });
 });
+
+describe('generated SKUs ignore letter case', () => {
+  it('never generates a code that differs from a file code only by case', async () => {
+    const { headers, mapping } = setup({ Name: 'name', SKU: 'sku', Price: 'retail_price' });
+    const res = await validateRows([['Tea', '', 5], ['Coffee', 'rewaa-1', 9]], headers, mapping, OPTS);
+    expect(String(res.rows[0][1]).toLowerCase()).not.toBe('rewaa-1');
+  });
+});

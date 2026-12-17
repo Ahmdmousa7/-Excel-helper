@@ -243,3 +243,32 @@ describe('renumberGenerated', () => {
     expect(renumberGenerated(built, [{ sku: 'X', name: 'x' }]).renamed).toBe(0);
   });
 });
+
+describe('renumberGenerated — composite ingredient references', () => {
+  it('leaves an ingredient found by name alone when its real SKU is in the account', async () => {
+    const h = ['Name', 'SKU', 'Price', 'Ingredient', 'Rate'];
+    const f = { name: [0], sku: [1], retail_price: [2], ingredient1_name: [3], ingredient1_rate: [4] };
+    const s: unknown[][] = [['Cheese', 'CH-1', 2, '', ''], ['Toast', 'TS-1', 9, 'Cheese', 1]];
+    const groups = classifyProducts(s, f).groups;
+    const run = await runChecks({ rows: s, headers: h, fields: f });
+    const rows = bySheetRow(finalRows(run, h.length, NO_DECISIONS), s.length);
+    const built = buildOutputs({ headers: h, fields: f, rows, groups, marks: cellMarks(run, NO_DECISIONS) }).files;
+    const out = renumberGenerated(built, [{ sku: 'ch-1', name: 'Cheese' }]);
+    expect(out.renamed).toBe(0);
+    expect(JSON.stringify(out.files.map((x) => x.rows))).not.toContain('CH-2');
+  });
+});
+
+describe('renumberGenerated — suffixed duplicates', () => {
+  it('renames a tool-suffixed X-1 that the account already has', async () => {
+    const s: unknown[][] = [['شاي', 'X', '', 5, 'م'], ['قهوة', 'X', '', 9, 'م']];
+    const groups = classifyProducts(s, fields).groups;
+    const run = await runChecks({ rows: s, headers, fields });
+    const rows = bySheetRow(finalRows(run, headers.length, NO_DECISIONS), s.length);
+    const built = buildOutputs({ headers, fields, rows, groups, marks: cellMarks(run, NO_DECISIONS) }).files;
+    const out = renumberGenerated(built, [{ sku: 'X-1', name: 'قديم' }]);
+    const sku = out.files.flatMap((x) => x.rows.map((r) => r[fieldColumn(x, 'sku')!]));
+    expect(sku).toEqual(expect.arrayContaining(['X', 'X-2']));
+    expect(sku).not.toContain('X-1');
+  });
+});

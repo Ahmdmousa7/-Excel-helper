@@ -102,3 +102,10 @@ describe('review findings — rows are not lost', () => {
     expect(s.rows).toHaveLength(1);
   });
 });
+
+describe('isTypeHintRow — spec-row variants', () => {
+  it('reads "Text - required", "List (Yes/No)" and a bare "list" as hints, not "Text-1"', () => {
+    expect(isTypeHintRow(['Text - required', 'Number - optional', 'List (Yes/No)', 'list'])).toBe(true);
+    expect(isTypeHintRow(['Text-1', 'Number-2', 'Date-3'])).toBe(false);
+  });
+});

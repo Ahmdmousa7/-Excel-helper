@@ -109,7 +109,7 @@ export function findHeaderRow(rows: readonly (readonly unknown[])[], scanRows = 
  * (`Text | required`, `Number`, `list yes no Default yes`) — found as the first
  * "product" in 170 real sheets. Most of its filled cells are such hints.
  */
-const TYPE_HINT = /^((text|number|date)(\s*[|(,:].*)?|list\s+(yes|no)\b.*|sku from\b.*)$/is;
+const TYPE_HINT = /^((text|number|date)(\s*[|(,:].*|\s+-\s+.*)?|list(\s*\(.*\)|\s+(yes|no)\b.*)?|sku from\b.*)$/is;
 
 export function isTypeHintRow(row: readonly unknown[] | undefined): boolean {
   const filled = (row ?? []).filter((v) => !isBlank(v)).map((v) => String(v).trim());

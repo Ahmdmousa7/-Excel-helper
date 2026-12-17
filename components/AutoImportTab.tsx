@@ -180,6 +180,9 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
   /** Phase 3 edits and decisions, per sheet. */
   const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
+  // Phase 4 rebuilds the files whenever it opens; anything changed before it
+  // (mapping, phase 3 edits and decisions, tax, product kinds) drops the built
+  // files, so phase 5 can only upload what phase 4 last showed.
   /** A new mapping can change which rows are products and whether a SKU column is added: phase 3's row-based edits start over, and files built from the old rows are dropped. */
   const dropReview = (i: number) => { setReviews((prev) => { const next = { ...prev }; delete next[i]; return next; }); setOutputs(null); };
   const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
@@ -313,9 +316,9 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           fields={fieldIndex}
           variableRows={variableRows}
           review={reviews[activeSheet] ?? EMPTY_REVIEW}
-          onReview={(next) => setReviews((prev) => ({ ...prev, [activeSheet]: next }))}
+          onReview={(next) => { setReviews((prev) => ({ ...prev, [activeSheet]: next })); setOutputs(null); }}
           tax={tax}
-          onTax={setTax}
+          onTax={(next) => { setTax(next); setOutputs(null); }}
           vatSources={vatSources}
           lang={lang}
           addLog={addLog}
@@ -557,7 +560,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                       <div className="flex items-center gap-2 text-sm">
                         <span className="text-slate-600">{g.uncertain!.reason}</span>
                         <select className="border border-slate-200 rounded-md px-2 py-1 bg-white" value={decisions.get(key) ?? g.uncertain!.choices[0]}
-                          onChange={(e) => setDecisions((prev) => new Map(prev).set(key, e.target.value as GroupKind))}>
+                          onChange={(e) => { setDecisions((prev) => new Map(prev).set(key, e.target.value as GroupKind)); setOutputs(null); }}>
                           {g.uncertain!.choices.map((k) => <option key={k} value={k}>{t.kinds[k]}</option>)}
                         </select>
                       </div>

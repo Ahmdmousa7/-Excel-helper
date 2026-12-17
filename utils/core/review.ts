@@ -265,7 +265,8 @@ export function bySheetRow(final: FinalRows, rowCount: number): (unknown[] | nul
   return out;
 }
 
-const GENERATED: ReadonlySet<RuleId> = new Set<RuleId>(['sku-missing', 'pack-sku-missing']);
+// Codes the tool made: generated, or suffixed to break a duplicate (`X-1`).
+const GENERATED: ReadonlySet<RuleId> = new Set<RuleId>(['sku-missing', 'pack-sku-missing', 'sku-duplicate']);
 
 /**
  * What the tool did to each cell, for the output preview: `gen` for a

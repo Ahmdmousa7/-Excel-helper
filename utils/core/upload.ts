@@ -74,8 +74,10 @@ const sameName = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLower
 export function renumberGenerated(files: readonly OutputFile[], account: readonly AccountProduct[]): { files: OutputFile[]; renamed: number } {
   const inAccount = new Set(account.map((a) => skuKey(a.sku)).filter(Boolean));
   if (!inAccount.size) return { files: [...files], renamed: 0 };
+  // A product's own SKU columns (product, variant, packs) — not composite ingredient
+  // references (`Product1 SKU`): those point at other products and follow them.
   const skuCols = (f: OutputFile) => {
-    const cols = new Set(f.headers.map((h, i) => (/sku/i.test(h) ? i : -1)).filter((i) => i >= 0));
+    const cols = new Set(f.headers.map((h, i) => (/sku/i.test(h) && !/^product\s*\d+\s*sku$/i.test(h.trim()) ? i : -1)).filter((i) => i >= 0));
     const c = fieldColumn(f, 'sku');
     if (c !== undefined) cols.add(c);
     return cols;

@@ -109,6 +109,13 @@ export const RULES = {
 
 export type RuleId = keyof typeof RULES;
 
+/** A set of codes that ignores letter case, for picking codes no other code can be confused with. */
+class CaselessSet extends Set<string> {
+  constructor(values: Iterable<string> = []) { super(); for (const v of values) this.add(v); }
+  override add(v: string): this { return super.add(v.toLowerCase()); }
+  override has(v: string): boolean { return super.has(v.toLowerCase()); }
+}
+
 /** The name given to a product the file left unnamed (see `name-placeholder`). */
 export const NAMELESS = 'منتج بدون اسم';
 
@@ -492,7 +499,9 @@ export async function validateRows(
 
   // Every identifier already in the file. Nothing generated or suffixed below
   // may equal one of these, so a fix can never CREATE a duplicate.
-  const taken = new Set<string>([...skuSet.keys(), ...barcodeSet.keys(), ...otherIds]);
+  // Compared without case: the platform (and our upload matching) treats `rewaa-1`
+  // and `Rewaa-1` as one SKU.
+  const taken = new CaselessSet([...skuSet.keys(), ...barcodeSet.keys(), ...otherIds]);
 
   // Missing SKUs, generated only now that every real code is known.
   for (const cell of missingSkus) {
