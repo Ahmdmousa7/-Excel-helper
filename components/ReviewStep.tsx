@@ -648,7 +648,7 @@ const GroupRow: React.FC<{
           </div>
           {g.rule === 'id-repaired-trimmed' && <div className="text-xs text-amber-700 mt-1">{t.trimmedHint}</div>}
           {g.rule === 'barcode-text' && onMapping && <button onClick={onMapping} className="text-xs text-indigo-700 underline mt-1" data-testid="to-mapping">{t.toMapping} ←</button>}
-          {d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) && <div className="text-xs text-red-700 mt-1" data-testid={`reject-blocks-${g.rule}`}>⛔ {g.rule === 'sku-duplicate' || g.rule === 'barcode-duplicate' ? t.rejectBlocksDup : t.rejectBlocks}</div>}
+          {d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) && <div className="text-xs text-red-700 mt-1" data-testid={`reject-blocks-${g.rule}`}>⛔ {g.rule === 'sku-duplicate' || g.rule === 'barcode-duplicate' || g.rule === 'barcode-equals-sku' ? t.rejectBlocksDup : t.rejectBlocks}</div>}
         </div>
       </div>
       {g.severity === 'block' ? (
