@@ -16,7 +16,7 @@
  * All decisions come from utils/core (tested there); this file only shows them
  * and records the user's edits. Output files and upload are the next phases.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, AlertTriangle, FileSpreadsheet, Save, RotateCcw, ShieldCheck, ArrowLeft, ArrowRight } from 'lucide-react';
 import type { FileData, LogEntry } from '../types';
 import type { Language } from '../utils/translations';
@@ -28,7 +28,7 @@ import {
   PICKABLE_FIELDS, HIGH_CONFIDENCE, type ColumnMapping, type TargetField, type ProfileStore, type Reason,
 } from '../utils/core/mapping';
 import { classifyProducts, applyDecisions, type GroupKind } from '../utils/core/classify';
-import type { VatSources } from '../utils/core/tax';
+import { knownVat, type VatSources } from '../utils/core/tax';
 import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
 import OutputStep, { type BuiltOutputs } from './OutputStep';
 import UploadStep, { type AccountInfo } from './UploadStep';
@@ -38,6 +38,10 @@ import RecipeStep from './RecipeStep';
 import { aliasesFor, recordAlias } from '../utils/core/learning';
 import { loadLearning, updateLearning } from '../services/learningStore';
 import { arPlural, arRows, arProducts, enCount } from '../utils/core/plural';
+import { newRun, addRuleStats, errorShape, type BehaviorRun, type Phase } from '../utils/core/behavior';
+import { saveRun, appVersion, randomId } from '../services/behaviorStore';
+import type { UploadResult } from '../utils/core/upload';
+import type { RejectGroup } from '../utils/core/learning';
 
 interface Props {
   fileData?: FileData | null;
@@ -203,6 +207,9 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   /** A mapping change that would wipe phase 3 work, waiting for the user's OK. */
   const [wipeAsk, setWipeAsk] = useState<{ next: ColumnMapping[]; work: number; before: number; after: number; done?: () => void } | null>(null);
   const [tax, setTax] = useState<TaxState>(DEFAULT_TAX);
+  /** The behavior log's run for this file, and when the current phase started. */
+  const behavior = useRef<BehaviorRun | null>(null);
+  const entered = useRef<{ phase: Phase; at: number }>({ phase: 2, at: Date.now() });
   /** A recipe file found in the workbook (phase 6) and whether its path is open. */
   const [recipes, setRecipes] = useState<RecipeFile | null>(null);
   const [recipeMode, setRecipeMode] = useState(false);
@@ -227,6 +234,14 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       setSeen5(false);
       const first = built.findIndex((s) => s.included);
       setActiveSheet(first >= 0 ? first : 0);
+      // Behavior log: a new run per file (numbers only — see utils/core/behavior.ts).
+      const run = newRun(randomId(), new Date(), appVersion());
+      const inc = built.filter((s) => s.included);
+      run.sheets = inc.length;
+      run.rows = inc.reduce((n, s) => n + s.rows.length, 0);
+      behavior.current = run;
+      entered.current = { phase: 2, at: Date.now() };
+      saveRun(run);
       addLog(`${fileData.name}: ${built.filter((s) => s.included).length}/${built.length} sheets with products`, 'info');
     } catch (e) {
       addLog(`Auto Import: ${(e as Error).message}`, 'error');
@@ -300,6 +315,62 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const fieldIndex = useMemo(() => product?.fields ?? {}, [product]);
   // A new mapping or grouping makes the saved check results stale.
   useEffect(() => { setRuns({}); }, [fieldIndex, variableRows]);
+
+  // --- Behavior log ---------------------------------------------------------
+  /** Time in the phase being left; the furthest phase reached. */
+  useEffect(() => {
+    const run = behavior.current;
+    if (!run) return;
+    const prev = entered.current;
+    if (prev.phase !== phase) {
+      run.phases[prev.phase] = Math.round(((run.phases[prev.phase] ?? 0) + (Date.now() - prev.at) / 1000) * 10) / 10;
+      entered.current = { phase, at: Date.now() };
+    }
+    if (phase > run.reached) run.reached = phase;
+    saveRun(run);
+  }, [phase]);
+  /** What the checks found and what the user decided, over the included sheets checked. */
+  useEffect(() => {
+    const run = behavior.current;
+    if (!run) return;
+    run.rules = {}; run.blocks = {};
+    sheets.forEach((s, i) => { if (s.included && runs[i]) addRuleStats(run, groupFindings(runs[i]), reviews[i]?.decisions ?? NO_DECISIONS); });
+    saveRun(run);
+  }, [runs, reviews, sheets]);
+  useEffect(() => {
+    const run = behavior.current;
+    if (!run || !outputs) return;
+    run.nameless = outputs.nameless ?? 0;
+    run.skippedRows = outputs.skipped ?? 0;
+    const registered = !!outputs.explicitOos || tax.decision?.kind === 'vat' || !!knownVat(vatSources ?? {});
+    run.tax = { registered, ...(outputs.explicitOos ? { explicitOos: { rows: outputs.explicitOos.count, chosen: outputs.explicitOos.as } } : {}) };
+    saveRun(run);
+  }, [outputs, tax, vatSources]);
+  /** Errors while Auto Import is open: type and place only. */
+  useEffect(() => {
+    const note = (e: unknown) => { const run = behavior.current; if (run) { run.errors.push(errorShape(e, entered.current.phase)); saveRun(run); } };
+    const onError = (e: ErrorEvent) => note(e.error);
+    const onReject = (e: PromiseRejectionEvent) => note(e.reason);
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onReject);
+    return () => { window.removeEventListener('error', onError); window.removeEventListener('unhandledrejection', onReject); };
+  }, []);
+  const log = useCallback((msg: string, type?: LogEntry['type']) => {
+    const run = behavior.current;
+    if (type === 'error' && run) { run.errors.push({ phase: entered.current.phase, where: 'log', type: 'Error' }); saveRun(run); }
+    addLog(msg, type);
+  }, [addLog]);
+  const onUploaded = (r: UploadResult, groups: readonly RejectGroup[]) => {
+    const run = behavior.current;
+    if (!run) return;
+    if (!r.dry) run.mode = 'upload';
+    run.upload = {
+      outcome: r.outcome, dry: !!r.dry, rejected: r.rejected,
+      known: groups.filter((g) => g.status === 'known').length, newMessages: groups.filter((g) => g.status === 'new').length,
+    };
+    if (r.nameless !== undefined) run.nameless = r.nameless;
+    saveRun(run);
+  };
 
   const updateSheet = (i: number, patch: Partial<SheetState>) =>
     setSheets((prev) => prev.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -399,7 +470,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           }}
           vatSources={vatSources}
           lang={lang}
-          addLog={addLog}
+          addLog={log}
           onBack={() => { setPhase(2); setStep('c'); }}
           onMapping={() => { setPhase(2); setStep('b'); }}
           onNext={() => setPhase(4)}
@@ -428,7 +499,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           vatSources={vatSources}
           branches={branches}
           lang={lang}
-          addLog={addLog}
+          addLog={log}
           onBack={() => { setReviewTab('a'); setPhase(3); }}
           onFixTax={() => { setReviewTab('c'); setPhase(3); }}
           onBuilt={setOutputs}
@@ -443,9 +514,10 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         <div hidden={phase !== 5}>
         <UploadStep
           lang={lang}
-          addLog={addLog}
+          addLog={log}
           outputs={outputs}
           onAccount={setAccount}
+          onResult={onUploaded}
           onBusy={setBusy}
           onBack={() => setPhase(4)}
           onFixTax={() => { setReviewTab('c'); setPhase(3); }}

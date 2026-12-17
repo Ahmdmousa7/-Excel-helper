@@ -8,12 +8,15 @@
  * as text under the numbers and never changes them.
  */
 import { arStamp, shouldFlag, type UploadResult } from '../utils/core/upload';
+import { arProducts } from '../utils/core/plural';
 
 export interface SummaryImageInput {
   result: UploadResult;
   accountName?: string;
   taskNo?: string;
   aiLine?: string;
+  /** The nameless-products list is attached to the note. */
+  namelessListed?: boolean;
 }
 
 const W = 960;
@@ -58,9 +61,14 @@ export function drawSummary(input: SummaryImageInput, doc: Document = document):
   const P = r.products;
   // The same verdict as the note's header: problems to act on mean "needs review".
   const ok = !shouldFlag(r);
+  // Products uploaded without a name lead the "to do" lines: the badge says "needs review", this says why.
+  const listed = !!input.namelessListed;
+  const problems = r.nameless
+    ? [`${arProducts(r.nameless)} بدون اسم – تحتاج الاسم من العميل${listed ? ' (القائمة في الملف المرفق)' : ''}`, ...r.problems]
+    : r.problems;
   const canvas = doc.createElement('canvas');
   const scale = 2;
-  const H = 470 + (input.aiLine ? 70 : 0) + (r.problems.length ? 26 * Math.min(4, r.problems.length) + 30 : 0);
+  const H = 470 + (input.aiLine ? 70 : 0) + (problems.length ? 26 * Math.min(4, problems.length) + 30 : 0);
   canvas.width = W * scale;
   canvas.height = H * scale;
   const ctx = canvas.getContext('2d');
@@ -114,7 +122,13 @@ export function drawSummary(input: SummaryImageInput, doc: Document = document):
   if (r.tax) {
     write(ctx, 'الضريبة', bx, top + 128, 12, C.muted);
     write(ctx, 'الضريبة', ax, top + 128, 12, C.muted);
-    write(ctx, r.tax.vat ? 'ضريبة القيمة المضافة' : 'غير خاضع للضريبة', ax, top + 152, 16, C.ink);
+    const after = r.tax.vat ? 'ضريبة القيمة المضافة' : 'غير خاضع للضريبة';
+    write(ctx, after, ax, top + 152, 16, C.ink);
+    const x = r.tax.explicitOos;
+    if (x?.count && x.as === 'oos') {
+      ctx.font = `400 16px ${FONT}`;
+      write(ctx, `· ${n(x.count)} خارج النطاق (حسب قرارك)`, ax - ctx.measureText(after).width - 10, top + 152, 13, C.warn, 600);
+    }
     write(ctx, r.tax.settings === 'set' ? 'غير مضبوطة' : (r.tax.vat ? 'ضريبة القيمة المضافة' : 'غير خاضع للضريبة'), bx, top + 152, 16, C.ink);
   }
 
@@ -126,21 +140,23 @@ export function drawSummary(input: SummaryImageInput, doc: Document = document):
     if (P.composite) tiles.push(['مركّبة', n(P.composite), C.ink]);
     if (P.updated) tiles.push(['تحديث موجود', n(P.updated), C.ink]);
   }
+  if (r.nameless) tiles.push(['بدون اسم', n(r.nameless), C.warn]);
   tiles.push(['مرفوض', n(r.rejected), r.rejected ? C.bad : C.brand]);
   if (P && P.verify !== null) tiles.push(['التحقق', P.verify ? 'مطابق ✓' : 'فيه اختلافات', P.verify ? C.brand : C.warn]);
   const gap = 12; const tw = (W - 64 - gap * (tiles.length - 1)) / tiles.length;
   tiles.forEach(([label, value, color], i) => {
     const x = W - 32 - (i + 1) * tw - i * gap;
-    box(ctx, x, ty, tw, th, 12, '#fff', C.line);
+    const hot = color === C.warn && label === 'بدون اسم';
+    box(ctx, x, ty, tw, th, 12, hot ? C.warnBg : '#fff', hot ? '#FED7AA' : C.line);
     write(ctx, label, x + tw - 16, ty + 26, 12, C.muted);
     write(ctx, value, x + tw - 16, ty + 60, 22, color, 700);
   });
 
   let y = ty + th + 24;
-  if (r.problems.length) {
-    const ph = 26 * Math.min(4, r.problems.length) + 16;
+  if (problems.length) {
+    const ph = 26 * Math.min(4, problems.length) + 16;
     box(ctx, 32, y, W - 64, ph, 12, C.warnBg, '#FED7AA');
-    r.problems.slice(0, 4).forEach((p, i) => write(ctx, `• ${p}`, R - 16, y + 28 + i * 26, 13, '#7C2D12'));
+    problems.slice(0, 4).forEach((p, i) => write(ctx, `• ${p}`, R - 16, y + 28 + i * 26, 13, '#7C2D12'));
     y += ph + 14;
   }
   if (input.aiLine) {

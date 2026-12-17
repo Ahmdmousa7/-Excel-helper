@@ -19,7 +19,7 @@ import type { OutputFile, FileKind, Cell } from '../utils/core/output';
 import { fieldColumn } from '../utils/core/output';
 import {
   existingReport, matchExisting, renumberGenerated, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp, namelessFileName, namelessSheet,
-  NO_CHOICES, type AccountProduct, type UploadChoices, type UploadStep as PlanStep,
+  NO_CHOICES, type AccountProduct, type UploadChoices, type UploadStep as PlanStep, type UploadResult,
 } from '../utils/core/upload';
 import { isValidVatNumber, TAX_OOS } from '../utils/core/tax';
 import { isNamelessName } from '../utils/core/validate';
@@ -55,6 +55,8 @@ interface Props {
   onAccount: (a: AccountInfo) => void;
   /** True while something runs on the platform — the phase stepper is locked. */
   onBusy: (busy: boolean) => void;
+  /** The run's result (behavior log): the result and the rejection groups. */
+  onResult?: (r: UploadResult, groups: readonly RejectGroup[]) => void;
   onBack: () => void;
   onFixTax: () => void;
 }
@@ -318,10 +320,13 @@ const UploadStep: React.FC<Props> = (p) => {
       setOut(res);
       setFlag(shouldFlag(res.result));
       // Phase 7: every real upload is recorded — the rate, the rules that matched, new messages.
+      // Grouped against the rules as they were before this upload (behavior log: known vs new messages).
+      let groups: RejectGroup[] = [];
       if (!res.result.dry) {
         const sent = plan.steps.reduce((n, s) => n + (s.file?.rows.length ?? 0), 0);
-        updateLearning((st) => recordUpload(st, { rows: sent, groups: groupRejections(res.rejected, st, clientKey(conn.task.email)) }));
+        updateLearning((st) => { groups = groupRejections(res.rejected, st, clientKey(conn.task.email)); return recordUpload(st, { rows: sent, groups }); });
       }
+      p.onResult?.(res.result, groups);
       p.addLog(`Upload: ${res.result.outcome} — ${fmt(res.result.products?.created)} created, ${res.result.rejected} rejected`, res.result.outcome === 'error' ? 'error' : 'success');
     } catch (e) {
       p.addLog(`Upload: ${(e as Error).message}`, 'error');
@@ -335,12 +340,12 @@ const UploadStep: React.FC<Props> = (p) => {
   const attachments = useMemo(() => {
     if (!out) return [] as { file: ZohoFile; label: string }[];
     const list: { file: ZohoFile; label: string }[] = [];
+    const nameless = out.added.filter((v) => isNamelessName(v.productName));
     try {
-      const img = summaryJpeg({ result: out.result, accountName: accountLabel, taskNo, aiLine: aiLine || undefined });
+      const img = summaryJpeg({ result: out.result, accountName: accountLabel, taskNo, aiLine: aiLine || undefined, namelessListed: nameless.length > 0 });
       list.push({ file: { name: img.name, mime: 'image/jpeg', base64: img.base64 }, label: '🖼' });
     } catch { /* no canvas (tests) */ }
     if (out.added.length) list.push({ file: { name: `added-products-${taskNo}-${new Date().toISOString().slice(0, 10)}.xlsx`, mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(addedRows(out.added), 'Added products')) }, label: '📊' });
-    const nameless = out.added.filter((v) => isNamelessName(v.productName));
     if (nameless.length) list.push({ file: { name: namelessFileName(taskNo), mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(namelessSheet(nameless, p.outputs?.namelessRows, p.lang), p.lang === 'ar' ? 'بدون اسم' : 'Nameless', p.lang === 'ar')) }, label: '📙' });
     if (out.rejected.length) list.push({ file: { name: `rejected-rows-${taskNo}.xlsx`, mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(rejectedRows(out.rejected), 'Rejected', p.lang === 'ar')) }, label: '⛔' });
     if (matches.length && !choices.deleteAll) list.push({ file: { name: reportName(), mime: XLSX_MIME, base64: bytesToBase64(reportBytes()) }, label: '📋' });
