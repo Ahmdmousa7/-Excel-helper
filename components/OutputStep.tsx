@@ -17,7 +17,7 @@ import JSZip from 'jszip';
 import type { LogEntry } from '../types';
 import type { ProductGroup } from '../utils/core/classify';
 import {
-  runChecks, finalRows, bySheetRow, cellMarks, applyWeighted, countWeighted, countNameless, groupFindings, readiness, decisionFor, issueReport, cellText, before, after,
+  runChecks, finalRows, bySheetRow, cellMarks, countNameless, groupFindings, readiness, decisionFor, issueReport, cellText, before, after,
   type CheckRun,
 } from '../utils/core/review';
 import { planTax, taxMarks, type VatSources } from '../utils/core/tax';
@@ -64,8 +64,6 @@ export interface BuiltOutputs {
   vat?: string;
   /** Empty template rows left out of the sheet. */
   skipped?: number;
-  /** Products marked weighted (phase 5 warns when the client has a scale and this is 0). */
-  weighted?: number;
   /** Products named "منتج بدون اسم – SKU" (listed in the Zoho note). */
   nameless?: number;
 }
@@ -181,7 +179,7 @@ const OutputStep: React.FC<Props> = (p) => {
   const [pickedBranches, setPickedBranches] = useState<string[]>(() => [...branches]);
   // New branch names from the account (phase 5): all of them, by default.
   useEffect(() => { setPickedBranches([...branches]); }, [branches]);
-  const { edits, decisions, weighted: weightedChoices } = p.review;
+  const { edits, decisions } = p.review;
   const [ownRun, setOwnRun] = useState<CheckRun | null>(null);
   useEffect(() => {
     if (p.run) return;
@@ -198,7 +196,7 @@ const OutputStep: React.FC<Props> = (p) => {
   const built = useMemo(() => {
     if (!run) return null;
     const fin = finalRows(run, p.headers.length, decisions, edits);
-    const sheet = applyWeighted({ headers: p.headers, fields: p.fields, rows: bySheetRow(fin, p.rows.length) }, p.rows, weightedChoices, edits);
+    const sheet = { headers: p.headers, fields: p.fields, rows: bySheetRow(fin, p.rows.length) };
     const { headers, fields, rows } = sheet;
     const marks = cellMarks(run, decisions, edits);
     const taxCols = [...(p.fields.tax ?? []), ...(p.fields.taxable ?? [])];
@@ -234,12 +232,12 @@ const OutputStep: React.FC<Props> = (p) => {
         if (ok && (f.rule === 'sku-missing' || f.rule === 'pack-sku-missing')) generated++;
       }
     }
-    return { ...out, upload, plan, checks, groups, weighted: countWeighted(sheet), nameless: countNameless(sheet), stats: { auto, accepted, rejected, generated } };
-  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, weightedChoices, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
+    return { ...out, upload, plan, checks, groups, nameless: countNameless(sheet), stats: { auto, accepted, rejected, generated } };
+  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {
-    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0, weighted: built.weighted, nameless: built.nameless });
+    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0, nameless: built.nameless });
     // onBuilt is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [built]);

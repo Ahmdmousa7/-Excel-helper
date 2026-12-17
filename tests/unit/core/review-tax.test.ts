@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   toValidationMapping, applyEdits, runChecks, groupFindings, finalRows, readiness, decisionFor, issueReport,
-  NO_DECISIONS, NO_EDITS, NEEDS_DECISION, cellKey, applyWeighted, countWeighted, countNameless, type CheckInput,
+  NO_DECISIONS, NO_EDITS, NEEDS_DECISION, cellKey, countNameless, type CheckInput,
 } from '../../../utils/core/review';
 import {
   isValidVatNumber, readTaxMark, taxMarks, summarizeTaxColumn, knownVat, planTax, TAX_OOS, TAX_S, ZOHO_NOTE,
@@ -218,27 +218,7 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
   });
 });
 
-describe('weighted by category (phase 3)', () => {
-  const source = [['Bread', 'Bakery', ''], ['Kunafa', 'Sweets by kg', ''], ['Salad', 'Salads', 'yes'], ['Cake', 'Sweets by kg', '']];
-  const rows = source.map((r) => [...r]);
-
-  it('adds a "Weighted" column when none is mapped, and writes the answers', () => {
-    const out = applyWeighted({ headers: ['Name', 'Category'], fields: { name: [0], category: [1] }, rows: rows.map((r) => r.slice(0, 2)) }, source, { 'Sweets by kg': 'yes', Bakery: 'no' });
-    expect(out.headers).toEqual(['Name', 'Category', 'Weighted']);
-    expect(out.fields.weighted).toEqual([2]);
-    expect(out.rows.map((r) => r?.[2])).toEqual(['no', 'yes', undefined, 'yes']);
-    expect(countWeighted(out)).toBe(2);
-  });
-
-  it('writes in the mapped column; a row the user edited keeps its value; deleted rows stay out', () => {
-    const sheet = { headers: ['Name', 'Category', 'W'], fields: { name: [0], category: [1], weighted: [2] }, rows: [rows[0], null, rows[2], rows[3]] };
-    const edits = { cells: { [cellKey(3, 2)]: 'no' }, deleted: [1] };
-    const out = applyWeighted(sheet, source, { 'Sweets by kg': 'yes', Salads: 'no' }, edits);
-    expect(out.headers).toEqual(sheet.headers);
-    expect(out.rows.map((r) => r?.[2] ?? null)).toEqual(['', null, 'no', '']);
-    expect(applyWeighted(sheet, source, undefined)).toBe(sheet);
-  });
-
+describe('output sheet facts', () => {
   it('counts the products the tool named', () => {
     expect(countNameless({ headers: ['Name'], fields: { name: [0] }, rows: [['منتج بدون اسم – A-17'], ['Tea'], null] })).toBe(1);
   });

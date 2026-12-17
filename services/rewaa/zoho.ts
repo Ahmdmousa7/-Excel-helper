@@ -62,8 +62,6 @@ export interface ZohoTask {
   ownerId?: string;
   ownerName?: string;
   accountName?: string;
-  /** "Does the customer use an electronic scale?" answered yes on the task. */
-  scale?: boolean;
 }
 
 const first = (j: unknown): Record<string, unknown> => ((j as { data?: Record<string, unknown>[] } | null)?.data?.[0] ?? {});
@@ -79,7 +77,6 @@ export class Zoho {
     return {
       id, name: str(d.Name), email: str(d.Super_admin_email).trim(), vat: str(d.Company_s_Tax_Number).trim(),
       ownerId: owner?.id, ownerName: owner?.name, accountName: acct?.name,
-      scale: /^\s*(yes|نعم)/i.test(str(d.Does_the_customer_use_an_electronic_scale)),
     };
   }
 

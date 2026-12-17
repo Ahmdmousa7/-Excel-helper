@@ -367,8 +367,6 @@ export interface UploadResult {
   skippedRows?: number;
   /** Products uploaded as "منتج بدون اسم – SKU": the client must send their names. */
   nameless?: number;
-  /** The task says the client has a scale, and the user confirmed no product is sold by weight. */
-  noWeighted?: boolean;
   /** A dry run: everything read, nothing written. `dryLines` says what would have been done. */
   dry?: boolean;
   dryLines?: string[];
@@ -433,7 +431,6 @@ export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'probl
  * and the existing products in "المطلوب" and the attachments listed.
  */
 const namelessLine = (k: number) => `${n(k)} منتج بدون اسم – تحتاج الاسم من العميل`;
-const NO_WEIGHTED_LINE = 'العميل عنده ميزان – ما فيه منتجات موزونة في الملف (تأكد)';
 
 const skippedLine = (k: number) => `تم تجاهل ${n(k)} صف فاضي من القالب (ما فيه اسم ولا SKU ولا باركود ولا خيار)`;
 
@@ -446,7 +443,6 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     const out = [`🧪 ${what} – تجربة فقط، لم يتم أي تغيير`, arStamp(r.when), ''];
     const asks = [...r.problems];
     if (r.nameless) asks.push(namelessLine(r.nameless));
-    if (r.noWeighted) asks.push(NO_WEIGHTED_LINE);
     if (asks.length) out.push('👉 المطلوب:', ...asks.map((x) => '• ' + x), '');
     out.push(...(r.dryLines ?? []).map((x) => '• ' + x));
     if (r.skippedRows) out.push('• ' + skippedLine(r.skippedRows));
@@ -464,7 +460,6 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     todo.push(`${n(r.existing.count)} منتج موجود في الحساب من قبل – مرفق تقرير للعميل (${did})`);
   }
   if (r.nameless) todo.push(namelessLine(r.nameless));
-  if (r.noWeighted) todo.push(NO_WEIGHTED_LINE);
   if (todo.length) out.push('👉 المطلوب:', ...todo.map((x) => '• ' + x), '');
 
   if (r.tax) {

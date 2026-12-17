@@ -15,7 +15,7 @@
  */
 import { identifierText } from './numbers';
 import { removeLineBreaks, variableSafeName } from './text';
-import { FIELDS, RULES, isNamelessName, normalizeBoolean, repairIdentifier, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
+import { FIELDS, RULES, isNamelessName, repairIdentifier, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
 
 type Rows = readonly (readonly unknown[])[];
 type FieldIndex = Readonly<Record<string, readonly number[] | undefined>>;
@@ -306,58 +306,17 @@ export function cellMarks(run: CheckRun, decisions: Decisions, edits: ReviewEdit
   return marks;
 }
 
-// --- Weighted by category (phase 3) ------------------------------------------------
+// --- Output sheet facts -------------------------------------------------------------
 
-/** Phase 3's quick "weighted?" answer per category (category text → yes/no). */
-export type WeightedChoices = Readonly<Record<string, 'yes' | 'no'>>;
-
-export interface WeightedSheet {
+export interface OutputSheet {
   headers: string[];
   fields: Record<string, number[]>;
   rows: (unknown[] | null)[];
 }
 
-/**
- * Puts the weighted-by-category answers in the rows for the output files: in
- * the mapped "weighted" column, or in a "Weighted" column added at the end.
- * A row the user edited in that column keeps its own value.
- */
-export function applyWeighted(
-  sheet: WeightedSheet,
-  source: readonly (readonly unknown[])[],
-  choices: WeightedChoices | undefined,
-  edits: ReviewEdits = NO_EDITS,
-): WeightedSheet {
-  const catCol = sheet.fields.category?.[0];
-  if (!choices || catCol === undefined || !Object.keys(choices).length) return sheet;
-  let { headers, fields } = sheet;
-  let col = fields.weighted?.[0];
-  if (col === undefined) {
-    col = headers.length;
-    headers = [...headers, 'Weighted'];
-    fields = { ...fields, weighted: [col] };
-  }
-  const rows = sheet.rows.map((row, r) => {
-    if (!row) return row;
-    const pick = choices[cellText(source[r]?.[catCol]).trim()];
-    if (!pick || edits.cells[cellKey(r, col!)] !== undefined) return row;
-    const next = [...row];
-    next[col!] = pick;
-    return next;
-  });
-  return { headers, fields, rows };
-}
-
 /** Products named by the tool ("منتج بدون اسم – SKU") in the rows for the output files. */
-export function countNameless(sheet: WeightedSheet): number {
+export function countNameless(sheet: OutputSheet): number {
   const col = sheet.fields.name?.[0];
   if (col === undefined) return 0;
   return sheet.rows.filter((row) => row && isNamelessName(row[col])).length;
-}
-
-/** Products marked weighted in the rows for the output files. */
-export function countWeighted(sheet: WeightedSheet): number {
-  const col = sheet.fields.weighted?.[0];
-  if (col === undefined) return 0;
-  return sheet.rows.filter((row) => row && normalizeBoolean(row[col]) === 'yes').length;
 }

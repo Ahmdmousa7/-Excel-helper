@@ -84,7 +84,7 @@ function stabilize2Workbook(): Buffer {
   return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
 }
 
-test('unnamed products carry the SKU, cut-off codes and words in barcodes are shown, rejected duplicates block, weighted by category', async ({ app, page }) => {
+test('unnamed products carry the SKU, cut-off codes and words in barcodes are shown, rejected duplicates block', async ({ app, page }) => {
   test.setTimeout(120_000);
   await app.goto();
   await app.openToolMatching(/Auto Import/);
@@ -106,12 +106,6 @@ test('unnamed products carry the SKU, cut-off codes and words in barcodes are sh
 
   await page.getByTestId('decide-sku-duplicate-reject').click();
   await expect(page.getByTestId('reject-blocks-sku-duplicate')).toBeVisible();
-
-  const card = page.getByTestId('weighted-card');
-  await card.locator('summary').click();
-  const kunafa = card.locator('tr', { hasText: 'Sweets by kg' });
-  await kunafa.locator('[data-testid$="-yes"]').click();
-  await expect(kunafa.locator('[data-testid$="-yes"]')).toHaveClass(/bg-indigo-600/);
 
   // Words in the barcode column: back to the column mapping.
   await page.getByTestId('to-mapping').click();

@@ -188,8 +188,6 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   /** Phase 3's latest check result, per sheet — phase 4 builds the files from it. */
   const [runs, setRuns] = useState<Record<number, CheckRun>>({});
   const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
-  // Phase 5 sent the user back to mark weighted products (the client has a scale).
-  const [openWeighted, setOpenWeighted] = useState(false);
   /** Phase 3 edits and decisions, per sheet. */
   const [reviews, setReviews] = useState<Record<number, ReviewState>>({});
   // Phase 4 rebuilds the files whenever it opens; anything changed before it
@@ -377,7 +375,6 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           addLog={addLog}
           onBack={() => { setPhase(2); setStep('c'); }}
           onMapping={() => { setPhase(2); setStep('b'); }}
-          openWeighted={openWeighted}
           onNext={() => setPhase(4)}
           onRun={(run) => setRuns((prev) => ({ ...prev, [activeSheet]: run }))}
           initialTab={reviewTab}
@@ -425,7 +422,6 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           onBusy={setBusy}
           onBack={() => setPhase(4)}
           onFixTax={() => { setReviewTab('c'); setPhase(3); }}
-          onWeighted={() => { setReviewTab('a'); setOpenWeighted(true); setPhase(3); }}
         />
         </div>
       )}

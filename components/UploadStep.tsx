@@ -54,8 +54,6 @@ interface Props {
   onBusy: (busy: boolean) => void;
   onBack: () => void;
   onFixTax: () => void;
-  /** Back to phase 3's weighted-by-category card (the client has a scale). */
-  onWeighted?: () => void;
 }
 
 
@@ -79,8 +77,6 @@ const T = {
     found: 'اللي لقيناه في الحساب', branches: 'الفروع', platformVat: 'الرقم الضريبي في المنصة', tax: 'الضريبة الحالية', existingN: 'منتجات موجودة',
     sameSku: (n: number) => `منها ${n} بنفس SKU في ملفاتنا`,
     renumbered: (n: number) => `${n} رمز SKU مولّد كان مستخدم في الحساب — أعطيناه رمز جديد`,
-    scaleWarn: 'التاسك يقول العميل يستخدم ميزان إلكتروني، بس ولا منتج في الملف عليه "موزون".', scaleBack: 'رجوع: حدد المنتجات الموزونة', scaleOk: 'ما فيه منتجات بالوزن — كمّل',
-    scaleNote: 'لو اخترت "كمّل"، ينضاف سطر في ملاحظة Zoho: "العميل عنده ميزان – ما فيه منتجات موزونة في الملف (تأكد)".', scaleDone: 'أكدت: ما فيه منتجات بالوزن — بينذكر في ملاحظة Zoho.', scaleBlock: 'العميل عنده ميزان — اختر أول',
     changed: 'وش تغيّر بعد الربط',
     vatFound: (v: string) => `الضريبة: لقينا الرقم الضريبي ${v} ← المنتجات S، و"لا" عند العميل ← VATEX-SA-OOS.`,
     vatMismatch: (a: string, b: string) => `الرقم الضريبي في التاسك (${a}) يختلف عن المنصة (${b}) — الضريبة ما بتتغيّر، وبيطلع FLAG.`,
@@ -139,8 +135,6 @@ const T = {
     found: 'Found in the account', branches: 'Branches', platformVat: 'VAT number on the platform', tax: 'Current tax', existingN: 'Existing products',
     sameSku: (n: number) => `${n} with the same SKU as our files`,
     renumbered: (n: number) => `${n} generated SKU(s) were already used in the account — given a new code`,
-    scaleWarn: 'The task says the client uses an electronic scale, but no product in the file is marked weighted.', scaleBack: 'Back: mark the weighted products', scaleOk: 'No products sold by weight — continue',
-    scaleNote: 'Choosing "continue" adds a line to the Zoho note: the client has a scale but the file has no weighted products (check).', scaleDone: 'Confirmed: no products sold by weight — noted in the Zoho note.', scaleBlock: 'The client has a scale — choose first',
     changed: 'What changed after connecting',
     vatFound: (v: string) => `Tax: VAT number ${v} found ← products S, the client's "no" ← VATEX-SA-OOS.`,
     vatMismatch: (a: string, b: string) => `The task VAT number (${a}) differs from the platform (${b}) — tax will not change, FLAG.`,
@@ -220,10 +214,6 @@ const UploadStep: React.FC<Props> = (p) => {
   const [aiBusy, setAiBusy] = useState(false);
   const [copyVat, setCopyVat] = useState(true);
   const [posted, setPosted] = useState(false);
-  // The task says the client has a scale and no product is weighted: the user must say so before uploading.
-  const [scaleOk, setScaleOk] = useState(false);
-  const noWeighted = !!conn?.task.scale && !(p.outputs?.weighted);
-  const scaleWait = noWeighted && !scaleOk;
   const [mention, setMention] = useState('');
   const [fixing, setFixing] = useState<Record<string, Record<number, string>> | null>(null);
   /** Phase 7: rows the re-upload leaves out (a "skip" rule), and the learned rules that filled cells. */
@@ -259,7 +249,7 @@ const UploadStep: React.FC<Props> = (p) => {
   const connect = async () => {
     const tabInfo = tasks.find((x) => x.tabId === taskTab);
     if (!tabInfo) return;
-    setConnErr(''); setConn(null); setNeedClientId(false); setChoices(NO_CHOICES); setOut(null); setPosted(false); setScaleOk(false);
+    setConnErr(''); setConn(null); setNeedClientId(false); setChoices(NO_CHOICES); setOut(null); setPosted(false);
     const d: Record<ConnStep, Dot> = { task: 'wait', link: 'wait', login: 'wait', settings: 'wait', products: 'wait' };
     setDots({ ...d });
     try {
@@ -298,7 +288,7 @@ const UploadStep: React.FC<Props> = (p) => {
   // ----- Run -----
   const vat = p.outputs?.vat ?? '';
   const start = async () => {
-    if (!conn || !plan.canStart || scaleWait) return;
+    if (!conn || !plan.canStart) return;
     setConfirm(false); setBusy(true); setOut(null); setPosted(false); setAiLine(''); setEvents({});
     try {
       if (choices.deleteAll && !dry) {
@@ -314,7 +304,6 @@ const UploadStep: React.FC<Props> = (p) => {
       });
       if (p.outputs?.skipped) res.result.skippedRows = p.outputs.skipped;
       if (p.outputs?.nameless) res.result.nameless = p.outputs.nameless;
-      if (noWeighted) res.result.noWeighted = true;
       setOut(res);
       setFlag(shouldFlag(res.result));
       // Phase 7: every real upload is recorded — the rate, the rules that matched, new messages.
@@ -603,18 +592,6 @@ const UploadStep: React.FC<Props> = (p) => {
                   <tr><td className="text-slate-500 py-1">{t.existingN}</td><td>{fmt(conn.variants.length)} <span className="text-slate-500">{matches.length ? `— ${t.sameSku(matches.length)}` : ''}</span>
                     {renum.renamed > 0 && <div className="text-xs text-amber-700" data-testid="renumbered">{t.renumbered(renum.renamed)}</div>}</td></tr>
                 </tbody></table>
-                {noWeighted && (scaleOk
-                  ? <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg p-2 text-sm text-emerald-900" data-testid="scale-ok">✓ {t.scaleDone}</div>
-                  : <div className="mt-3" data-testid="scale-warn">
-                    <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm text-amber-900">
-                      ⚖️ <b>{t.scaleWarn}</b>
-                      <div className="flex gap-2 flex-wrap mt-2">
-                        {p.onWeighted && <button onClick={p.onWeighted} data-testid="scale-back" className="bg-indigo-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">{t.scaleBack}</button>}
-                        <button onClick={() => setScaleOk(true)} data-testid="scale-continue" className="bg-white border border-slate-300 text-xs font-semibold px-3 py-1.5 rounded-lg">{t.scaleOk}</button>
-                      </div>
-                    </div>
-                    <div className="text-xs text-slate-500 mt-1">{t.scaleNote}</div>
-                  </div>)}
               </div>
               <div className={`${card} space-y-2 text-sm`} data-testid="what-changed">
                 <h3 className="font-semibold">{t.changed}</h3>
@@ -628,7 +605,7 @@ const UploadStep: React.FC<Props> = (p) => {
           )}
           <div className="flex justify-between">
             <button onClick={p.onBack} disabled={busy} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
-            <button onClick={() => setTab('b')} disabled={!conn || busy || scaleWait} title={scaleWait ? t.scaleBlock : undefined} data-testid="to-plan" className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2">{t.next} <Arrow size={16} /></button>
+            <button onClick={() => setTab('b')} disabled={!conn || busy} data-testid="to-plan" className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2">{t.next} <Arrow size={16} /></button>
           </div>
         </div>
       )}
@@ -724,7 +701,7 @@ const UploadStep: React.FC<Props> = (p) => {
 
           <div className="flex justify-between">
             <button onClick={() => setTab('a')} disabled={busy} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
-            <button onClick={() => { setTyped(''); setConfirm(true); }} disabled={!plan.canStart || busy || scaleWait} data-testid="open-confirm" className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2"><Upload size={16} /> {dry ? t.startDry : t.start}</button>
+            <button onClick={() => { setTyped(''); setConfirm(true); }} disabled={!plan.canStart || busy} data-testid="open-confirm" className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2"><Upload size={16} /> {dry ? t.startDry : t.start}</button>
           </div>
         </div>
       )}

@@ -197,14 +197,13 @@ describe('zohoNote', () => {
     expect(shouldFlag(result)).toBe(true);
   });
 
-  it('unnamed products and a scale with no weighted products go in المطلوب (real and dry)', () => {
-    const clean = { ...result, rejected: 0, existing: { count: 0, action: null }, nameless: 3, noWeighted: true };
+  it('unnamed products go in المطلوب (real and dry)', () => {
+    const clean = { ...result, rejected: 0, existing: { count: 0, action: null }, nameless: 3 };
     for (const t of [zohoNote(clean), zohoNote({ ...clean, dry: true, dryLines: [] })]) {
       expect(t).toContain('👉 المطلوب:');
       expect(t).toContain('• 3 منتج بدون اسم – تحتاج الاسم من العميل');
-      expect(t).toContain('• العميل عنده ميزان – ما فيه منتجات موزونة في الملف (تأكد)');
     }
-    expect(zohoNote({ ...clean, nameless: 0, noWeighted: false })).not.toContain('ميزان');
+    expect(zohoNote({ ...clean, nameless: 0 })).not.toContain('بدون اسم');
   });
 
   it('delete mode does not mention existing products', () => {
