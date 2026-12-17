@@ -7,19 +7,20 @@
 import React from 'react';
 import type { LearnedFix, LearnedRule } from '../utils/core/learning';
 import { fieldLabel, type TargetField } from '../utils/core/mapping';
+import { arRows, enCount } from '../utils/core/plural';
 
 const T = {
   ar: {
     title: '🧠 تعلّمتها الأداة من رفعات سابقة',
-    sub: (n: number) => `${n} صف كانت بتنرفض مثل المرات اللي فاتت — الأداة صلحتها قبل الرفع.`,
-    rows: (n: number) => `${n} صف`, seen: (u: number, last: string) => `المنصة رفضتها في ${u} رفعة · آخر مرة ${last}`,
+    sub: (n: number) => `${arRows(n)} كانت بتنرفض مثل المرات اللي فاتت — الأداة صلحتها قبل الرفع.`,
+    rows: (n: number) => arRows(n), seen: (u: number, last: string) => `المنصة رفضتها في ${u} رفعة · آخر مرة ${last}`,
     fixed: 'انصلحت', skipped: 'بتتخطى', undo: 'تراجع', undone: 'تراجعت', redo: 'رجّعها',
     ask: 'تحتاج قرارك', apply: 'طبّق المقترح', keep: 'خلّها', learned: 'متعلَّمة',
   },
   en: {
     title: '🧠 Learned from earlier uploads',
-    sub: (n: number) => `${n} rows would have been rejected like last time — the tool fixed them before the upload.`,
-    rows: (n: number) => `${n} rows`, seen: (u: number, last: string) => `Rejected by the platform in ${u} uploads · last ${last}`,
+    sub: (n: number) => `${enCount(n, 'row')} would have been rejected like last time — the tool fixed them before the upload.`,
+    rows: (n: number) => enCount(n, 'row'), seen: (u: number, last: string) => `Rejected by the platform in ${u} uploads · last ${last}`,
     fixed: 'fixed', skipped: 'skipped', undo: 'Undo', undone: 'undone', redo: 'Redo',
     ask: 'needs your decision', apply: 'Apply the suggestion', keep: 'Keep', learned: 'learned',
   },

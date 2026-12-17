@@ -37,6 +37,7 @@ import { detectRecipes, type RecipeFile } from '../utils/core/recipes';
 import RecipeStep from './RecipeStep';
 import { aliasesFor, recordAlias } from '../utils/core/learning';
 import { loadLearning, updateLearning } from '../services/learningStore';
+import { arPlural, arRows, arProducts, enCount } from '../utils/core/plural';
 
 interface Props {
   fileData?: FileData | null;
@@ -76,13 +77,13 @@ const T = {
     wipeTitle: (n: number) => `عندك ${n.toLocaleString('en')} تعديل أو قرار في المرحلة 3`,
     wipeBody: (a: number, b: number) => `هذا التغيير يغيّر أي صفوف تُعتبر منتجات (${a.toLocaleString('en')} ← ${b.toLocaleString('en')})، فالتعديلات والحذف والقرارات اللي سويتها بتنمسح وتبدأ المراجعة من جديد.`,
     wipeYes: 'غيّر وامسح التعديلات', wipeNo: 'إلغاء',
-    products: (n: number) => `${n.toLocaleString('en')} منتج`, skippedShort: (n: number) => `${n.toLocaleString('en')} صف قالب فاضي بنتجاهله`,
+    products: (n: number) => arProducts(n), skippedShort: (n: number) => arPlural(n, { zero: 'ولا صف قالب فاضي', one: 'صف قالب فاضي بنتجاهله', two: 'صفّين قالب فاضيين بنتجاهلهم', few: '{n} صفوف قالب فاضية بنتجاهلها', many: '{n} صف قالب فاضي بنتجاهله' }),
     headerRow: 'صف العناوين', rows: 'الصفوف', confidence: 'الثقة', source: 'المصدر',
     notProducts: 'ليس منتجات', row: 'الصف',
     mapped: 'عمود انربط', high: 'ثقة عالية', review: 'راجعها', ignored: 'متجاهلة',
     column: 'عمود العميل', samples: 'أمثلة من الملف', field: 'حقل رواء', why: 'ليش؟', ignore: '— تجاهل —',
-    required: 'الحقول المطلوبة', missing: (n: number) => `ناقص في ${n} صف`, notMapped: 'غير مربوط', skuGenerated: 'ما فيه عمود — الأداة بتولّده لكل منتج',
-    skipped: (n: number) => `تم تجاهل ${n.toLocaleString('en')} صف ما فيه اسم ولا SKU ولا باركود (صفوف فاضية في القالب) — لو هي منتجات، اربط عمود الاسم صح.`,
+    required: 'الحقول المطلوبة', missing: (n: number) => `ناقص في ${arRows(n)}`, notMapped: 'غير مربوط', skuGenerated: 'ما فيه عمود، الأداة بتولّده لكل منتج', skuEmpty: (n: number) => `فاضي في ${arRows(n)}، الأداة بتولّدها`,
+    skipped: (n: number) => `تم تجاهل ${arRows(n)} ما فيها اسم ولا SKU ولا باركود (صفوف فاضية في القالب) — لو هي منتجات، اربط عمود الاسم صح.`,
     save: 'احفظ الربط', reset: 'رجّع التلقائي', saved: 'تم حفظ الربط — الملف الجاي بنفس الأعمدة ينربط لحاله.',
     savedBadge: 'ربط محفوظ لهذه الأعمدة', sheet: 'الشيت',
     simple: 'بسيط', packs: 'بسيط مع حزم', variable: 'متعدد', variants: 'متغير', composite: 'مركّب', uncertain: 'تحتاج قرارك',
@@ -97,17 +98,17 @@ const T = {
   en: {
     noFile: 'Upload a product file above — the tool identifies it, maps its columns and groups its products.',
     tabA: 'A. Sheets & source', tabB: 'B. Column mapping', tabC: 'C. Product grouping',
-    sheets: (n: number, k: number) => `${n} sheet(s) — ${k} with products.`,
-    wipeTitle: (n: number) => `You have ${n.toLocaleString('en')} edit(s) or decision(s) in phase 3`,
+    sheets: (n: number, k: number) => `${enCount(n, 'sheet')} — ${k} with products.`,
+    wipeTitle: (n: number) => `You have ${enCount(n, 'edit or decision', 'edits or decisions')} in phase 3`,
     wipeBody: (a: number, b: number) => `This change alters which rows are products (${a.toLocaleString('en')} → ${b.toLocaleString('en')}), so your edits, deletions and decisions will be wiped and the review starts over.`,
     wipeYes: 'Change and wipe edits', wipeNo: 'Cancel',
-    products: (n: number) => `${n.toLocaleString('en')} product(s)`, skippedShort: (n: number) => `${n.toLocaleString('en')} empty template row(s) left out`,
+    products: (n: number) => enCount(n, 'product'), skippedShort: (n: number) => `${enCount(n, 'empty template row')} left out`,
     headerRow: 'Header row', rows: 'Rows', confidence: 'Confidence', source: 'Source',
     notProducts: 'Not products', row: 'Row',
     mapped: 'columns mapped', high: 'high confidence', review: 'to review', ignored: 'ignored',
     column: 'Client column', samples: 'Samples', field: 'Rewaa field', why: 'Why?', ignore: '— ignore —',
-    required: 'Required fields', missing: (n: number) => `missing in ${n} rows`, notMapped: 'not mapped', skuGenerated: 'no column — the tool will generate one per product',
-    skipped: (n: number) => `${n.toLocaleString('en')} rows with no name, SKU or barcode were skipped (empty template rows) — if they are products, map the name column.`,
+    required: 'Required fields', missing: (n: number) => `missing in ${enCount(n, 'row')}`, notMapped: 'not mapped', skuGenerated: 'no column — the tool will generate one per product', skuEmpty: (n: number) => `empty in ${enCount(n, 'row')} — the tool will generate them`,
+    skipped: (n: number) => `${enCount(n, 'row')} with no name, SKU or barcode were skipped (empty template rows) — if they are products, map the name column.`,
     save: 'Save mapping', reset: 'Reset to automatic', saved: 'Mapping saved — the next file with these columns maps itself.',
     savedBadge: 'Saved mapping for these columns', sheet: 'Sheet',
     simple: 'Simple', packs: 'Simple with packs', variable: 'Variable', variants: 'variants', composite: 'Composite', uncertain: 'Need your decision',
@@ -551,9 +552,11 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                     const col = fi[f]?.[0];
                     const missing = col === undefined ? -1 : (product?.rows ?? []).filter((r) => String(r[col] ?? '').trim() === '').length;
                     const ok = missing === 0;
+                    // A missing SKU is generated — expected, so information, not a warning.
+                    const gen = f === 'sku' && !ok;
                     return (
-                      <span key={f} className={`text-xs font-semibold px-2 py-1 rounded-full ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
-                        {ok ? '✓' : '⚠'} {fieldLabel(f, lang)}{missing === -1 ? ` — ${f === 'sku' ? t.skuGenerated : t.notMapped}` : missing > 0 ? ` — ${t.missing(missing)}` : ''}
+                      <span key={f} data-testid={`required-${f}`} className={`text-xs font-semibold px-2 py-1 rounded-full ${ok ? 'bg-emerald-50 text-emerald-700' : gen ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}`}>
+                        {ok ? '✓' : gen ? 'ℹ' : '⚠'} {fieldLabel(f, lang)}{gen ? ` — ${missing === -1 ? t.skuGenerated : t.skuEmpty(missing)}` : missing === -1 ? ` — ${t.notMapped}` : missing > 0 ? ` — ${t.missing(missing)}` : ''}
                       </span>
                     );
                   })}

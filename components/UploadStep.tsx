@@ -35,6 +35,7 @@ import type { BuiltOutputs } from './OutputStep';
 import LearnPanel, { type GroupRows } from './LearnPanel';
 import { groupRejections, recordUpload, countFixed, matchRule, fixFor, builtinAsRule, clientKey, type RejectGroup } from '../utils/core/learning';
 import { useLearning, updateLearning } from '../services/learningStore';
+import { arPlural, arRows, arProducts, enCount } from '../utils/core/plural';
 
 export interface AccountInfo {
   taskVat: string;
@@ -81,7 +82,7 @@ const T = {
     vatFound: (v: string) => `الضريبة: لقينا الرقم الضريبي ${v} ← المنتجات S، و"لا" عند العميل ← VATEX-SA-OOS.`,
     vatMismatch: (a: string, b: string) => `الرقم الضريبي في التاسك (${a}) يختلف عن المنصة (${b}) — الضريبة ما بتتغيّر، وبيطلع FLAG.`,
     branchesUpd: (b: string) => `الفروع: الملفات تجددت بأسماء الفروع — ${b}.`,
-    existingWarn: (n: number) => `${n} منتج موجود في الحساب بنفس SKU — شوف خطة الرفع.`,
+    existingWarn: (n: number) => `${arPlural(n, { zero: 'ولا منتج موجود', one: 'منتج واحد موجود', two: 'منتجين موجودين', few: '{n} منتجات موجودة', many: '{n} منتج موجود' })} في الحساب بنفس SKU — شوف خطة الرفع.`,
     next: 'التالي: خطة الرفع', back: 'رجوع',
     existingTitle: (n: number) => `المنتجات الموجودة في الحساب (${n})`, mustPick: 'لازم تختار — ما فيه اختيار افتراضي',
     existingWhy: 'نفس SKU موجود في الحساب. الأداة تسألك كل مرة وش تسوي فيها:',
@@ -97,12 +98,12 @@ const T = {
     leftOut: (n: number) => `${n} موجود — ما ينرفع`, afterSimple: 'بعد البسيط — مكوّناته لازم تكون موجودة', settings: 'إعدادات المنصة',
     blockers: { choices: 'اختر في الكروت فوق', tax: 'قرار الضريبة ناقص (المرحلة 3)', checks: 'فيه مشكلة حمراء في فحص المرحلة 4', 'no-files': 'ما فيه ملفات للرفع' },
     start: 'ابدأ الرفع', confirmTitle: 'تأكيد الرفع', confirmOn: (a: string) => `بترفع على حساب ${a}:`, notChosen: 'ما اخترت بعد', cancel: 'إلغاء',
-    typeName: (a: string) => `اكتب "${a}" للتأكيد على الحذف`, deleteNo: 'بدون حذف', deleteYes: (n: number) => `حذف ${n} منتج أولاً (تنزل نسخة قبل)`,
+    typeName: (a: string) => `اكتب "${a}" للتأكيد على الحذف`, deleteNo: 'بدون حذف', deleteYes: (n: number) => `حذف ${arProducts(n)} أولاً (تنزل نسخة قبل)`,
     existingLine: (n: number, c: string) => `المنتجات الموجودة (${n}): ${c}`, taxLine: (v: string) => (v ? `الضريبة: S — ${v}` : 'الضريبة: غير خاضع (VATEX-SA-OOS)'),
     sentRows: 'صف انرفع', accepted: 'انقبل', rejectedN: 'انرفض', verifyOk: 'التحقق: العدد مطابق', verifyBad: 'التحقق: فيه اختلاف',
     progress: 'تقدم الرفع', rejectedTitle: (n: number) => `الصفوف المرفوضة (${n})`, downloadRejected: 'تنزيل المرفوض', retry: 'صلّح وأعد رفع المرفوض',
     rejCols: ['الملف', 'الصف', 'المنتج', 'سبب رواء', 'اقتراح الأداة'], learn: '🧠 الأداة تتعلم من المرفوض: اللي تعرفه تصلحه في إعادة الرفع، واللي ما تعرفه علّمها مرة وحدة — والملف الجاي ينصلح قبل الرفع.',
-    autoFilled: (n: number, k: number) => `الأداة عبّت ${n} إصلاح من اللي تعلّمته${k ? ` · ${k} صف بيتخطّى` : ''}`, skipRow: 'تخطّى', skipped: 'بيتخطّى', keepRow: 'ارفعه',
+    autoFilled: (n: number, k: number) => `الأداة عبّت ${n} إصلاح من اللي تعلّمته${k ? ` · ${arRows(k)} بتتخطّى` : ''}`, skipRow: 'تخطّى', skipped: 'بيتخطّى', keepRow: 'ارفعه',
     fixTitle: 'صلّح الصفوف المرفوضة', fixUpload: 'ارفع المصلّح', noteTitle: 'ملاحظة Zoho', sameFormat: 'نفس صيغة سكربت Tampermonkey — محسّنة',
     noteText: 'نص الملاحظة', attachments: 'المرفقات', image: 'صورة الملخص', auto: 'تتولد تلقائياً',
     ai: 'اكتب ملخص بالذكاء الاصطناعي', aiWhy: 'الصورة تنرسم من نتيجة الرفع (نفس تصميم "قبل وبعد" في السكربت)، والذكاء الاصطناعي يكتب سطر الملخص بس.',
@@ -134,12 +135,12 @@ const T = {
     linkProblem: { 'other-email': 'The link in the notes is for another account — not used.', expired: 'The link has expired or has less than 30 minutes left.', 'capital-email': 'The link email has capitals — the platform rejects it.', none: '' },
     found: 'Found in the account', branches: 'Branches', platformVat: 'VAT number on the platform', tax: 'Current tax', existingN: 'Existing products',
     sameSku: (n: number) => `${n} with the same SKU as our files`,
-    renumbered: (n: number) => `${n} generated SKU(s) were already used in the account — given a new code`,
+    renumbered: (n: number) => `${enCount(n, 'generated SKU')} ${n === 1 ? 'was' : 'were'} already used in the account — given a new code`,
     changed: 'What changed after connecting',
     vatFound: (v: string) => `Tax: VAT number ${v} found ← products S, the client's "no" ← VATEX-SA-OOS.`,
     vatMismatch: (a: string, b: string) => `The task VAT number (${a}) differs from the platform (${b}) — tax will not change, FLAG.`,
     branchesUpd: (b: string) => `Branches: the files now use the branch names — ${b}.`,
-    existingWarn: (n: number) => `${n} products already in the account with the same SKU — see the upload plan.`,
+    existingWarn: (n: number) => `${enCount(n, 'product')} already in the account with the same SKU — see the upload plan.`,
     next: 'Next: upload plan', back: 'Back',
     existingTitle: (n: number) => `Products already in the account (${n})`, mustPick: 'Choose — there is no default',
     existingWhy: 'Same SKU in the account. You are asked every time:',
@@ -155,12 +156,12 @@ const T = {
     leftOut: (n: number) => `${n} exist — not uploaded`, afterSimple: 'after simple — its ingredients must exist', settings: 'Platform settings',
     blockers: { choices: 'choose in the cards above', tax: 'tax decision missing (phase 3)', checks: 'a red item in the phase 4 check', 'no-files': 'no files to upload' },
     start: 'Start upload', confirmTitle: 'Confirm upload', confirmOn: (a: string) => `Uploading to ${a}:`, notChosen: 'not chosen yet', cancel: 'Cancel',
-    typeName: (a: string) => `Type "${a}" to confirm the delete`, deleteNo: 'No delete', deleteYes: (n: number) => `Delete ${n} products first (a copy downloads first)`,
+    typeName: (a: string) => `Type "${a}" to confirm the delete`, deleteNo: 'No delete', deleteYes: (n: number) => `Delete ${enCount(n, 'product')} first (a copy downloads first)`,
     existingLine: (n: number, c: string) => `Existing products (${n}): ${c}`, taxLine: (v: string) => (v ? `Tax: S — ${v}` : 'Tax: not taxable (VATEX-SA-OOS)'),
     sentRows: 'rows sent', accepted: 'accepted', rejectedN: 'rejected', verifyOk: 'Verify: count matches', verifyBad: 'Verify: mismatch',
     progress: 'Progress', rejectedTitle: (n: number) => `Rejected rows (${n})`, downloadRejected: 'Download rejected', retry: 'Fix and re-upload rejected',
     rejCols: ['File', 'Row', 'Product', 'Rewaa reason', 'Suggested fix'], learn: '🧠 The tool learns from rejected rows: what it knows it fixes for the re-upload; teach it the rest once — the next file is fixed before the upload.',
-    autoFilled: (n: number, k: number) => `The tool filled ${n} fixes it learned${k ? ` · ${k} rows skipped` : ''}`, skipRow: 'skip', skipped: 'skipped', keepRow: 'upload',
+    autoFilled: (n: number, k: number) => `The tool filled ${n} fixes it learned${k ? ` · ${enCount(k, 'row')} skipped` : ''}`, skipRow: 'skip', skipped: 'skipped', keepRow: 'upload',
     fixTitle: 'Fix the rejected rows', fixUpload: 'Upload the fixed rows', noteTitle: 'Zoho note', sameFormat: 'Same format as the Tampermonkey script — improved',
     noteText: 'Note text', attachments: 'Attachments', image: 'Summary image', auto: 'generated',
     ai: 'Write a summary with AI', aiWhy: 'The image is drawn from the upload result (the script\'s before/after design); the AI only writes the summary line.',

@@ -175,7 +175,7 @@ describe('zohoNote', () => {
     const lines = t.split('\n');
     expect(lines[0]).toBe('⚠️ إعداد الحساب (الضريبة + المنتجات) – يحتاج مراجعة');
     expect(lines[1]).toBe('16/12/2026 – 2:20 م');
-    expect(t).toContain('👉 المطلوب:\n• 7 صف رفضتها المنصة');
+    expect(t).toContain('👉 المطلوب:\n• 7 صفوف رفضتها المنصة');
     expect(t).toContain('• 37 منتج موجود في الحساب من قبل – مرفق تقرير للعميل (تم تحديثها)');
     expect(t).toContain('الرقم الضريبي 300000000000003 – الإعدادات مضبوطة من قبل ✅');
     expect(t).toContain('تمت الإضافة بدون حذف المنتجات الحالية، وكان عددها 1,204.');
@@ -201,7 +201,7 @@ describe('zohoNote', () => {
     const clean = { ...result, rejected: 0, existing: { count: 0, action: null }, nameless: 3 };
     for (const t of [zohoNote(clean), zohoNote({ ...clean, dry: true, dryLines: [] })]) {
       expect(t).toContain('👉 المطلوب:');
-      expect(t).toContain('• 3 منتج بدون اسم – تحتاج الاسم من العميل');
+      expect(t).toContain('• 3 منتجات بدون اسم – تحتاج الاسم من العميل');
     }
     expect(zohoNote({ ...clean, nameless: 0 })).not.toContain('بدون اسم');
   });

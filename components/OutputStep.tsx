@@ -25,6 +25,7 @@ import { buildOutputs, checkOutputs, safeFileBase, type OutputFile, type FullRea
 import { downloadBytes, XLSX_MIME, ZIP_MIME } from '../services/download';
 import { workbookBytes } from '../services/outputWorkbook';
 import type { ReviewState, TaxState } from './ReviewStep';
+import { arRows, arProducts, enCount } from '../utils/core/plural';
 
 interface Props {
   fileName: string;
@@ -73,15 +74,15 @@ const T = {
     tabA: 'أ. الملفات الناتجة', tabB: 'ب. معاينة ملف', tabC: 'ج. فحص قبل الرفع',
     rowsIn: 'صف من ملف العميل', filesOut: 'ملفات بتطلع', kinds: 'بسيط · متعدد (متغيرات) · مركّب', attention: 'ملف يحتاج انتباهك',
     plan: 'خطة الملفات', tplLang: 'لغة القالب:', ready: 'جاهز', needs: 'يحتاج انتباه', manual: 'يدوي', afterLink: 'بعد الربط بالحساب',
-    simpleTitle: (n: number) => `المنتجات البسيطة — ${n} منتج`, quick: 'Quick Import (15 عمود)', full: 'Full Import (45 عمود)',
+    simpleTitle: (n: number) => `المنتجات البسيطة — ${arProducts(n)}`, quick: 'Quick Import (15 عمود)', full: 'Full Import (45 عمود)',
     adviceQuick: 'اقترحت Quick: ما فيه حزم ولا أسعار جملة/أونلاين ولا خيارات بيع وشراء. لو فيه أي منها يتحول Full تلقائياً.',
     adviceFull: (r: string) => `اقترحت Full لأن الملف فيه: ${r}.`,
     reasons: { packs: 'حزم', wholesale: 'سعر جملة', online: 'سعر أونلاين', 'sell-buy': 'خيارات بيع/شراء', brand: 'علامة تجارية', description: 'وصف', tracking: 'وزن/دفعات/رقم تسلسلي' } as Record<FullReason, string>,
     quickLoses: (r: string) => `⚠ Quick ما فيه أعمدة لـ: ${r} — بتضيع.`,
     dropsSub: '⚠ قالب Full فيه عمود تصنيف واحد — التصنيفات الفرعية ما تنكتب. Quick يكتبها.',
-    variableTitle: (p: number, v: number) => `المنتجات المتعددة — ${p} منتج ← ${v} متغير`,
+    variableTitle: (p: number, v: number) => `المنتجات المتعددة — ${arProducts(p)} ← ${v} متغير`,
     variableWhy: 'ما فيه Quick Import للمتعدد. اسم المتغير ينكتب تلقائياً — بدون شرطة.', variableTpl: 'Full Import — متعدد',
-    compositeTitle: (n: number) => `المنتجات المركّبة — ${n} منتج`, compositeTpl: 'قالب المركّب — حتى 30 مكوّن',
+    compositeTitle: (n: number) => `المنتجات المركّبة — ${arProducts(n)}`, compositeTpl: 'قالب المركّب — حتى 30 مكوّن',
     missingIng: (n: number, ex: string) => `⚠ ${n} مكوّن مو موجود في الملف (${ex}) — لازم يكون في الحساب. يتأكد منه في المرحلة 5، أو تضيفه كمنتج بسيط.`,
     allIngredients: 'كل المكوّنات موجودة في الملف.',
     modifiersTitle: 'الإضافات (Modifiers)', modifiersWhy: 'ما لها ملف رفع — تنضاف حسب اللي أرسله العميل.',
@@ -94,7 +95,7 @@ const T = {
     names: 'اسم الملفات', namesHint: 'الاسم من التاسك لما تكون في الإضافة، أو من اسم ملف العميل.',
     backPhase: 'رجوع للفحص', nextC: 'التالي: فحص قبل الرفع', back: 'رجوع للملفات',
     legendFix: 'أصلحناه', legendGen: 'ولّدناه / من قرار (SKU، الضريبة، اسم المتغير)', legendNone: 'بدون لون = من ملف العميل كما هو',
-    changedOnly: 'اعرض الصفوف المعدّلة بس', previewNote: (shown: number, total: number) => `معاينة ${shown} من ${total} صف · الأعمدة الفاضية كلها مخفية هنا وتطلع في الملف.`,
+    changedOnly: 'اعرض الصفوف المعدّلة بس', previewNote: (shown: number, total: number) => `معاينة ${shown} من ${arRows(total)} · الأعمدة الفاضية كلها مخفية هنا وتطلع في الملف.`,
     noFiles: 'ما فيه منتجات تطلع — كل الصفوف محذوفة؟',
     together: 'فحص الملفات مع بعض', changes: 'وش تغيّر عن ملف العميل',
     checks: {
@@ -140,7 +141,7 @@ const T = {
     names: 'File names', namesHint: 'From the task in the extension, or from the client file name.',
     backPhase: 'Back to checks', nextC: 'Next: pre-upload check', back: 'Back to files',
     legendFix: 'fixed', legendGen: 'generated / from a decision (SKU, tax, variant name)', legendNone: 'no colour = as in the client file',
-    changedOnly: 'Changed rows only', previewNote: (shown: number, total: number) => `Showing ${shown} of ${total} rows · fully empty columns are hidden here and kept in the file.`,
+    changedOnly: 'Changed rows only', previewNote: (shown: number, total: number) => `Showing ${shown} of ${enCount(total, 'row')} · fully empty columns are hidden here and kept in the file.`,
     noFiles: 'No products to write — every row deleted?',
     together: 'The files checked together', changes: 'What changed from the client file',
     checks: {

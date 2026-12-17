@@ -17,6 +17,7 @@
  */
 import { identifierKey } from '../identifiers';
 import { fieldColumn, type Cell, type FileKind, type OutputFile } from './output';
+import { arPlural, arProducts, arRows } from './plural';
 
 // --- Existing products -------------------------------------------------------------
 
@@ -457,9 +458,9 @@ export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'probl
  * (header + stamp + "👉 المطلوب" + one line per point), with the rejected rows
  * and the existing products in "المطلوب" and the attachments listed.
  */
-const namelessLine = (k: number) => `${n(k)} منتج بدون اسم – تحتاج الاسم من العميل`;
+const namelessLine = (k: number) => `${arProducts(k)} بدون اسم – تحتاج الاسم من العميل`;
 
-const skippedLine = (k: number) => `تم تجاهل ${n(k)} صف فاضي من القالب (ما فيه اسم ولا SKU ولا باركود ولا خيار)`;
+const skippedLine = (k: number) => `تم تجاهل ${arPlural(k, { zero: 'ولا صف', one: 'صف فاضي واحد', two: 'صفّين فاضيين', few: '{n} صفوف فاضية', many: '{n} صف فاضي' })} من القالب (ما فيه اسم ولا SKU ولا باركود ولا خيار)`;
 
 export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: string } = {}): string {
   const P = r.products;
@@ -481,10 +482,10 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
   if (review && opts.mention) out.push(`👉 ${opts.mention} يرجى المراجعة`, '');
 
   const todo = [...r.problems];
-  if (r.rejected) todo.unshift(`${n(r.rejected)} صف رفضتها المنصة – مرفق ملف المرفوض مع السبب`);
+  if (r.rejected) todo.unshift(`${arRows(r.rejected)} رفضتها المنصة – مرفق ملف المرفوض مع السبب`);
   if (r.existing.count && P?.mode !== 'delete') {
     const did = r.existing.action === 'update' ? 'تم تحديثها' : r.existing.action === 'skip' ? 'ما تغيّرت' : 'بانتظار القرار';
-    todo.push(`${n(r.existing.count)} منتج موجود في الحساب من قبل – مرفق تقرير للعميل (${did})`);
+    todo.push(`${arPlural(r.existing.count, { zero: 'ولا منتج موجود', one: 'منتج واحد موجود', two: 'منتجين موجودين', few: '{n} منتجات موجودة', many: '{n} منتج موجود' })} في الحساب من قبل – مرفق تقرير للعميل (${did})`);
   }
   if (r.nameless) todo.push(namelessLine(r.nameless));
   if (todo.length) out.push('👉 المطلوب:', ...todo.map((x) => '• ' + x), '');
@@ -494,7 +495,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     const bits: string[] = [];
     if (r.tax.numberAdded) bits.push('الرقم انضاف على المنصة');
     bits.push(r.tax.settings === 'set' ? 'تم ضبط الإعدادات' : 'الإعدادات مضبوطة من قبل');
-    if (r.tax.productTaxChanged) bits.push(`تم تحويل ${n(r.tax.productTaxChanged)} منتج لغير خاضع للضريبة`);
+    if (r.tax.productTaxChanged) bits.push(`تم تحويل ${arProducts(r.tax.productTaxChanged)} لغير خاضع للضريبة`);
     out.push(`${t} – ${bits.join('، ')} ✅`, '');
   }
 
@@ -504,7 +505,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
       : 'تم الرفع على حساب جديد (ما كان عليه منتجات).', '');
     out.push(`المنتجات اللي انرفعت: ${n(P.created)}${P.created !== P.fileRows ? ` من ${n(P.fileRows)}` : ''}`);
     if (P.simple) out.push(`• منتجات من نوع واحد: ${n(P.simple)}`);
-    if (P.variableRows) out.push(`• منتجات متعددة (أحجام/خيارات): ${n(P.variableProducts)} منتج – ${n(P.variableRows)} خيار`);
+    if (P.variableRows) out.push(`• منتجات متعددة (أحجام/خيارات): ${arProducts(P.variableProducts)} – ${n(P.variableRows)} خيار`);
     if (P.composite) out.push(`• منتجات مركّبة: ${n(P.composite)}`);
     if (r.skippedRows) out.push(`• ${skippedLine(r.skippedRows)}`);
     if (P.updated) out.push(`• تحديث منتجات موجودة: ${n(P.updated)}`);

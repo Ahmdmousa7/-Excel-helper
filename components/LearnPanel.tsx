@@ -9,6 +9,7 @@ import {
 } from '../utils/core/learning';
 import { fieldLabel, type TargetField } from '../utils/core/mapping';
 import { updateLearning } from '../services/learningStore';
+import { arRows, enCount } from '../utils/core/plural';
 
 export interface GroupRows {
   /** field → value, one per rejected row of the group (from the uploaded file). */
@@ -32,13 +33,13 @@ interface Props<R extends RejectionLike> {
 
 const T = {
   ar: {
-    title: (n: number) => `المرفوض مجمّع حسب رسالة المنصة (${n} صف)`,
+    title: (n: number) => `المرفوض مجمّع حسب رسالة المنصة (${arRows(n)})`,
     cols: ['رسالة المنصة', 'صفوف', 'الأداة تعرفها؟', 'وش بتسوي الأداة'],
     status: { known: 'معروفة', existing: 'موجودة من قبل', new: 'جديدة', info: 'معروفة — بدون إصلاح' },
     teach: 'علّم الأداة', reteach: 'غيّر القاعدة',
     existing: 'ما تعيد رفعها — موجودة في الحساب من قبل (تقرير المنتجات الموجودة)',
     manual: 'صلّحها يدوي في "صلّح وأعد رفع المرفوض"',
-    form: 'علّم الأداة:', rows: (n: number) => `${n} صفوف`, sample: 'الصفوف المرفوضة', field: 'العمود', wholeRow: '— الصف كامل —',
+    form: 'علّم الأداة:', rows: (n: number) => arRows(n), sample: 'الصفوف المرفوضة', field: 'العمود', wholeRow: '— الصف كامل —',
     found: 'الأداة لقت العمود بنفسها', how: 'وش الحل؟',
     fix: {
       replace: ['استبدل القيمة', 'كل قيمة مرفوضة ← القيمة الصحيحة'],
@@ -49,7 +50,7 @@ const T = {
       ask: ['ما أعرف — اسألني كل مرة', 'الأداة توقف عنده وتسألك'],
     } as Record<FixType, [string, string]>,
     maxLen: 'أقصى طول', explain: 'الشرح اللي يطلع في التقرير وملاحظة Zoho', scope: 'تنطبق على', all: 'كل العملاء', client: 'هذا العميل بس',
-    save: (n: number) => `✓ احفظ القاعدة (${n} صف)`, cancel: 'إلغاء', note: 'المرة الجاية تنصلح قبل الرفع بدون سؤال.',
+    save: (n: number) => `✓ احفظ القاعدة (${arRows(n)})`, cancel: 'إلغاء', note: 'المرة الجاية تنصلح قبل الرفع بدون سؤال.',
     needMap: 'اكتب القيمة الصحيحة لكل قيمة', saved: 'انحفظت القاعدة',
     does: {
       replace: (r: LearnedRule) => `تستبدل ${Object.entries(r.map ?? {}).slice(0, 3).map(([a, b]) => `${a} ← ${b}`).join(' · ')}`,
@@ -67,7 +68,7 @@ const T = {
     teach: 'Teach the tool', reteach: 'Change the rule',
     existing: 'Not re-uploaded — already in the account (existing products report)',
     manual: 'Fix by hand in "Fix and re-upload rejected"',
-    form: 'Teach the tool:', rows: (n: number) => `${n} rows`, sample: 'Rejected rows', field: 'Column', wholeRow: '— whole row —',
+    form: 'Teach the tool:', rows: (n: number) => enCount(n, 'row'), sample: 'Rejected rows', field: 'Column', wholeRow: '— whole row —',
     found: 'The tool found the column itself', how: 'What fixes it?',
     fix: {
       replace: ['Replace the value', 'each rejected value → the right one'],
@@ -78,7 +79,7 @@ const T = {
       ask: ['Not sure — ask me each time', 'the tool stops and asks'],
     } as Record<FixType, [string, string]>,
     maxLen: 'Longest', explain: 'Explanation for the report and the Zoho note', scope: 'Applies to', all: 'All clients', client: 'This client only',
-    save: (n: number) => `✓ Save the rule (${n} rows)`, cancel: 'Cancel', note: 'Next time it is fixed before the upload, without asking.',
+    save: (n: number) => `✓ Save the rule (${enCount(n, 'row')})`, cancel: 'Cancel', note: 'Next time it is fixed before the upload, without asking.',
     needMap: 'Type the right value for each value', saved: 'Rule saved',
     does: {
       replace: (r: LearnedRule) => `Replaces ${Object.entries(r.map ?? {}).slice(0, 3).map(([a, b]) => `${a} → ${b}`).join(' · ')}`,

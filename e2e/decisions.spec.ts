@@ -27,7 +27,11 @@ test('codes and "x" need explicit decisions; a row-changing mapping warns first'
     buffer: workbook(),
   });
   await expect(page.getByTestId('auto-import')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('sheet-rows-0')).toContainText('3 product');
+  await expect(page.getByTestId('sheet-rows-0')).toContainText('3 products');
+  // A missing SKU is generated: information (blue), not a warning.
+  await page.getByTestId('step-b').click();
+  await expect(page.getByTestId('required-sku')).toContainText('empty in 1 row');
+  await expect(page.getByTestId('required-sku')).toHaveClass(/bg-blue-50/);
   await page.getByTestId('step-c').click();
   await page.getByTestId('to-phase-3').click();
 

@@ -14,6 +14,7 @@ import { BUILTIN_RULES } from '../utils/core/upload';
 import { FIELD_LABELS, fieldLabel, type TargetField } from '../utils/core/mapping';
 import { useLearning, updateLearning } from '../services/learningStore';
 import { downloadBytes } from '../services/download';
+import { arPlural, arRows, enCount } from '../utils/core/plural';
 
 interface Props {
   language?: string;
@@ -27,7 +28,7 @@ const T = {
     tabs: { all: 'الكل', learned: 'متعلَّمة', builtin: 'جاهزة', inbox: 'جديدة بدون قاعدة', columns: 'أسماء الأعمدة' },
     cols: ['رسالة المنصة', 'الإصلاح', 'المصدر', 'ظهرت', 'آخر مرة', 'مفعّلة', ''],
     learned: 'متعلَّمة', builtin: 'جاهزة', oneClient: 'عميل واحد', allClients: 'كل العملاء',
-    seen: (u: number, r: number) => `${u} رفعات · ${r} صف`, del: 'حذف', toAll: 'لكل العملاء',
+    seen: (u: number, r: number) => `${arPlural(u, { zero: 'ولا رفعة', one: 'رفعة وحدة', two: 'رفعتين', few: '{n} رفعات', many: '{n} رفعة' })} · ${arRows(r)}`, del: 'حذف', toAll: 'لكل العملاء',
     fix: { replace: 'استبدال', clear: 'مسح الخانة', truncate: 'قصّ النص', number: 'تنظيف الرقم', skip: 'تخطّي الصف', ask: 'اسألني كل مرة' } as Record<FixType, string>,
     noRules: 'ما فيه قواعد متعلَّمة بعد — تنضاف لما تعلّم الأداة رسالة رفض جديدة بعد الرفع.',
     inboxCols: ['رسالة المنصة', 'صفوف', 'رفعات', 'آخر مرة', ''], teach: 'علّم الأداة', dismiss: 'تجاهل', noInbox: 'ما فيه رسائل جديدة ✓',
@@ -46,7 +47,7 @@ const T = {
     tabs: { all: 'All', learned: 'Learned', builtin: 'Built-in', inbox: 'New, no rule', columns: 'Column names' },
     cols: ['Platform message', 'Fix', 'Source', 'Seen', 'Last', 'On', ''],
     learned: 'learned', builtin: 'built-in', oneClient: 'one client', allClients: 'all clients',
-    seen: (u: number, r: number) => `${u} uploads · ${r} rows`, del: 'Delete', toAll: 'for all clients',
+    seen: (u: number, r: number) => `${enCount(u, 'upload')} · ${enCount(r, 'row')}`, del: 'Delete', toAll: 'for all clients',
     fix: { replace: 'replace', clear: 'clear the cell', truncate: 'shorten', number: 'clean the number', skip: 'skip the row', ask: 'ask me each time' } as Record<FixType, string>,
     noRules: 'No learned rules yet — they are added when you teach the tool a new rejection after an upload.',
     inboxCols: ['Platform message', 'Rows', 'Uploads', 'Last', ''], teach: 'Teach the tool', dismiss: 'Dismiss', noInbox: 'No new messages ✓',
