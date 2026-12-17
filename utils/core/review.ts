@@ -154,6 +154,17 @@ export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
   'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
 ]);
 
+/**
+ * After a mapping change that keeps the rows, cell edits stay but decisions on
+ * code fixes go: a new column can bring new findings of the same rule (or on the
+ * same row), and those were never shown to the user.
+ */
+export function withoutCodeDecisions(d: Decisions): Decisions {
+  const rules = Object.fromEntries(Object.entries(d.rules).filter(([r]) => !NEEDS_DECISION.has(r as RuleId))) as Decisions['rules'];
+  const rows = Object.fromEntries(Object.entries(d.rows).filter(([k]) => !NEEDS_DECISION.has(k.slice(0, k.lastIndexOf(':')) as RuleId)));
+  return { rules, rows };
+}
+
 /** A finding still waiting for the user's decision (see `NEEDS_DECISION`). */
 export function isPending(d: Decisions, rule: RuleId, row: number): boolean {
   if (rule === 'boolean-x') return true;

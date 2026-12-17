@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   toValidationMapping, applyEdits, runChecks, groupFindings, finalRows, readiness, decisionFor, issueReport,
   NO_DECISIONS, NO_EDITS, NEEDS_DECISION, cellKey, countNameless, type CheckInput,
+  withoutCodeDecisions,
 } from '../../../utils/core/review';
 import {
   isValidVatNumber, readTaxMark, taxMarks, summarizeTaxColumn, knownVat, planTax, TAX_OOS, TAX_S, ZOHO_NOTE,
@@ -257,5 +258,15 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
 describe('output sheet facts', () => {
   it('counts the products the tool named', () => {
     expect(countNameless({ headers: ['Name'], fields: { name: [0] }, rows: [['منتج بدون اسم – A-17'], ['Tea'], null] })).toBe(1);
+  });
+});
+
+describe('withoutCodeDecisions', () => {
+  it('drops code-fix decisions (rule and row) after a remap, keeps the others', () => {
+    const d = withoutCodeDecisions({
+      rules: { 'id-repaired': 'accept', 'barcode-duplicate': 'reject', 'name-line-break': 'reject' },
+      rows: { 'sku-missing:3': 'accept', 'name-hyphen-variable:2': 'reject' },
+    });
+    expect(d).toEqual({ rules: { 'name-line-break': 'reject' }, rows: { 'name-hyphen-variable:2': 'reject' } });
   });
 });

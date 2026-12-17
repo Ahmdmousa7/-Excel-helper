@@ -143,6 +143,19 @@ describe('identifiers', () => {
     const col = await run(cols, [['A', 'A1', 'شاي/1'], ['B', 'B1', 'قهوة:2'], ['C', 'C1', 'سكر.3'], ['D', 'D1', '6281036002389']], { repairs: true });
     expect(col.rules).toEqual(['barcode-text', 'barcode-text', 'barcode-text']);
     expect(isBarcodeText('اففحس:ظظ')).toBe(false);
+    // Plain words (only allowed characters) in such a column block too.
+    const plain = await run(cols, [['شاي اخضر', 'A1', 'شاي اخضر'], ['قهوة عربية', 'B1', 'قهوة عربية'], ['حليب طازج', 'C1', 'حليب طازج'], ['ماء', 'D1', 'ماء']], { repairs: true });
+    expect(plain.rules).toEqual(['barcode-text', 'barcode-text', 'barcode-text', 'barcode-text']);
+  });
+
+  it('a very long text in a barcode cell is checked fast (no runaway regex)', async () => {
+    const long = '(' + 'ب'.repeat(30000);
+    const t0 = performance.now();
+    expect(isBarcodeText(long)).toBe(true);
+    expect(isBarcodeText('(' + 'بب x'.repeat(60))).toBe(true);
+    const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [['A', 'A1', long + ':']], { repairs: true });
+    expect(r.rules).toEqual(['barcode-text']);
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 
   it('a barcode that may be the client\'s own code is not removed', async () => {
@@ -173,10 +186,16 @@ describe('identifiers', () => {
   it('an unnamed row with a SKU and a retail price above 0 goes up as "منتج بدون اسم – SKU"; otherwise it blocks', async () => {
     const r = await run({ Name: 'name', SKU: 'sku', Price: 'retail_price' }, [['', 'A1', 5], ['', 'A2', ''], ['', '', 7], ['', 'A4', 0], ['', 'A5', '3']], { repairs: true });
     expect(r.col('Name')).toEqual(['منتج بدون اسم – A1', '', '', '', 'منتج بدون اسم – A5']);
-    expect(r.rules).toEqual(['name-placeholder', 'name-empty', 'name-empty', 'name-empty', 'name-placeholder', 'sku-missing']);
+    expect([...r.rules].sort()).toEqual(['name-empty', 'name-empty', 'name-empty', 'name-placeholder', 'name-placeholder', 'sku-missing']);
     expect(isNamelessName('منتج بدون اسم – A1')).toBe(true);
     expect(isNamelessName('منتج')).toBe(false);
     expect(RULES['name-placeholder'].severity).toBe('confirm');
+  });
+
+  it('the placeholder name carries the FINAL SKU: repaired, and apart for a duplicate', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Price: 'retail_price' }, [['', '[6281036002389]', 5], ['', 'B1', 5], ['', 'B1', 5]], { repairs: true });
+    expect(r.col('SKU')).toEqual(['6281036002389', 'B1', 'B1-1']);
+    expect(r.col('Name')).toEqual(['منتج بدون اسم – 6281036002389', 'منتج بدون اسم – B1', 'منتج بدون اسم – B1-1']);
   });
 
   it('"x" in a yes/no column is never guessed: a question with repairs, an error without', async () => {

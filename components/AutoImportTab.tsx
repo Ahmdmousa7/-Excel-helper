@@ -32,7 +32,7 @@ import type { VatSources } from '../utils/core/tax';
 import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
 import OutputStep, { type BuiltOutputs } from './OutputStep';
 import UploadStep, { type AccountInfo } from './UploadStep';
-import type { CheckRun } from '../utils/core/review';
+import { withoutCodeDecisions, type CheckRun } from '../utils/core/review';
 import { detectRecipes, type RecipeFile } from '../utils/core/recipes';
 import RecipeStep from './RecipeStep';
 import { aliasesFor, recordAlias } from '../utils/core/learning';
@@ -252,7 +252,10 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   };
   const applyMapping = (next: ColumnMapping[], keepReview: boolean) => {
     setDecisions(new Map());
-    if (keepReview) setOutputs(null); else dropReview(activeSheet);
+    if (keepReview) {
+      setOutputs(null);
+      setReviews((prev) => (prev[activeSheet] ? { ...prev, [activeSheet]: { ...prev[activeSheet], decisions: withoutCodeDecisions(prev[activeSheet].decisions) } } : prev));
+    } else dropReview(activeSheet);
     updateSheet(activeSheet, { mapping: next });
   };
   const changeMapping = (next: ColumnMapping[], done?: () => void) => {

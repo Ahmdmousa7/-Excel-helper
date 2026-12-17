@@ -111,39 +111,44 @@ export function renumberGenerated(files: readonly OutputFile[], account: readonl
       if (!taken.has(skuKey(candidate))) { taken.add(skuKey(candidate)); next.set(base, n + 1); return candidate; }
     }
   };
+  // Generated pack SKUs are the product's SKU + `-P<n>` (`Rewaa-1-P1`): they
+  // follow their product, so they are set aside here and moved with it below.
+  const packs = new Map<string, string>();
   for (const f of files) {
     const cName = fieldColumn(f, 'name');
-    for (const c of skuCols(f)) {
-      f.rows.forEach((row, r) => {
+    const cols = skuCols(f);
+    f.rows.forEach((row, r) => {
+      const gens = [...cols].filter((c) => f.marks[r]?.[c] === 'gen').map((c) => text(row[c])).filter(Boolean);
+      for (const c of cols) {
         const v = text(row[c]);
-        if (f.marks[r]?.[c] !== 'gen' || !v || renamed.has(v) || !inAccount.has(skuKey(v))) return;
-        if (cName !== undefined && sameProduct(v, text(row[cName]))) return;
+        if (f.marks[r]?.[c] !== 'gen' || !v || renamed.has(v) || packs.has(v)) continue;
+        const owner = /^(.+)-P\d+$/.exec(v)?.[1];
+        if (owner && gens.includes(owner)) { packs.set(v, owner); continue; }
+        if (!inAccount.has(skuKey(v))) continue;
+        if (cName !== undefined && sameProduct(v, text(row[cName]))) continue;
         renamed.set(v, fresh(v));
-      });
+      }
+    });
+  }
+  const claim = (want: string): string => {
+    for (let n = 0; ; n++) {
+      const candidate = n ? `${want}-${n}` : want;
+      if (!taken.has(skuKey(candidate))) { taken.add(skuKey(candidate)); return candidate; }
     }
+  };
+  for (const [v, owner] of packs) {
+    if (renamed.has(owner)) renamed.set(v, claim(renamed.get(owner)! + v.slice(owner.length)));
+    // The product kept its code (or is the same product uploaded again): its pack
+    // stays with it — unless only the pack's code belongs to another product.
+    else if (inAccount.has(skuKey(v)) && !inAccount.has(skuKey(owner))) renamed.set(v, fresh(v));
   }
   if (!renamed.size) return { files: [...files], renamed: 0 };
-  // Generated pack SKUs are the product's SKU + `-P<n>` (`Rewaa-1-P1`): they follow it.
-  const packOf = (v: string, olds: readonly string[]) => {
-    for (const o of olds) {
-      if (!v.startsWith(`${o}-P`)) continue;
-      const moved = renamed.get(o)! + v.slice(o.length);
-      if (!taken.has(skuKey(moved))) { taken.add(skuKey(moved)); return moved; }
-    }
-    return null;
-  };
   const out = files.map((f) => ({
     ...f,
-    rows: f.rows.map((row, r) => {
-      const gen = (c: number) => f.marks[r]?.[c] === 'gen';
-      const olds = row.map((cell, c) => (gen(c) && renamed.has(text(cell)) ? text(cell) : '')).filter(Boolean);
-      return row.map((cell, c) => {
-        if (!gen(c)) return cell;
-        const v = text(cell);
-        if (renamed.has(v)) return renamed.get(v)!;
-        return (olds.length && packOf(v, olds)) || cell;
-      });
-    }),
+    rows: f.rows.map((row, r) => row.map((cell, c) => {
+      if (f.marks[r]?.[c] !== 'gen') return cell;
+      return renamed.get(text(cell)) ?? cell;
+    })),
   }));
   return { files: out, renamed: renamed.size };
 }

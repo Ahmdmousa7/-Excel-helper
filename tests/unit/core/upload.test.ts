@@ -274,6 +274,27 @@ describe('renumberGenerated — packs and barcodes', () => {
     expect(pack(out.files)).toEqual(['Rewaa-2-P1']);
   });
 
+  it('the pack follows its product even when the account has the old pack code too', async () => {
+    const fs0 = await built([['Tea', '', '', 5, 'Box', 6, '']]);
+    const out = renumberGenerated(fs0, [{ sku: 'Rewaa-1', name: 'Old' }, { sku: 'Rewaa-1-P1', name: 'Old - Box' }]);
+    expect(main(out.files)).toEqual(['Rewaa-2']);
+    expect(pack(out.files)).toEqual(['Rewaa-2-P1']);
+  });
+
+  it('the same file uploaded again keeps its product and its pack', async () => {
+    const fs0 = await built([['Tea', '', '', 5, 'Box', 6, '']]);
+    const out = renumberGenerated(fs0, [{ sku: 'Rewaa-1', name: 'Tea' }, { sku: 'Rewaa-1-P1', name: 'Tea - Box' }]);
+    expect(main(out.files)).toEqual(['Rewaa-1']);
+    expect(pack(out.files)).toEqual(['Rewaa-1-P1']);
+  });
+
+  it('a moved pack code that is already used gets the next free one', async () => {
+    const fs0 = await built([['Tea', '', '', 5, 'Box', 6, '']]);
+    const out = renumberGenerated(fs0, [{ sku: 'Rewaa-1', name: 'Old' }, { sku: 'Rewaa-2-P1', name: 'Other' }]);
+    expect(main(out.files)).toEqual(['Rewaa-2']);
+    expect(pack(out.files)).toEqual(['Rewaa-2-P1-1']);
+  });
+
   it('a new code is never a barcode already used, in the account or the file', async () => {
     const fs0 = await built([['Tea', '', 'Rewaa-2', 5, '', '', '']]);
     const out = renumberGenerated(fs0, [{ sku: 'Rewaa-1', name: 'Old', barcode: 'Rewaa-3' }]);

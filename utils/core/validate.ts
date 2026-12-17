@@ -312,6 +312,9 @@ export interface ValidationResult {
 type Cell = { r: number; c: number };
 
 const ARABIC_WORD = /[\u0621-\u064A]{2,}/g;
+const HAS_ARABIC_WORD = /[\u0621-\u064A]{2,}/;
+/** Longer than this, text in a barcode cell is a description, not a code. */
+const MAX_CODE_TEXT = 256;
 
 /**
  * Words typed into a barcode cell (`عصير (كبير)`, `كرتون 12`, `منتج/1`), not
@@ -319,12 +322,16 @@ const ARABIC_WORD = /[\u0621-\u064A]{2,}/g;
  * between them, an Arabic word in closed brackets, or a word the row's name also has.
  */
 export function isBarcodeText(id: string, name = ''): boolean {
-  const words = id.match(ARABIC_WORD) ?? [];
-  if (!words.length) return false;
+  if (!HAS_ARABIC_WORD.test(id)) return false;
+  // Far longer than any code: a pasted description. (Also keeps the checks below
+  // cheap on a 32k-character cell.)
+  if (id.length > MAX_CODE_TEXT) return true;
   // A space between words (a scan has none; a line break is several codes in one cell).
   if (/[\u0621-\u064A] +\S| +[\u0621-\u064A]/.test(id.trim())) return true;
-  // An Arabic word inside closed brackets: `عصير (كبير)`.
-  if (/\([^()]*[\u0621-\u064A]{2,}[^()]*\)|\[[^[\]]*[\u0621-\u064A]{2,}[^[\]]*\]/.test(id)) return true;
+  // An Arabic word inside closed brackets: `عصير (كبير)`. Each bracket group is
+  // found first and tested alone, so the match stays linear.
+  for (const m of id.matchAll(/\(([^()]*)\)|\[([^[\]]*)\]/g)) if (HAS_ARABIC_WORD.test(m[1] ?? m[2] ?? '')) return true;
+  const words = id.match(ARABIC_WORD) ?? [];
   return words.some((w) => w.length >= 3 && name.includes(w));
 }
 
@@ -342,7 +349,7 @@ function barcodeTextColumns(rows: readonly (readonly unknown[])[], mapping: Read
       const v = str(row[c]);
       if (!v) return;
       filled++;
-      if (/[\u0621-\u064A]{2,}/.test(v)) words++;
+      if (HAS_ARABIC_WORD.test(v)) words++;
     });
     if (words >= 3 && words * 3 >= filled) out.add(c);
   }
@@ -373,6 +380,7 @@ export async function validateRows(
   /** Pack SKUs and pack barcodes: not duplicate-checked here, but never reused. */
   const otherIds = new Set<string>();
   const missingSkus: Cell[] = [];
+  const nameless: Cell[] = [];
   const missingPackSkus: { cell: Cell; pack: number }[] = [];
   const suppliers = new Set<string>();
   const subcategoryParents = new Map<string, string>();
@@ -412,11 +420,11 @@ export async function validateRows(
             // The user's rule: a row with a SKU and a retail price above 0 is a
             // product — it goes up as "منتج بدون اسم – <SKU>" and is listed in the
             // report. Without them there is nothing to go on: the row blocks.
+            // Named after the row's FINAL SKU (repaired, de-duplicated), so it is
+            // set once the SKUs are settled, below.
             const sku = identifierText(getVal('sku'));
-            if (opts.repairs && sku && (parseLocaleNumber(getVal('retail_price')) ?? 0) > 0) {
-              row[cIdx] = namelessName(sku);
-              act(r, cIdx, 'name-placeholder', `Empty Name — set to ${row[cIdx]}`);
-            } else fail(cIdx, 'name-empty', `[${header}]: Empty Name`);
+            if (opts.repairs && sku && mapping.sku?.length && (parseLocaleNumber(getVal('retail_price')) ?? 0) > 0) nameless.push({ r, c: cIdx });
+            else fail(cIdx, 'name-empty', `[${header}]: Empty Name`);
             continue;
           }
           if (hasLineBreak(strVal)) {
@@ -456,11 +464,17 @@ export async function validateRows(
             continue;
           }
 
+          const isBarcode = field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'));
+          // A column of words mapped as the barcode (a name or description column):
+          // every word cell blocks, even plain words with no invalid character.
+          if (opts.repairs && isBarcode && textColumns.has(cIdx) && HAS_ARABIC_WORD.test(strVal) && !repairIdentifierDetail(strVal)?.value) {
+            fail(cIdx, 'barcode-text', `[${header}]: Words, not a barcode — check the column mapping`);
+            continue;
+          }
           if (hasInvalidIdChars(strVal)) {
             const repair = repairIdentifierDetail(strVal);
             const fixed = repair?.value;
-            const isBarcode = field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'));
-            if (opts.repairs && isBarcode && !fixed && ((textColumns.has(cIdx) && /[\u0621-\u064A]{2,}/.test(strVal)) || isBarcodeText(strVal, getVal('name')))) {
+            if (opts.repairs && isBarcode && !fixed && isBarcodeText(strVal, getVal('name'))) {
               fail(cIdx, 'barcode-text', `[${header}]: Words, not a barcode — check the column mapping`);
               continue;
             }
@@ -471,7 +485,7 @@ export async function validateRows(
               strVal = fixed;
               if (repair.trimmed) act(r, cIdx, 'id-repaired-trimmed', `Recovered ${field.label} (removed "${repair.trimmed}")`);
               else act(r, cIdx, 'id-repaired', `Recovered ${field.label}`);
-            } else if (opts.repairs && (field.key === 'barcode' || (isPack && field.key.endsWith('_barcode'))) && isKeyboardGarbage(strVal)) {
+            } else if (opts.repairs && isBarcode && isKeyboardGarbage(strVal)) {
               row[cIdx] = '';
               act(r, cIdx, 'barcode-cleared', `Removed Unreadable ${field.label}`);
               continue;
@@ -617,6 +631,11 @@ export async function validateRows(
       if (!actions[cell.r].includes(`Resolved Duplicate SKU`)) act(cell.r, cell.c, 'sku-duplicate', `Resolved Duplicate SKU`);
     });
   });
+
+  for (const cell of nameless) {
+    newRows[cell.r][cell.c] = namelessName(identifierText(newRows[cell.r][mapping.sku![0]]));
+    act(cell.r, cell.c, 'name-placeholder', `Empty Name — set to ${newRows[cell.r][cell.c]}`);
+  }
 
   // Missing pack SKUs: `<product SKU>-P<n>`, after duplicates are resolved so
   // the product SKU is final.
