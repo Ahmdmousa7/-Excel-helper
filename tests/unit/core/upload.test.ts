@@ -253,6 +253,34 @@ describe('renumberGenerated', () => {
   });
 });
 
+describe('renumberGenerated — packs and barcodes', () => {
+  const h = ['Name', 'SKU', 'Barcode', 'Price', 'Pack1 Label', 'Pack1 Size', 'Pack1 SKU'];
+  const f = { name: [0], sku: [1], barcode: [2], retail_price: [3], pack1_label: [4], pack1_size: [5], pack1_sku: [6] };
+  async function built(s: unknown[][]) {
+    const groups = classifyProducts(s, f).groups;
+    const run = await runChecks({ rows: s, headers: h, fields: f });
+    const rows = bySheetRow(finalRows(run, h.length, NO_DECISIONS), s.length);
+    return buildOutputs({ headers: h, fields: f, rows, groups, marks: cellMarks(run, NO_DECISIONS), simpleTemplate: 'full', lang: 'en' }).files;
+  }
+  type Files = Awaited<ReturnType<typeof built>>;
+  const main = (fs: Files) => fs.flatMap((x) => x.rows.map((r) => r[fieldColumn(x, 'sku')!]));
+  const pack = (fs: Files) => fs.flatMap((x) => { const c = x.headers.findIndex((hh) => /^pack\s*1\s*sku/i.test(hh.trim())); return x.rows.map((r) => r[c]); });
+
+  it("a generated pack SKU follows its product's new code", async () => {
+    const fs0 = await built([['Tea', '', '', 5, 'Box', 6, '']]);
+    expect(pack(fs0)).toEqual(['Rewaa-1-P1']);
+    const out = renumberGenerated(fs0, [{ sku: 'Rewaa-1', name: 'Old' }]);
+    expect(main(out.files)).toEqual(['Rewaa-2']);
+    expect(pack(out.files)).toEqual(['Rewaa-2-P1']);
+  });
+
+  it('a new code is never a barcode already used, in the account or the file', async () => {
+    const fs0 = await built([['Tea', '', 'Rewaa-2', 5, '', '', '']]);
+    const out = renumberGenerated(fs0, [{ sku: 'Rewaa-1', name: 'Old', barcode: 'Rewaa-3' }]);
+    expect(main(out.files)).toEqual(['Rewaa-4']);
+  });
+});
+
 describe('renumberGenerated — composite ingredient references', () => {
   it('leaves an ingredient found by name alone when its real SKU is in the account', async () => {
     const h = ['Name', 'SKU', 'Price', 'Ingredient', 'Rate'];

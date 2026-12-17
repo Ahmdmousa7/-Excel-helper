@@ -78,6 +78,12 @@ describe('withSkuColumn', () => {
     expect(out.rows).toEqual([['شاي', 5, ''], ['قهوة', '', '']]);
     expect(out.fields.sku).toEqual([2]);
   });
+  it('puts the SKU column after data that has no header, not over it', () => {
+    const out = withSkuColumn(['الاسم', 'السعر'], [['شاي', 5, 'note'], ['قهوة', 9]], { name: [0], retail_price: [1] });
+    expect(out.headers).toEqual(['الاسم', 'السعر', '', 'SKU']);
+    expect(out.rows).toEqual([['شاي', 5, 'note', ''], ['قهوة', 9, '', '']]);
+    expect(out.fields.sku).toEqual([3]);
+  });
   it('changes nothing when a SKU column is mapped', () => {
     const out = withSkuColumn(['SKU'], [['A1']], { sku: [0] });
     expect(out).toEqual({ headers: ['SKU'], rows: [['A1']], fields: { sku: [0] } });

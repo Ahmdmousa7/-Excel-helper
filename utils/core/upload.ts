@@ -90,8 +90,17 @@ export function renumberGenerated(files: readonly OutputFile[], account: readonl
     if (c !== undefined) cols.add(c);
     return cols;
   };
+  // A new code must not be any code already used — SKU or barcode, in the account
+  // or the file (the platform rejects a SKU that is another product's barcode).
+  const barcodeCols = (f: OutputFile) => {
+    const cols = new Set(f.headers.map((h, i) => (/barcode/i.test(h) ? i : -1)).filter((i) => i >= 0));
+    const c = fieldColumn(f, 'barcode');
+    if (c !== undefined) cols.add(c);
+    return cols;
+  };
   const taken = new Set(inAccount);
-  for (const f of files) for (const c of skuCols(f)) for (const row of f.rows) { const k = skuKey(row[c]); if (k) taken.add(k); }
+  for (const a of account) { const k = skuKey(a.barcode); if (k) taken.add(k); }
+  for (const f of files) for (const c of [...skuCols(f), ...barcodeCols(f)]) for (const row of f.rows) { const k = skuKey(row[c]); if (k) taken.add(k); }
   const next = new Map<string, number>();
   const renamed = new Map<string, string>();
   const fresh = (old: string): string => {
@@ -113,9 +122,27 @@ export function renumberGenerated(files: readonly OutputFile[], account: readonl
     }
   }
   if (!renamed.size) return { files: [...files], renamed: 0 };
+  // Generated pack SKUs are the product's SKU + `-P<n>` (`Rewaa-1-P1`): they follow it.
+  const packOf = (v: string, olds: readonly string[]) => {
+    for (const o of olds) {
+      if (!v.startsWith(`${o}-P`)) continue;
+      const moved = renamed.get(o)! + v.slice(o.length);
+      if (!taken.has(skuKey(moved))) { taken.add(skuKey(moved)); return moved; }
+    }
+    return null;
+  };
   const out = files.map((f) => ({
     ...f,
-    rows: f.rows.map((row, r) => row.map((cell, c) => (f.marks[r]?.[c] === 'gen' && renamed.has(text(cell)) ? renamed.get(text(cell))! : cell))),
+    rows: f.rows.map((row, r) => {
+      const gen = (c: number) => f.marks[r]?.[c] === 'gen';
+      const olds = row.map((cell, c) => (gen(c) && renamed.has(text(cell)) ? text(cell) : '')).filter(Boolean);
+      return row.map((cell, c) => {
+        if (!gen(c)) return cell;
+        const v = text(cell);
+        if (renamed.has(v)) return renamed.get(v)!;
+        return (olds.length && packOf(v, olds)) || cell;
+      });
+    }),
   }));
   return { files: out, renamed: renamed.size };
 }

@@ -43,9 +43,13 @@ export function withSkuColumn<F extends Readonly<Record<string, readonly number[
   fields: F,
 ): { headers: string[]; rows: unknown[][]; fields: F & { sku: readonly number[] } } {
   if (fields.sku?.length) return { headers: [...headers], rows: rows as unknown[][], fields: fields as F & { sku: readonly number[] } };
-  const at = headers.length;
+  // After the last column that holds anything — a row can run past the headers
+  // (data under no header), and that data must not be overwritten.
+  const at = rows.reduce((w, r) => Math.max(w, r.length), headers.length);
+  const padded = [...headers];
+  while (padded.length < at) padded.push('');
   return {
-    headers: [...headers, 'SKU'],
+    headers: [...padded, 'SKU'],
     rows: rows.map((r) => { const row = [...r]; while (row.length < at) row.push(''); row[at] = ''; return row; }),
     fields: { ...fields, sku: [at] },
   };

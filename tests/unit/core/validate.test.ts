@@ -159,6 +159,10 @@ describe('identifiers', () => {
     expect(repairIdentifier('[6281036002389]')).toBe('6281036002389');
     expect(repairIdentifier('"A-100"')).toBe('A-100');
     expect(repairIdentifier('12.5')).toBeNull();
+    expect(repairIdentifier('12"')).toBeNull(); // inches: part of the code, not a stray quote
+    expect(repairIdentifier('55\'\'')).toBeNull();
+    expect(repairIdentifier('\'12')).toBe('12'); // Excel's text mark
+    expect(repairIdentifier('6281036002389"')).toBe('6281036002389'); // a real barcode: the quote is stray
     expect(repairIdentifier('6281036002389.6281011411021')).toBeNull(); // two barcodes: not clear
     expect(repairIdentifier('TV 55" 6281036002389')).toBeNull(); // a description, not a code
     expect(repairIdentifier('6281036002389\n1234/56')).toBeNull(); // several codes in one cell

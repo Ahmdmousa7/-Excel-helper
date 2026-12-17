@@ -224,8 +224,12 @@ export function repairIdentifierDetail(id: string): IdRepair | null {
     if (inner && !/[[\](){}"'«»“”]/.test(inner) && !hasInvalidIdChars(inner)) return ok(inner);
   }
   // A stray quote or apostrophe on one side (Excel's "store as text" mark): `'6281036002389`.
-  const unquoted = s.replace(/^['’‘"“”]+|['’‘"“”]+$/g, '').trim();
-  if (unquoted && unquoted !== s && !hasInvalidIdChars(unquoted)) return ok(unquoted);
+  // A quote only at the end of a short number is inches (`12"`, `55''`): part of
+  // the code, so it stays unless what is left is a real barcode.
+  const lead = s.replace(/^['’‘"“”]+/, '').trim();
+  const unquoted = lead.replace(/['’‘"“”]+$/, '').trim();
+  const inchOnly = lead === s && /^\d+(\.\d+)?$/.test(unquoted) && !isValidGtin(unquoted);
+  if (unquoted && unquoted !== s && !inchOnly && !hasInvalidIdChars(unquoted)) return ok(unquoted);
   const aim = s.match(/^\][A-Za-z][0-9A-Za-z](.+)$/);
   if (aim && !hasInvalidIdChars(aim[1])) return ok(aim[1]);
   // A French-layout scan types only symbols — no digit at all. The result must be
