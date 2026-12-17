@@ -206,6 +206,20 @@ describe('zohoNote', () => {
     expect(zohoNote({ ...clean, nameless: 0 })).not.toContain('بدون اسم');
   });
 
+  it('unnamed products flag the task and point to the attached list', () => {
+    const clean = { ...result, rejected: 0, existing: { count: 0, action: null }, problems: [], outcome: 'ok' as const, nameless: 2 };
+    expect(shouldFlag(clean)).toBe(true);
+    expect(shouldFlag({ ...clean, nameless: 0 })).toBe(false);
+    const t = zohoNote({ ...clean, attachments: ['nameless-products-T1.xlsx'] });
+    expect(t.split('\n')[0]).toContain('يحتاج مراجعة');
+    expect(t).toContain('• منتجين بدون اسم – تحتاج الاسم من العميل (القائمة في الملف المرفق)');
+  });
+
+  it('the skipped template rows line is there even without products', () => {
+    const t = zohoNote({ ...result, products: undefined, rejected: 0, existing: { count: 0, action: null }, skippedRows: 3 });
+    expect(t).toContain('تم تجاهل 3 صفوف فاضية من القالب');
+  });
+
   it('delete mode does not mention existing products', () => {
     const t = zohoNote({ ...result, products: { ...result.products!, mode: 'delete' } });
     expect(t).toContain('تم حذف المنتجات الحالية قبل الرفع، وكان عددها 1,204.');

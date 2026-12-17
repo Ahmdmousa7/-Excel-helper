@@ -10,12 +10,12 @@
  * there); this file shows them and records the user's choices.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { XCircle, AlertTriangle, CheckCircle2, Download, Trash2, RotateCcw, ArrowLeft, ArrowRight, Copy, Layers } from 'lucide-react';
+import { XCircle, AlertTriangle, CheckCircle2, Info, Download, Trash2, RotateCcw, ArrowLeft, ArrowRight, Copy, Layers } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import type { LogEntry } from '../types';
 import { FIELDS, RULES, isBooleanX, normalizeBoolean, type RuleId, type Severity } from '../utils/core/validate';
 import {
-  runChecks, groupFindings, readiness, decisionFor, issueReport, BLOCKS_WHEN_REJECTED, NEEDS_DECISION, isPending, cellKey, cellText, before, after,
+  runChecks, groupFindings, readiness, decisionFor, issueReport, BLOCKS_WHEN_REJECTED, NEEDS_DECISION, GENERATED_INFO, DUP_RULES, isPending, cellKey, cellText, before, after,
   type CheckRun, type Decisions, type ReviewEdits, type IssueGroup, type Decision,
 } from '../utils/core/review';
 import { planTax, summarizeTaxColumn, taxMarks, knownVat, isValidVatNumber, type TaxDecision, type VatSources } from '../utils/core/tax';
@@ -39,10 +39,9 @@ export interface TaxState {
   decision?: TaxDecision;
   /** The VAT number typed in the "has VAT" choice. */
   typed: string;
-  noProducts: 'oos' | 's';
 }
 
-export const DEFAULT_TAX: TaxState = { decision: { kind: 'ask' }, typed: '', noProducts: 'oos' };
+export const DEFAULT_TAX: TaxState = { decision: { kind: 'ask' }, typed: '' };
 
 interface Props {
   fileName: string;
@@ -79,20 +78,25 @@ const T = {
   ar: {
     tabA: 'أ. ملخص الفحص', tabB: 'ب. تفاصيل مشكلة', tabC: 'ج. الضريبة',
     rows: 'صف اتفحص', auto: 'إصلاح تلقائي (آمن)', confirm: 'إصلاح يحتاج موافقتك', block: 'لازم تصلحها أنت — توقف الرفع',
-    readiness: 'جاهزية الملف', left: (n: number) => `${arPlural(n, { zero: 'ولا مشكلة', one: 'مشكلة وحدة', two: 'مشكلتين', few: '{n} مشاكل', many: '{n} مشكلة' })} باقية قبل ما يصير جاهز`, ready: 'الملف جاهز ✓',
+    readiness: 'جاهزية الملف', left: (n: number) => `${arPlural(n, { zero: 'ولا مشكلة', one: 'مشكلة واحدة', two: 'مشكلتين', few: '{n} مشاكل', many: '{n} مشكلة' })} باقية قبل ما يصير جاهز`, ready: 'الملف جاهز ✓',
     byType: 'المشاكل حسب النوع', acceptSafe: 'اقبل كل الآمن', report: 'تقرير Excel',
     sec: { block: 'لازم تصلحها أنت', confirm: 'إصلاح يحتاج موافقتك', auto: 'إصلاح تلقائي (آمن — ما يغيّر المعنى)' } as Record<Severity, string>,
     nRows: (n: number) => arRows(n), fixHere: 'صلّحها هنا ←', accept: 'اقبل', reject: 'ارفض', view: 'عرض', ignore: 'تجاهل',
-    pending: '⏳ بانتظار قرارك (أكواد + x)', pendingLeft: (n: number) => `⏳ باقي ${arPlural(n, { zero: 'ولا قرار', one: 'قرار واحد', two: 'قرارين', few: '{n} قرارات', many: '{n} قرار' })} قبل ما يصير جاهز`, decide: '⏳ قرارك',
+    pending: '⏳ بانتظار قرارك', pendingTip: 'إصلاحات تغيّر الأكواد، وأعمدة فيها "x"',
+    both: (b: number, n: number) => `${arPlural(b, { zero: 'ولا مشكلة', one: 'مشكلة واحدة', two: 'مشكلتين', few: '{n} مشاكل', many: '{n} مشكلة' })} + ${arPlural(n, { zero: 'ولا قرار', one: 'قرار واحد', two: 'قرارين', few: '{n} قرارات', many: '{n} قرار' })} قبل ما يصير جاهز`,
+    nextPending: '⏳ القرار اللي بعده ↓', generated: 'ℹ️ SKU ولّدته الأداة', secInfo: 'للعلم: ما تحتاج قرار',
+    infoHint: 'الأداة تولّد SKU لكل منتج ما له SKU — دائماً، بدون قبول أو رفض.',
+    acceptedPill: 'قبلته', rejectedPill: 'رفضته', rowWait: 'بانتظار قرارك',
+    lockTitle: (n: number) => `⏳ باقي ${arPlural(n, { zero: 'ولا قرار', one: 'قرار واحد', two: 'قرارين', few: '{n} قرارات', many: '{n} قرار' })} في الملخص`, lockHint: 'الملفات تنبني من قراراتك — اللي ما قررت فيه ما ينحسب "مقبول".', toDecisions: 'رجوع للقرارات', pendingLeft: (n: number) => `⏳ باقي ${arPlural(n, { zero: 'ولا قرار', one: 'قرار واحد', two: 'قرارين', few: '{n} قرارات', many: '{n} قرار' })} قبل ما يصير جاهز`, decide: '⏳ قرارك',
     secDecide: 'إصلاحات تغيّر الأكواد — تحتاج موافقتك قبل الرفع',
     decideHint: 'ما فيه شي مقبول افتراضياً هنا: اقبل أو ارفض كل مجموعة (أو صف صف من "عرض"). الرفض يرجّع القيمة الأصلية، ولو هي ما تنرفع يتوقف الشيت.',
-    xTitle: '⏳ "x" في أعمدة نعم/لا — وش تعني في هذا الملف؟', xHint: 'بعض الملفات تكتب x بمعنى "لا"، وبعضها بمعنى ✓ "نعم". اختر لكل عمود.',
+    xTitle: '"x" في أعمدة نعم/لا — وش تعني في هذا الملف؟', xHint: 'بعض الملفات تكتب x بمعنى "لا"، وبعضها بمعنى ✓ "نعم". اختر لكل عمود.',
     xCol: 'العمود', xRows: 'عدد الصفوف', xOthers: 'قيم ثانية في نفس العمود', xMeans: 'x تعني', no: 'لا', yes: 'نعم', xSuggest: 'مقترح',
     skipped: (n: number, k: number) => `ℹ️ ${arProducts(k)} من الشيت — تجاهلنا ${arPlural(n, { zero: 'ولا صف', one: 'صف قالب فاضي واحد', two: 'صفّين قالب فاضيين', few: '{n} صفوف قالب فاضية', many: '{n} صف قالب فاضي' })} (ما فيها اسم ولا SKU ولا باركود ولا خيار).`, skippedRows: 'أرقام الصفوف',
     nextWait: (n: number) => `(بعد ${arPlural(n, { zero: 'ولا قرار', one: 'قرار واحد', two: 'قرارين', few: '{n} قرارات', many: '{n} قرار' })})`,
     rejectBlocks: 'رفضت الإصلاح — القيمة الأصلية ما تنرفع: صلّحها بنفسك أو احذف الصف',
     rejectBlocksDup: 'رفضت الإصلاح — كودين متشابهين ما ينرفعون (المنصة ترفض الثاني): صلّح الكود بنفسك أو احذف الصف', toMapping: 'رجوع لربط الأعمدة',
-    trimmedHint: 'الجزء المظلّل انحذف — ممكن يكون رقم عبوة أو خيار.', applied: 'مطبّق', undo: 'تراجع', empty: '(فاضي)', checking: 'جاري الفحص…', noIssues: 'ما فيه أي مشكلة — الملف نظيف ✓',
+    trimmedHint: 'الجزء المظلّل انحذف — ممكن يكون رقم عبوة أو خيار، ولو كذا يصير للمنتجين نفس الباركود.', applied: 'مطبّق', undo: 'تراجع', empty: '(فاضي)', checking: 'جاري الفحص…', noIssues: 'ما فيه أي مشكلة — الملف نظيف ✓',
     next: 'التالي: الضريبة', backPhase: 'رجوع للتقسيم', backSummary: 'رجوع للملخص', back: 'رجوع',
     row: 'الصف', name: 'اسم المنتج', price: 'السعر', category: 'التصنيف', value: 'القيمة', beforeCol: 'قبل', afterCol: 'بعد',
     del: 'احذف الصف', restore: 'استرجع', fixed: 'صلّح ✓', deleted: 'محذوف', typeHere: 'اكتب هنا…', more: (n: number) => `+ ${arRows(n)} كمان`,
@@ -102,7 +106,7 @@ const T = {
     vatTitle: 'الرقم الضريبي للتاجر', inTask: 'في تاسك Zoho', inPlatform: 'في حساب المنصة', inFile: 'عمود الضريبة في الملف',
     notWritten: 'غير مكتوب', notChecked: 'يتفحص بعد الربط بالمنصة (المرحلة 5)', noColumn: 'ما فيه عمود ضريبة',
     fileCounts: (y: number, n: number) => `نعم: ${y} · لا: ${n}`,
-    ruleTitle: 'القاعدة', rules: ['رقم ضريبي موجود ← الضريبة S', 'ما فيه رقم ← نسأل العميل، ما نفترض "غير خاضع"', 'الرفع يوقف لين تختار'],
+    ruleTitle: 'القاعدة', rules: ['رقم ضريبي موجود ← الضريبة S لكل المنتجات (حتى اللي العميل كتب لها "لا")', 'ما فيه رقم ← نسأل العميل، ما نفترض "غير خاضع"', 'الرفع يوقف لين تختار'],
     decisionTitle: 'قرار الضريبة — إلزامي قبل الرفع',
     blocked: 'الرفع موقوف:', blockedWhy: 'ما فيه رقم ضريبي في التاسك ولا في المنصة.',
     ask: 'أسأل العميل', askHint: 'تنضاف ملاحظة في التاسك لصاحبه + FLAG. الملف يتحفظ جاهز وينتظر الرد.',
@@ -110,9 +114,6 @@ const T = {
     oos: 'غير خاضع للضريبة', oosHint: 'VATEX-SA-OOS — بس لو العميل أكّد.',
     note: 'الملاحظة اللي بتنضاف للتاسك:', copy: 'انسخ', copied: 'انسخت الملاحظة',
     found: (v: string, src: string) => `رقم ضريبي ${src}: ${v} ← كل المنتجات S`, fromTask: 'من التاسك', fromPlatform: 'من المنصة',
-    noTitle: (n: number) => `المنتجات اللي العميل كتب لها "لا" في عمود الضريبة (${n})`,
-    noHint: 'لو التاجر خاضع للضريبة، هذي المنتجات تاخذ:',
-    noOos: 'VATEX-SA-OOS (غير خاضع) — زي ما كتب العميل', noS: 'S — نفس باقي المنتجات',
     status: { ready: 'الضريبة جاهزة ✓', 'no-decision': 'اختر قرار الضريبة', 'invalid-vat': 'الرقم الضريبي غير صحيح', 'waiting-customer': 'بانتظار رد العميل — الرفع موقوف' },
     nextPhase: 'التالي: الملفات الناتجة',
   },
@@ -123,16 +124,21 @@ const T = {
     byType: 'Issues by type', acceptSafe: 'Accept all safe', report: 'Excel report',
     sec: { block: 'You must fix', confirm: 'Fixes that need your OK', auto: 'Automatic fixes (safe — meaning unchanged)' } as Record<Severity, string>,
     nRows: (n: number) => enCount(n, 'row'), fixHere: 'Fix here →', accept: 'Accept', reject: 'Reject', view: 'View', ignore: 'Ignore',
-    pending: '⏳ Waiting for your decision (codes + x)', pendingLeft: (n: number) => `⏳ ${enCount(n, 'decision')} left before it is ready`, decide: '⏳ Decide',
+    pending: '⏳ Waiting for your decision', pendingTip: 'Fixes that change codes, and columns with "x"',
+    both: (b: number, n: number) => `${enCount(b, 'issue')} + ${enCount(n, 'decision')} left before the file is ready`,
+    nextPending: '⏳ Next decision ↓', generated: 'ℹ️ SKUs the tool generated', secInfo: 'For information: nothing to decide',
+    infoHint: 'The tool generates a SKU for every product without one — always, no accept or reject.',
+    acceptedPill: 'Accepted', rejectedPill: 'Rejected', rowWait: 'Waiting for you',
+    lockTitle: (n: number) => `⏳ ${enCount(n, 'decision')} left in the summary`, lockHint: 'The files are built from your decisions — nothing undecided counts as "accepted".', toDecisions: 'Back to the decisions', pendingLeft: (n: number) => `⏳ ${enCount(n, 'decision')} left before it is ready`, decide: '⏳ Decide',
     secDecide: 'Fixes that change codes — need your approval before upload',
     decideHint: 'Nothing here is accepted for you: accept or reject each group (or row by row under "View"). Rejecting restores the original; if that cannot be uploaded, the sheet stops.',
-    xTitle: '⏳ "x" in yes/no columns — what does it mean in this file?', xHint: 'Some files write x for "no", others for ✓ "yes". Pick for each column.',
+    xTitle: '"x" in yes/no columns — what does it mean in this file?', xHint: 'Some files write x for "no", others for ✓ "yes". Pick for each column.',
     xCol: 'Column', xRows: 'Rows', xOthers: 'Other values in the column', xMeans: 'x means', no: 'No', yes: 'Yes', xSuggest: 'suggested',
     skipped: (n: number, k: number) => `ℹ️ ${enCount(k, 'product')} in the sheet — ${enCount(n, 'empty template row')} left out (no name, SKU, barcode or option).`, skippedRows: 'Row numbers',
     nextWait: (n: number) => `(after ${enCount(n, 'decision')})`,
     rejectBlocks: 'Fix rejected — the original value cannot be uploaded: correct it yourself or delete the row',
     rejectBlocksDup: 'Fix rejected — two products with one code do not upload (the platform rejects the second): correct it yourself or delete the row', toMapping: 'Back to column mapping',
-    trimmedHint: 'The highlighted part was removed — it may be a pack or option number.', applied: 'Applied', undo: 'Undo', empty: '(empty)', checking: 'Checking…', noIssues: 'No issues — the file is clean ✓',
+    trimmedHint: 'The highlighted part was removed — it may be a pack or option number; if so, both products end up with the same barcode.', applied: 'Applied', undo: 'Undo', empty: '(empty)', checking: 'Checking…', noIssues: 'No issues — the file is clean ✓',
     next: 'Next: tax', backPhase: 'Back to grouping', backSummary: 'Back to summary', back: 'Back',
     row: 'Row', name: 'Product name', price: 'Price', category: 'Category', value: 'Value', beforeCol: 'Before', afterCol: 'After',
     del: 'Delete row', restore: 'Restore', fixed: 'Fixed ✓', deleted: 'Deleted', typeHere: 'Type here…', more: (n: number) => `+ ${n} more ${n === 1 ? 'row' : 'rows'}`,
@@ -142,7 +148,7 @@ const T = {
     vatTitle: "Merchant's VAT number", inTask: 'On the Zoho task', inPlatform: 'On the platform account', inFile: 'Tax column in the file',
     notWritten: 'not written', notChecked: 'checked after connecting to the platform (phase 5)', noColumn: 'no tax column',
     fileCounts: (y: number, n: number) => `yes: ${y} · no: ${n}`,
-    ruleTitle: 'The rule', rules: ['VAT number found → tax S', 'No number → ask the customer; never assume "not subject"', 'Upload waits until you choose'],
+    ruleTitle: 'The rule', rules: ['VAT number found → tax S for every product (even those the client marked "no")', 'No number → ask the customer; never assume "not subject"', 'Upload waits until you choose'],
     decisionTitle: 'Tax decision — required before upload',
     blocked: 'Upload blocked:', blockedWhy: 'no VAT number on the task or the platform.',
     ask: 'Ask the customer', askHint: 'A note is added to the task for its owner + FLAG. The file is kept ready until they reply.',
@@ -150,9 +156,6 @@ const T = {
     oos: 'Not subject to tax', oosHint: 'VATEX-SA-OOS — only if the customer confirmed.',
     note: 'The note added to the task:', copy: 'Copy', copied: 'Note copied',
     found: (v: string, src: string) => `VAT number ${src}: ${v} → every product S`, fromTask: 'from the task', fromPlatform: 'from the platform',
-    noTitle: (n: number) => `Products the client marked "no" in the tax column (${n})`,
-    noHint: 'If the merchant is registered, these products get:',
-    noOos: 'VATEX-SA-OOS (not subject) — as the client wrote', noS: 'S — like the other products',
     status: { ready: 'Tax ready ✓', 'no-decision': 'Choose the tax decision', 'invalid-vat': 'Invalid VAT number', 'waiting-customer': 'Waiting for the customer — upload blocked' },
     nextPhase: 'Next: output files',
   },
@@ -164,6 +167,7 @@ const ICON: Record<Severity, React.ReactNode> = {
   auto: <CheckCircle2 size={18} className="text-emerald-600" />,
 };
 const ICON_BG: Record<Severity, string> = { block: 'bg-red-50', confirm: 'bg-amber-50', auto: 'bg-emerald-50' };
+const INFO_ICON = <Info size={18} className="text-blue-600" />;
 const SAMPLE_COUNT = 3;
 const TABLE_LIMIT = 200;
 
@@ -244,7 +248,7 @@ const ReviewStep: React.FC<Props> = (p) => {
   const sources = p.vatSources ?? {};
   const found = knownVat(sources);
   const taxDecision: TaxDecision | undefined = p.tax.decision?.kind === 'vat' ? { kind: 'vat', number: p.tax.typed } : p.tax.decision;
-  const plan = planTax({ sources, decision: taxDecision, marks, noProducts: p.tax.noProducts, lang: p.lang });
+  const plan = planTax({ sources, decision: taxDecision, marks, lang: p.lang });
 
   const excelRow = (r: number) => (p.sourceRows[r] ?? r) + 1;
   const col = (f: string) => p.fields[f]?.[0];
@@ -318,7 +322,15 @@ const ReviewStep: React.FC<Props> = (p) => {
 
   const Arrow = p.lang === 'ar' ? ArrowLeft : ArrowRight;
   const BackArrow = p.lang === 'ar' ? ArrowRight : ArrowLeft;
-  const pickable = groups.filter((g) => g.severity === 'block' || (g.severity === 'confirm' && g.changes));
+  const pickable = groups.filter((g) => g.severity === 'block' || (g.severity === 'confirm' && (g.changes || NEEDS_DECISION.has(g.rule))) || GENERATED_INFO.has(g.rule));
+  const generated = groups.filter((g) => GENERATED_INFO.has(g.rule)).reduce((n, g) => n + g.findings.length, 0);
+  /** Scrolls to the first group (or the "x" card) still waiting for a decision. */
+  const nextPending = () => {
+    const g = groups.find((x) => x.rule !== 'boolean-x' && x.findings.some((f) => isPending(decisions, f.rule, f.rowIndex)));
+    const el = document.querySelector(g ? `[data-testid="issue-group-${g.rule}"]` : '[data-testid="x-card"]');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    (el as HTMLElement | null)?.focus?.();
+  };
   const activeRule: RuleId | '' = pick && (pickable.some((g) => g.rule === pick) || touched[pick]?.length) ? pick : (pickable[0]?.rule ?? '');
 
   return (
@@ -326,9 +338,10 @@ const ReviewStep: React.FC<Props> = (p) => {
       <div className="flex gap-2 flex-wrap items-center justify-between">
         <div className="flex gap-2 flex-wrap">
           {(['a', 'b', 'c'] as const).map((k) => (
-            <button key={k} onClick={() => setTab(k)} data-testid={`review-tab-${k}`}
-              className={`px-4 py-2 rounded-lg text-sm font-semibold border ${tab === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>
-              {k === 'a' ? t.tabA : k === 'b' ? t.tabB : t.tabC}
+            <button key={k} onClick={() => setTab(k)} data-testid={`review-tab-${k}`} disabled={k === 'c' && ready.pending > 0}
+              title={k === 'c' && ready.pending > 0 ? t.lockTitle(ready.pending) : undefined}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold border disabled:opacity-50 disabled:cursor-not-allowed ${tab === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>
+              {k === 'c' && ready.pending > 0 ? '🔒 ' : ''}{k === 'a' ? t.tabA : k === 'b' ? t.tabB : t.tabC}
             </button>
           ))}
         </div>
@@ -340,13 +353,14 @@ const ReviewStep: React.FC<Props> = (p) => {
       {/* ===== A: summary ===== */}
       {run && tab === 'a' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="review-kpis">
+          <div className={`grid grid-cols-2 sm:grid-cols-3 ${generated ? 'md:grid-cols-6' : 'md:grid-cols-5'} gap-3`} data-testid="review-kpis">
             <Kpi n={ready.rows} l={t.rows} />
-            <Kpi n={ready.auto} l={t.auto} tone="text-emerald-700" />
+            <Kpi n={ready.auto - generated} l={t.auto} tone="text-emerald-700" />
+            {generated > 0 && <Kpi n={generated} l={t.generated} tone="text-blue-700" />}
             <Kpi n={ready.confirm - ready.pending} l={t.confirm} tone="text-amber-700" />
             <div className={`rounded-xl p-3 ${ready.pending ? 'border-2 border-dashed border-amber-400 bg-amber-50/40' : 'bg-white border border-slate-200'}`} data-testid="kpi-pending">
               <div className="text-2xl font-bold text-amber-700">{ready.pending}</div>
-              <div className="text-xs text-slate-500">{t.pending}</div>
+              <div className="text-xs text-slate-500" title={t.pendingTip}>{t.pending}</div>
             </div>
             <Kpi n={ready.block} l={t.block} tone="text-red-700" />
           </div>
@@ -360,9 +374,12 @@ const ReviewStep: React.FC<Props> = (p) => {
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <div className="flex justify-between items-center mb-2 text-sm">
               <b>{t.readiness}</b>
-              <span className={ready.ready ? 'text-emerald-700 font-semibold' : 'text-slate-500'} data-testid="readiness">{ready.ready ? t.ready : ready.block ? t.left(ready.block) : t.pendingLeft(ready.pending)}</span>
+              <span className="flex items-center gap-3">
+                <span className={ready.ready ? 'text-emerald-700 font-semibold' : 'text-slate-500'} data-testid="readiness">{ready.ready ? t.ready : ready.block && ready.pending ? t.both(ready.block, ready.pending) : ready.block ? t.left(ready.block) : t.pendingLeft(ready.pending)}</span>
+                {ready.pending > 0 && <button onClick={nextPending} className="bg-indigo-600 text-white rounded-md px-3 py-1 text-xs font-semibold" data-testid="next-pending">{t.nextPending}</button>}
+              </span>
             </div>
-            <ReadinessBar block={ready.block} confirm={ready.confirm} total={Math.max(ready.rows, 1)} />
+            <ReadinessBar block={ready.block} pending={ready.pending} confirm={ready.confirm - ready.pending} total={Math.max(ready.rows, 1)} />
           </div>
 
           <LearnedCard lang={p.lang} groups={learnedGroups} onToggle={toggleLearned}
@@ -377,13 +394,20 @@ const ReviewStep: React.FC<Props> = (p) => {
               </div>
             </div>
             {groups.length === 0 && <div className="text-emerald-700 font-semibold p-3" data-testid="no-issues">{t.noIssues}</div>}
-            {(['block', 'decide', 'confirm', 'auto'] as const).map((sev) => {
-              const list = groups.filter((g) => g.rule !== 'boolean-x' && (sev === 'decide' ? NEEDS_DECISION.has(g.rule) : g.severity === sev && !NEEDS_DECISION.has(g.rule)));
+            {(['block', 'decide', 'confirm', 'info', 'auto'] as const).map((sev) => {
+              const list = groups.filter((g) => g.rule !== 'boolean-x' && (sev === 'decide' ? NEEDS_DECISION.has(g.rule)
+                : sev === 'info' ? GENERATED_INFO.has(g.rule)
+                : g.severity === sev && !NEEDS_DECISION.has(g.rule) && !GENERATED_INFO.has(g.rule)));
               if (!list.length) return null;
               return (
-                <div key={sev} className={sev === 'decide' ? 'mb-2 border-2 border-dashed border-amber-300 rounded-lg p-3 bg-amber-50/30' : 'mb-2'} data-testid={`section-${sev}`}>
-                  <div className="text-xs font-bold text-slate-500 my-2 flex items-center gap-1">{sev === 'block' ? '⛔' : sev === 'decide' ? '' : sev === 'confirm' ? '⚠' : '✓'} {sev === 'decide' ? t.secDecide : t.sec[sev]}</div>
+                <div key={sev} className="mb-2" data-testid={`section-${sev}`}>
+                  {sev === 'decide'
+                    ? <h4 className="text-sm font-semibold text-amber-800 my-2">⏳ {t.secDecide}</h4>
+                    : sev === 'info'
+                      ? <h4 className="text-sm font-semibold text-blue-800 my-2">ℹ️ {t.secInfo}</h4>
+                      : <div className="text-xs font-bold text-slate-500 my-2 flex items-center gap-1">{sev === 'block' ? '⛔' : sev === 'confirm' ? '⚠' : '✓'} {t.sec[sev]}</div>}
                   {sev === 'decide' && <div className="text-xs text-slate-500 mb-2">{t.decideHint}</div>}
+                  {sev === 'info' && <div className="text-xs text-slate-500 mb-2">{t.infoHint}</div>}
                   {list.map((g) => (
                     <GroupRow key={g.rule} g={g} run={run} t={t} lang={p.lang} decisions={decisions} show={show}
                       onDecide={(d) => setRule(g.rule, d)}
@@ -395,7 +419,7 @@ const ReviewStep: React.FC<Props> = (p) => {
           </div>
           {xColumns.length > 0 && (
             <div className="bg-white rounded-xl border border-slate-200 p-4" data-testid="x-card">
-              <h3 className="font-semibold">{t.xTitle}</h3>
+              <h3 className="font-semibold">{xColumns.some((x) => x.choice === null) ? '⏳ ' : ''}{t.xTitle}</h3>
               <div className="text-xs text-slate-500 mb-2">{t.xHint}</div>
               <table className="w-full text-sm">
                 <thead><tr className="text-slate-500 bg-slate-50"><th className="text-start p-2">{t.xCol}</th><th className="text-start p-2">{t.xRows}</th><th className="text-start p-2">{t.xOthers}</th><th className="text-start p-2">{t.xMeans}</th></tr></thead>
@@ -411,9 +435,9 @@ const ReviewStep: React.FC<Props> = (p) => {
                           <div className="inline-flex border border-slate-200 rounded-lg overflow-hidden text-xs font-semibold">
                             {x.choice === null && <span className="px-3 py-1.5 text-amber-700">⏳</span>}
                             {(['no', 'yes'] as const).map((v) => (
-                              <button key={v} onClick={() => pickX(x.col, x.rows, v)} data-testid={`x-${x.col}-${v}`}
-                                className={`px-3 py-1.5 ${x.choice === v ? 'bg-indigo-600 text-white' : suggest === v ? 'bg-amber-100 text-amber-900' : 'bg-white text-slate-700'}`}
-                                title={suggest === v ? t.xSuggest : undefined}>{v === 'no' ? t.no : t.yes}</button>
+                              <button key={v} onClick={() => pickX(x.col, x.rows, v)} data-testid={`x-${x.col}-${v}`} aria-pressed={x.choice === v}
+                                className={`px-3 py-1.5 ${x.choice === v ? 'bg-indigo-600 text-white' : suggest === v ? 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-400' : 'bg-white text-slate-700'}`}>
+                                {x.choice === v ? '✓ ' : ''}{v === 'no' ? t.no : t.yes}{suggest === v ? ` (${t.xSuggest})` : ''}</button>
                             ))}
                           </div>
                         </td>
@@ -450,8 +474,8 @@ const ReviewStep: React.FC<Props> = (p) => {
               <div className="bg-white rounded-xl border border-slate-200 p-4">
                 <div className="flex justify-between items-start flex-wrap gap-2 mb-3">
                   <div>
-                    <h3 className="font-semibold flex items-center gap-2">{ICON[severity]} {RULES[rule][p.lang]} — {t.nRows(findingRows.length)}</h3>
-                    <div className="text-sm text-slate-500 mt-1">{severity === 'block' ? t.blockHint : rule === 'sku-missing' ? t.genHint : t.confirmHint}</div>
+                    <h3 className="font-semibold flex items-center gap-2">{GENERATED_INFO.has(rule) ? INFO_ICON : ICON[severity]} {RULES[rule][p.lang]} — {t.nRows(findingRows.length)}</h3>
+                    <div className="text-sm text-slate-500 mt-1">{severity === 'block' ? t.blockHint : GENERATED_INFO.has(rule) ? t.infoHint : rule === 'pack-sku-missing' ? t.genHint : t.confirmHint}</div>
                   </div>
                   <select className="border border-slate-200 rounded-md px-2 py-1.5 text-sm" value={rule} onChange={(e) => setPick(e.target.value as RuleId)} data-testid="issue-picker" aria-label={t.pickIssue}>
                     {options.map((r) => <option key={r} value={r}>{RULES[r][p.lang]} ({groups.find((x) => x.rule === r)?.rows.length ?? 0})</option>)}
@@ -480,7 +504,8 @@ const ReviewStep: React.FC<Props> = (p) => {
                         const editable = c < p.headers.length;
                         const out = run.result.rows[r] ?? [];
                         const shown = cellText(open ? out[c] : run.input[r]?.[c]);
-                        const tone = isDeleted ? 'bg-slate-50 text-slate-400 line-through' : open && severity === 'block' ? 'bg-red-50/60' : !open ? 'bg-emerald-50/60' : '';
+                        const waitRow = open && isPending(decisions, rule, r);
+                        const tone = isDeleted ? 'bg-slate-50 text-slate-400 line-through' : open && severity === 'block' ? 'bg-red-50/60' : !open ? 'bg-emerald-50/60' : waitRow ? 'bg-amber-50/50' : '';
                         const value = (cc: number | undefined) => (cc === undefined ? '' : cellText(out[cc]));
                         return (
                           <tr key={r} className={`border-t border-slate-100 ${tone}`} data-testid={`issue-row-${r}`}>
@@ -505,11 +530,16 @@ const ReviewStep: React.FC<Props> = (p) => {
                                 <span className="text-emerald-700 font-semibold text-xs">{t.fixed}</span>
                               ) : severity === 'block' ? (
                                 <button onClick={() => setDeleted(rule, r, true)} className="text-xs border border-slate-200 rounded px-2 py-1 bg-white flex items-center gap-1" data-testid={`delete-${r}`}><Trash2 size={12} /> {t.del}</button>
+                              ) : GENERATED_INFO.has(rule) ? (
+                                <span className="text-blue-700 text-xs">ℹ️</span>
                               ) : (
-                                <label className="text-xs flex items-center gap-1">
-                                  <input type="checkbox" checked={!isPending(decisions, rule, r) && decisionFor(decisions, rule, r) === 'accept'} data-testid={`accept-${r}`}
-                                    onChange={(e) => setRow(rule, r, e.target.checked ? 'accept' : 'reject')} /> {t.accept}
-                                </label>
+                                <div className="inline-flex border border-slate-200 rounded-md overflow-hidden text-xs font-semibold" role="group">
+                                  {waitRow && <span className="px-2 py-1 bg-amber-50 text-amber-700" title={t.rowWait} data-testid={`wait-${r}`}>⏳</span>}
+                                  <button onClick={() => setRow(rule, r, 'accept')} aria-pressed={!waitRow && decisionFor(decisions, rule, r) === 'accept'} data-testid={`accept-${r}`}
+                                    className={`px-2 py-1 ${!waitRow && decisionFor(decisions, rule, r) === 'accept' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600'}`}>{!waitRow && decisionFor(decisions, rule, r) === 'accept' ? '✓ ' : ''}{t.accept}</button>
+                                  <button onClick={() => setRow(rule, r, 'reject')} aria-pressed={!waitRow && decisionFor(decisions, rule, r) === 'reject'} data-testid={`reject-${r}`}
+                                    className={`px-2 py-1 ${!waitRow && decisionFor(decisions, rule, r) === 'reject' ? 'bg-red-600 text-white' : 'bg-white text-slate-600'}`}>{!waitRow && decisionFor(decisions, rule, r) === 'reject' ? '✗ ' : ''}{t.reject}</button>
+                                </div>
                               )}
                             </td>
                           </tr>
@@ -582,27 +612,13 @@ const ReviewStep: React.FC<Props> = (p) => {
             )}
           </div>
 
-          {(taxSummary.counts.no > 0) && (found || p.tax.decision?.kind === 'vat') && (
-            <div className="bg-white rounded-xl border border-slate-200 p-4" data-testid="no-products">
-              <h3 className="font-semibold mb-1">{t.noTitle(taxSummary.counts.no)}</h3>
-              <div className="text-sm text-slate-500 mb-2">{t.noHint}</div>
-              <div className="flex gap-3 flex-wrap">
-                {(['oos', 's'] as const).map((k) => (
-                  <label key={k} className={`border rounded-lg px-3 py-2 text-sm flex items-center gap-2 cursor-pointer ${p.tax.noProducts === k ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200'}`}>
-                    <input type="radio" checked={p.tax.noProducts === k} onChange={() => p.onTax({ ...p.tax, noProducts: k })} /> {k === 'oos' ? t.noOos : t.noS}
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div className="flex justify-between items-center flex-wrap gap-2">
             <button onClick={() => setTab('a')} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
             <div className="flex items-center gap-3">
               <span className={`text-sm font-semibold ${plan.ready ? 'text-emerald-700' : 'text-red-700'}`} data-testid="tax-status">
                 {t.status[plan.ready ? 'ready' : plan.blocked!]}
               </span>
-              <button onClick={p.onNext} disabled={!p.onNext} data-testid="to-phase-4"
+              <button onClick={p.onNext} disabled={!p.onNext || ready.pending > 0} title={ready.pending > 0 ? t.lockTitle(ready.pending) : undefined} data-testid="to-phase-4"
                 className="bg-indigo-600 disabled:bg-slate-300 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2">
                 <Layers size={16} /> {t.nextPhase} <Arrow size={16} />
               </button>
@@ -624,22 +640,33 @@ const GroupRow: React.FC<{
 }> = ({ g, run, t, lang, decisions, show, onDecide, onOpen, onMapping }) => {
   const explicit = NEEDS_DECISION.has(g.rule);
   const d = decisions.rules[g.rule] ?? (explicit ? undefined : 'accept');
+  const info = GENERATED_INFO.has(g.rule);
   const waiting = g.findings.filter((f) => isPending(decisions, f.rule, f.rowIndex)).length;
+  const rejectedBlocks = d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule);
   const samples = g.findings.slice(0, SAMPLE_COUNT);
+  const to = lang === 'ar' ? '←' : '→';
+  // One frame per state, same padding in all of them (no jump when the decision changes).
+  const frame = waiting > 0 ? 'border-2 border-dashed border-amber-400 bg-amber-50/40'
+    : rejectedBlocks ? 'border border-red-200 bg-red-50/60'
+    : info ? 'border border-blue-100 bg-blue-50/30'
+    : 'border border-transparent border-b-slate-100';
   return (
-    <div className={`flex items-center justify-between gap-3 py-3 border-b border-slate-100 flex-wrap ${d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) ? 'bg-red-50/60 px-2 rounded-lg' : ''}`} data-testid={`issue-group-${g.rule}`}>
+    <div tabIndex={-1} className={`flex items-center justify-between gap-3 p-3 mb-2 rounded-lg flex-wrap ${frame}`} data-testid={`issue-group-${g.rule}`}>
       <div className="flex items-start gap-3 min-w-0">
-        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${ICON_BG[g.severity]}`}>{ICON[g.severity]}</div>
+        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${info ? 'bg-blue-50' : rejectedBlocks ? 'bg-red-50' : ICON_BG[g.severity]}`}>{info ? INFO_ICON : rejectedBlocks ? ICON.block : ICON[g.severity]}</div>
         <div className="min-w-0">
-          <div className="font-semibold">{RULES[g.rule][lang]} — {t.nRows(g.rows.length)}</div>
+          <div className="font-semibold flex items-center gap-2 flex-wrap">{RULES[g.rule][lang]} — {t.nRows(g.rows.length)}
+            {explicit && g.rule !== 'boolean-x' && waiting === 0 && d === 'accept' && <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-700">{t.acceptedPill}</span>}
+            {rejectedBlocks && <span className="text-xs font-semibold rounded-full px-2 py-0.5 bg-red-50 text-red-700" data-testid={`rejected-pill-${g.rule}`}>{t.rejectedPill}</span>}
+          </div>
           <div className="text-xs text-slate-500 truncate">
             {samples.map((f, i) => (
               <span key={i}>
                 {i > 0 && <span className="mx-2 text-slate-300">·</span>}
                 {g.rule === 'id-repaired-trimmed' ? (
-                  <><Trimmed from={show(before(run, f))} kept={show(after(run, f))} /> → <span className="text-emerald-700 font-semibold">{show(after(run, f))}</span></>
+                  <><Trimmed from={show(before(run, f))} kept={show(after(run, f))} /> {to} <span className="text-emerald-700 font-semibold">{show(after(run, f))}</span></>
                 ) : g.changes ? (
-                  <><span className="line-through text-red-500">{show(before(run, f))}</span> → <span className="text-emerald-700 font-semibold">{show(after(run, f))}</span></>
+                  <><span className="line-through text-red-500">{show(before(run, f))}</span> {to} <span className="text-emerald-700 font-semibold">{show(after(run, f))}</span></>
                 ) : (
                   <span className="font-mono">{show(before(run, f))}</span>
                 )}
@@ -647,16 +674,20 @@ const GroupRow: React.FC<{
             ))}
             {g.findings.length > SAMPLE_COUNT && '…'}
           </div>
-          {g.rule === 'id-repaired-trimmed' && <div className="text-xs text-amber-700 mt-1">{t.trimmedHint}</div>}
-          {g.rule === 'barcode-text' && onMapping && <button onClick={onMapping} className="text-xs text-indigo-700 underline mt-1" data-testid="to-mapping">{t.toMapping} ←</button>}
-          {d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule) && <div className="text-xs text-red-700 mt-1" data-testid={`reject-blocks-${g.rule}`}>⛔ {g.rule === 'sku-duplicate' || g.rule === 'barcode-duplicate' || g.rule === 'barcode-equals-sku' ? t.rejectBlocksDup : t.rejectBlocks}</div>}
+          {g.rule === 'id-repaired-trimmed' && <div className="text-xs text-slate-500 mt-1">{t.trimmedHint}</div>}
+          {g.rule === 'barcode-text' && onMapping && <button onClick={onMapping} className="text-xs text-indigo-700 underline mt-1 inline-flex items-center gap-1" data-testid="to-mapping">{lang === 'ar' ? <ArrowRight size={12} /> : <ArrowLeft size={12} />} {t.toMapping}</button>}
+          {rejectedBlocks && <div className="text-xs text-red-700 mt-1" data-testid={`reject-blocks-${g.rule}`}>⛔ {DUP_RULES.has(g.rule) ? t.rejectBlocksDup : t.rejectBlocks}</div>}
         </div>
       </div>
       {g.severity === 'block' ? (
         <button onClick={onOpen} className="bg-indigo-600 text-white text-sm font-semibold rounded-lg px-4 py-1.5" data-testid={`fix-here-${g.rule}`}>{t.fixHere}</button>
+      ) : info ? (
+        <div className="flex border border-slate-200 rounded-lg overflow-hidden text-xs font-semibold bg-white">
+          <Seg on={false} onClick={onOpen} id={`view-${g.rule}`}>{t.view}</Seg>
+        </div>
       ) : (
         <div className="flex border border-slate-200 rounded-lg overflow-hidden text-xs font-semibold">
-          {g.changes ? (
+          {g.changes || explicit ? (
             <>
               {waiting > 0 && <span className="px-3 py-1.5 text-amber-700 bg-white" data-testid={`pending-${g.rule}`}>{t.decide}{waiting < g.findings.length ? ` (${waiting})` : ''}</span>}
               <Seg on={d === 'accept'} onClick={() => onDecide('accept')} id={`decide-${g.rule}-accept`}>{g.severity === 'auto' ? t.applied : t.accept}</Seg>
@@ -675,7 +706,7 @@ const GroupRow: React.FC<{
 /** A repaired code with the part that was cut off highlighted (`6281011411021[/2]`). */
 const Trimmed: React.FC<{ from: string; kept: string }> = ({ from, kept }) => {
   const i = from.indexOf(kept);
-  if (i < 0) return <span className="font-mono">{from}</span>;
+  if (i < 0) return <span className="font-mono" dir="ltr">{from}</span>;
   const cut = (x: string) => x && <mark className="bg-amber-200 rounded px-0.5">{x}</mark>;
   return <span className="font-mono" dir="ltr" data-testid="trimmed">{cut(from.slice(0, i))}{kept}{cut(from.slice(i + kept.length))}</span>;
 };
@@ -685,14 +716,15 @@ const Seg: React.FC<{ on: boolean; onClick: () => void; id: string; children: Re
     className={`px-3 py-1.5 ${on ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>{children}</button>
 );
 
-const ReadinessBar: React.FC<{ block: number; confirm: number; total: number }> = ({ block, confirm, total }) => {
-  const b = block ? Math.max(4, (block / total) * 100) : 0;
-  const c = confirm ? Math.max(4, (confirm / total) * 100) : 0;
-  const scale = b + c > 100 ? 100 / (b + c) : 1;
+const ReadinessBar: React.FC<{ block: number; pending: number; confirm: number; total: number }> = ({ block, pending, confirm, total }) => {
+  const pct = (n: number) => (n > 0 ? Math.max(4, (n / total) * 100) : 0);
+  const b = pct(block), w = pct(pending), c = pct(confirm);
+  const scale = b + w + c > 100 ? 100 / (b + w + c) : 1;
   return (
-    <div className="flex h-2 rounded overflow-hidden bg-emerald-600">
+    <div className="flex h-2 rounded overflow-hidden bg-emerald-600" data-testid="readiness-bar">
       <div className="bg-red-500" style={{ width: `${b * scale}%` }} />
-      <div className="bg-amber-500" style={{ width: `${c * scale}%` }} />
+      <div style={{ width: `${w * scale}%`, background: 'repeating-linear-gradient(45deg,#f59e0b 0 6px,#fde68a 6px 12px)' }} />
+      <div className="bg-amber-300" style={{ width: `${c * scale}%` }} />
     </div>
   );
 };

@@ -38,14 +38,10 @@ test('Auto Import phase 3: issues, fix a blocking row, tax decision', async ({ a
   await expect(page.getByTestId('issue-group-name-hyphen-variable')).toBeVisible(); // the burger sizes are one variable product
   await expect(page.getByTestId('readiness')).toContainText('1 issue');
 
-  // Reject, then accept again.
-  await page.getByTestId('decide-sku-missing-reject').click();
-  await expect(page.getByTestId('decide-sku-missing-reject')).toHaveAttribute('aria-pressed', 'true');
-  // "Accept all safe" leaves decisions on codes to the user.
+  // A generated SKU is information: nothing to accept or reject.
+  await expect(page.getByTestId('section-info')).toBeVisible();
+  await expect(page.getByTestId('decide-sku-missing-reject')).toHaveCount(0);
   await page.getByTestId('accept-all-safe').click();
-  await expect(page.getByTestId('decide-sku-missing-reject')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('decide-sku-missing-accept').click();
-  await expect(page.getByTestId('decide-sku-missing-accept')).toHaveAttribute('aria-pressed', 'true');
 
   // B. Fix the empty name.
   await page.getByTestId('fix-here-name-empty').click();
@@ -68,7 +64,7 @@ test('Auto Import phase 3: issues, fix a blocking row, tax decision', async ({ a
   await expect(page.getByTestId('tax-status')).toContainText('Invalid VAT number');
   await page.getByTestId('vat-input').fill('300000000000003');
   await expect(page.getByTestId('tax-status')).toContainText('Tax ready');
-  await expect(page.getByTestId('no-products')).toBeVisible();
+  await expect(page.getByTestId('no-products')).toHaveCount(0); // registered: every product S, no choice left
 
   await page.getByTestId('tax-choice-oos').click();
   await expect(page.getByTestId('tax-status')).toContainText('Tax ready');

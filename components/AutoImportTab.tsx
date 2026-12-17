@@ -32,7 +32,7 @@ import type { VatSources } from '../utils/core/tax';
 import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
 import OutputStep, { type BuiltOutputs } from './OutputStep';
 import UploadStep, { type AccountInfo } from './UploadStep';
-import { withoutCodeDecisions, type CheckRun } from '../utils/core/review';
+import { withoutCodeDecisions, groupFindings, readiness, NO_DECISIONS, type CheckRun } from '../utils/core/review';
 import { detectRecipes, type RecipeFile } from '../utils/core/recipes';
 import RecipeStep from './RecipeStep';
 import { aliasesFor, recordAlias } from '../utils/core/learning';
@@ -56,6 +56,8 @@ interface SheetState {
   headers: string[];
   rows: unknown[][];
   headerRow: number;
+  /** Row in the file where the sheet's used range starts (0 = A1). */
+  firstRow: number;
   /** Row in the file of each data row. */
   sourceRows: number[];
   mapping: ColumnMapping[];
@@ -73,12 +75,13 @@ const T = {
   ar: {
     noFile: 'ارفع ملف المنتجات من الأعلى — والأداة تتعرف عليه وتربط أعمدته وتقسّم منتجاته.',
     tabA: 'أ. الشيتات والمصدر', tabB: 'ب. ربط الأعمدة', tabC: 'ج. تقسيم المنتجات',
-    sheets: (n: number, k: number) => `${n} شيت — ${k} فيها منتجات.`,
-    wipeTitle: (n: number) => `عندك ${n.toLocaleString('en')} تعديل أو قرار في المرحلة 3`,
+    sheets: (n: number, k: number) => `${arPlural(n, { zero: 'ولا شيت', one: 'شيت واحد', two: 'شيتين', few: '{n} شيتات', many: '{n} شيت' })} — ${k} فيها منتجات.`,
+    wipeTitle: (n: number) => `عندك ${arPlural(n, { zero: 'ولا تعديل', one: 'تعديل أو قرار واحد', two: 'تعديلين أو قرارين', few: '{n} تعديلات أو قرارات', many: '{n} تعديل أو قرار' })} في المرحلة 3`,
     wipeBody: (a: number, b: number) => `هذا التغيير يغيّر أي صفوف تُعتبر منتجات (${a.toLocaleString('en')} ← ${b.toLocaleString('en')})، فالتعديلات والحذف والقرارات اللي سويتها بتنمسح وتبدأ المراجعة من جديد.`,
     wipeYes: 'غيّر وامسح التعديلات', wipeNo: 'إلغاء',
+    pendingShort: (n: number) => `باقي ${arPlural(n, { zero: 'ولا قرار', one: 'قرار واحد', two: 'قرارين', few: '{n} قرارات', many: '{n} قرار' })}`,
     products: (n: number) => arProducts(n), skippedShort: (n: number) => arPlural(n, { zero: 'ولا صف قالب فاضي', one: 'صف قالب فاضي بنتجاهله', two: 'صفّين قالب فاضيين بنتجاهلهم', few: '{n} صفوف قالب فاضية بنتجاهلها', many: '{n} صف قالب فاضي بنتجاهله' }),
-    headerRow: 'صف العناوين', rows: 'الصفوف', confidence: 'الثقة', source: 'المصدر',
+    headerRow: 'صف العناوين', rows: 'المنتجات', confidence: 'الثقة', source: 'المصدر',
     notProducts: 'ليس منتجات', row: 'الصف',
     mapped: 'عمود انربط', high: 'ثقة عالية', review: 'راجعها', ignored: 'متجاهلة',
     column: 'عمود العميل', samples: 'أمثلة من الملف', field: 'حقل رواء', why: 'ليش؟', ignore: '— تجاهل —',
@@ -102,8 +105,9 @@ const T = {
     wipeTitle: (n: number) => `You have ${enCount(n, 'edit or decision', 'edits or decisions')} in phase 3`,
     wipeBody: (a: number, b: number) => `This change alters which rows are products (${a.toLocaleString('en')} → ${b.toLocaleString('en')}), so your edits, deletions and decisions will be wiped and the review starts over.`,
     wipeYes: 'Change and wipe edits', wipeNo: 'Cancel',
+    pendingShort: (n: number) => `${enCount(n, 'decision')} left`,
     products: (n: number) => enCount(n, 'product'), skippedShort: (n: number) => `${enCount(n, 'empty template row')} left out`,
-    headerRow: 'Header row', rows: 'Rows', confidence: 'Confidence', source: 'Source',
+    headerRow: 'Header row', rows: 'Products', confidence: 'Confidence', source: 'Source',
     notProducts: 'Not products', row: 'Row',
     mapped: 'columns mapped', high: 'high confidence', review: 'to review', ignored: 'ignored',
     column: 'Client column', samples: 'Samples', field: 'Rewaa field', why: 'Why?', ignore: '— ignore —',
@@ -158,7 +162,7 @@ function buildSheet(workbook: unknown, name: string): SheetState {
   const autoMapping = mapColumns(sheet.headers, sheet.rows, { fromTemplate: source.source === 'rewaa-template', learned });
   const mapping = saved ? mapColumns(sheet.headers, sheet.rows, { saved }) : autoMapping;
   return {
-    name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow, sourceRows: first ? sheet.sourceRows.map((r) => r + first) : sheet.sourceRows,
+    name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow, firstRow: first, sourceRows: first ? sheet.sourceRows.map((r) => r + first) : sheet.sourceRows,
     mapping, autoMapping, included: source.source !== 'not-products' && sheet.rows.length > 0,
   };
 }
@@ -268,6 +272,9 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     setWipeAsk({ next, work, before: a.count, after: b.count, done });
   };
   // Each sheet's real product count, shown on its card from the start.
+  // Decisions still open in phase 3, over the included sheets already checked.
+  const pending3 = useMemo(() => sheets.reduce((sum, s, i) => (s.included && runs[i]
+    ? sum + readiness(groupFindings(runs[i]), 0, undefined, reviews[i]?.decisions ?? NO_DECISIONS).pending : sum), 0), [sheets, runs, reviews]);
   const sheetCounts = useMemo(() => sheets.map((s) => (s.source.source === 'not-products'
     ? null : productRows(s.rows, s.sourceRows, toFieldIndex(s.mapping)))), [sheets]);
 
@@ -326,13 +333,22 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     <div className="space-y-4" data-testid="auto-import">
       {wipeAsk && (
         <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" data-testid="wipe-ask">
-          <div className="bg-white rounded-xl shadow-xl p-5 max-w-lg w-full">
-            <h3 className="font-semibold mb-2">⚠️ {t.wipeTitle(wipeAsk.work)}</h3>
-            <p className="text-sm text-slate-700">{t.wipeBody(wipeAsk.before, wipeAsk.after)}</p>
+          {/* A real dialog: focus starts on Cancel and stays inside; Escape cancels. */}
+          <div role="dialog" aria-modal="true" aria-labelledby="wipe-title" aria-describedby="wipe-body" className="bg-white rounded-xl shadow-xl p-5 max-w-lg w-full"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { e.preventDefault(); setWipeAsk(null); return; }
+              if (e.key !== 'Tab') return;
+              const btns = [...e.currentTarget.querySelectorAll('button')];
+              const at = btns.indexOf(document.activeElement as HTMLButtonElement);
+              e.preventDefault();
+              btns[(at + (e.shiftKey ? btns.length - 1 : 1)) % btns.length]?.focus();
+            }}>
+            <h3 id="wipe-title" className="font-semibold mb-2">⚠️ {t.wipeTitle(wipeAsk.work)}</h3>
+            <p id="wipe-body" className="text-sm text-slate-700">{t.wipeBody(wipeAsk.before, wipeAsk.after)}</p>
             <div className="flex gap-2 mt-4">
-              <button className="bg-red-700 text-white font-semibold rounded-lg px-4 py-2" data-testid="wipe-yes"
+              <button autoFocus className="border border-slate-200 rounded-lg px-4 py-2 font-semibold" data-testid="wipe-no" onClick={() => setWipeAsk(null)}>{t.wipeNo}</button>
+              <button className="border border-red-300 text-red-700 bg-white font-semibold rounded-lg px-4 py-2 hover:bg-red-50" data-testid="wipe-yes"
                 onClick={() => { applyMapping(wipeAsk.next, false); wipeAsk.done?.(); setWipeAsk(null); }}>{t.wipeYes}</button>
-              <button className="border border-slate-200 rounded-lg px-4 py-2" data-testid="wipe-no" onClick={() => setWipeAsk(null)}>{t.wipeNo}</button>
             </div>
           </div>
         </div>
@@ -347,14 +363,15 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2" data-testid="phase-stepper">
         {t.phases.map(([title, sub], i) => {
           const n = i + 1;
-          const reachable = !busy && (n === 2 || n === 3 || n === 4 || (n === 5 && outputs !== null));
+          // Phases 4 and 5 wait until every code decision in phase 3 is made.
+          const reachable = !busy && (n === 2 || n === 3 || (n === 4 && !pending3) || (n === 5 && outputs !== null && !pending3));
           const on = n === phase;
           const done = n === 1 || n < phase;
           return (
             <button key={n} disabled={!reachable} onClick={() => { if (reachable) { setReviewTab('a'); setPhase(n as 2 | 3 | 4 | 5); } }} data-testid={`phase-${n}`}
               className={`text-start rounded-xl border px-3 py-2 ${on ? 'border-indigo-500 ring-2 ring-indigo-100 bg-white' : reachable || done ? 'border-slate-200 bg-white hover:bg-slate-50' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
               <div className="text-sm font-bold">{done && !on ? <span className="text-emerald-600">✓ </span> : null}{n}. {title}</div>
-              <div className="text-xs text-slate-500">{sub}</div>
+              <div className="text-xs text-slate-500">{(n === 4 || n === 5) && pending3 ? `🔒 ${t.pendingShort(pending3)}` : sub}</div>
             </button>
           );
         })}
@@ -462,7 +479,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                 </div>
                 <table className="w-full text-sm">
                   <tbody>
-                    <tr><td className="text-slate-500 py-0.5">{t.headerRow}</td><td>{t.row} {s.headerRow + 1}</td></tr>
+                    <tr><td className="text-slate-500 py-0.5">{t.headerRow}</td><td>{t.row} {s.headerRow + s.firstRow + 1}</td></tr>
                     <tr><td className="text-slate-500 py-0.5">{t.rows}</td><td data-testid={`sheet-rows-${i}`}>{sheetCounts[i]
                       ? <>{t.products(sheetCounts[i]!.rows.length)}{sheetCounts[i]!.skipped > 0 && <span className="text-amber-700"> · {t.skippedShort(sheetCounts[i]!.skipped)}</span>}</>
                       : s.rows.length.toLocaleString('en')}</td></tr>

@@ -21,6 +21,8 @@
 import { identifierText, parseLocaleNumber } from './numbers';
 import { arPlural, arExisting, arMade } from './plural';
 
+const rawCount = (k: number) => arPlural(k, { zero: 'ولا مادة خام', one: 'مادة خام واحدة', two: 'مادتين خام', few: '{n} مواد خام', many: '{n} مادة خام' });
+
 export type RecipeFormat = 'wide' | 'bom';
 
 export interface Ingredient { sku: string; qty: number | null }
@@ -505,9 +507,9 @@ export function recipeNoteLines(r: RecipeResult): { todo: string[]; lines: strin
   const c = resultCounts(r);
   const todo: string[] = [];
   if (c.rejected) todo.push(`رفضت المنصة ${arMade(c.rejected)} – التفاصيل في التقرير`);
-  if (r.rawsFailed.length) todo.push(`${r.rawsFailed.length} مادة خام ما انضافت – منتجاتها ما انرفعت`);
+  if (r.rawsFailed.length) todo.push(`${rawCount(r.rawsFailed.length)} ما انضافت – منتجاتها ما انرفعت`);
   if (c.diff) todo.push(`${arExisting(c.diff)} في الحساب بوصفة مختلفة – ما تغيّر، والفرق في التقرير`);
-  if (r.costDiffs.length) todo.push(`${r.costDiffs.length} مادة خام تكلفتها في الملف تختلف عن الحساب – ما تغيّرت، وهي في التقرير`);
+  if (r.costDiffs.length) todo.push(`${rawCount(r.costDiffs.length)} تكلفتها في الملف تختلف عن الحساب – ما تغيّرت، وهي في التقرير`);
   if (r.match && r.match.bad) todo.push(`المطابقة: ${arPlural(r.match.bad, { zero: 'ولا منتج فيه اختلاف', one: 'منتج واحد فيه اختلاف', two: 'منتجين فيهم اختلاف', few: '{n} منتجات فيها اختلاف', many: '{n} منتج فيه اختلاف' })} – في التقرير`);
   todo.push(...r.problems);
   const lines: string[] = [];

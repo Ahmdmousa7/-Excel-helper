@@ -89,7 +89,7 @@ export const RULES = {
   'id-repaired-trimmed': { severity: 'confirm', en: 'SKU/barcode recovered, but part of it was removed — check', ar: 'رمز/باركود انصلح بس انحذف جزء منه — تأكد' },
   'barcode-text': { severity: 'block', en: 'Words in the barcode column — the column is probably mapped wrong', ar: 'كلام في عمود الباركود مو أكواد — يبدو إن العمود مربوط غلط' },
   'barcode-cleared': { severity: 'confirm', en: 'Unreadable barcode removed (barcode is optional)', ar: 'باركود غير مقروء انمسح (الباركود اختياري)' },
-  'sku-missing': { severity: 'confirm', en: 'Missing SKU — generated', ar: 'SKU ناقص — تم توليده' },
+  'sku-missing': { severity: 'auto', en: 'Missing SKU — the tool generated it', ar: 'SKU ناقص — الأداة ولّدته' },
   'pack-sku-missing': { severity: 'confirm', en: 'Missing pack SKU — generated', ar: 'SKU الحزمة ناقص — تم توليده' },
   'sku-duplicate': { severity: 'confirm', en: 'Duplicate SKU — suffixed', ar: 'SKU مكرر — أضيفت لاحقة' },
   'barcode-duplicate': { severity: 'confirm', en: 'Duplicate barcode — suffixed', ar: 'باركود مكرر — أضيفت لاحقة' },
@@ -126,7 +126,7 @@ export const NAMELESS = 'منتج بدون اسم';
 export const namelessName = (sku: string): string => (sku ? `${NAMELESS} – ${sku}` : NAMELESS);
 
 /** A name the tool wrote for an unnamed product (see `namelessName`). */
-export const isNamelessName = (name: unknown): boolean => typeof name === 'string' && name.startsWith(NAMELESS);
+export const isNamelessName = (name: unknown): boolean => typeof name === 'string' && (name === NAMELESS || name.startsWith(`${NAMELESS} – `));
 
 // --- Single-value checks -----------------------------------------------------
 
@@ -219,17 +219,19 @@ export function repairIdentifierDetail(id: string): IdRepair | null {
   // keeps every check below cheap.
   if (s.length > MAX_REPAIR_LENGTH) return null;
   // `[6281036002389]`, `"6281036002389"`: a whole code wrapped in brackets or quotes.
-  if (WRAP_OPEN.includes(s[0]) && WRAP_CLOSE.includes(s[s.length - 1]) && s.length > 2) {
+  // (`'55"` is Excel's text mark on an inch size, handled below.)
+  if (WRAP_OPEN.includes(s[0]) && WRAP_CLOSE.includes(s[s.length - 1]) && s.length > 2 && !(/^['’‘]/.test(s) && /["”]$/.test(s))) {
     const inner = s.slice(1, -1).trim();
     if (inner && !/[[\](){}"'«»“”]/.test(inner) && !hasInvalidIdChars(inner)) return ok(inner);
   }
   // A stray quote or apostrophe on one side (Excel's "store as text" mark): `'6281036002389`.
-  // A quote only at the end of a short number is inches (`12"`, `55''`): part of
-  // the code, so it stays unless what is left is a real barcode.
+  // A quote at the end of a short number is inches (`12"`, `55''`): the mark is
+  // removed, but as a cut-off part (the user decides), unless what is left is a real barcode.
   const lead = s.replace(/^['’‘"“”]+/, '').trim();
   const unquoted = lead.replace(/['’‘"“”]+$/, '').trim();
-  const inchOnly = lead === s && /^\d+(\.\d+)?$/.test(unquoted) && !isValidGtin(unquoted);
-  if (unquoted && unquoted !== s && !inchOnly && !hasInvalidIdChars(unquoted)) return ok(unquoted);
+  const inch = lead.match(/['’‘"“”]+$/)?.[0] ?? '';
+  const inches = !!inch && /^\d+(\.\d+)?$/.test(unquoted) && !isValidGtin(unquoted);
+  if (unquoted && unquoted !== s && !hasInvalidIdChars(unquoted)) return inches ? { value: unquoted, trimmed: inch } : ok(unquoted);
   const aim = s.match(/^\][A-Za-z][0-9A-Za-z](.+)$/);
   if (aim && !hasInvalidIdChars(aim[1])) return ok(aim[1]);
   // A French-layout scan types only symbols — no digit at all. The result must be

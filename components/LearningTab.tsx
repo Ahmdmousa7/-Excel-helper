@@ -28,7 +28,7 @@ const T = {
     tabs: { all: 'الكل', learned: 'متعلَّمة', builtin: 'جاهزة', inbox: 'جديدة بدون قاعدة', columns: 'أسماء الأعمدة' },
     cols: ['رسالة المنصة', 'الإصلاح', 'المصدر', 'ظهرت', 'آخر مرة', 'مفعّلة', ''],
     learned: 'متعلَّمة', builtin: 'جاهزة', oneClient: 'عميل واحد', allClients: 'كل العملاء',
-    seen: (u: number, r: number) => `${arPlural(u, { zero: 'ولا رفعة', one: 'رفعة وحدة', two: 'رفعتين', few: '{n} رفعات', many: '{n} رفعة' })} · ${arRows(r)}`, del: 'حذف', toAll: 'لكل العملاء',
+    seen: (u: number, r: number) => `${arPlural(u, { zero: 'ولا رفعة', one: 'رفعة واحدة', two: 'رفعتين', few: '{n} رفعات', many: '{n} رفعة' })} · ${arRows(r)}`, del: 'حذف', toAll: 'لكل العملاء',
     fix: { replace: 'استبدال', clear: 'مسح الخانة', truncate: 'قصّ النص', number: 'تنظيف الرقم', skip: 'تخطّي الصف', ask: 'اسألني كل مرة' } as Record<FixType, string>,
     noRules: 'ما فيه قواعد متعلَّمة بعد — تنضاف لما تعلّم الأداة رسالة رفض جديدة بعد الرفع.',
     inboxCols: ['رسالة المنصة', 'صفوف', 'رفعات', 'آخر مرة', ''], teach: 'علّم الأداة', dismiss: 'تجاهل', noInbox: 'ما فيه رسائل جديدة ✓',

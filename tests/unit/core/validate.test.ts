@@ -172,8 +172,10 @@ describe('identifiers', () => {
     expect(repairIdentifier('[6281036002389]')).toBe('6281036002389');
     expect(repairIdentifier('"A-100"')).toBe('A-100');
     expect(repairIdentifier('12.5')).toBeNull();
-    expect(repairIdentifier('12"')).toBeNull(); // inches: part of the code, not a stray quote
-    expect(repairIdentifier('55\'\'')).toBeNull();
+    // Inches: the mark goes, but as a cut-off part the user decides on (the user's rule).
+    expect(repairIdentifierDetail('12"')).toEqual({ value: '12', trimmed: '"' });
+    expect(repairIdentifierDetail('55\'\'')).toEqual({ value: '55', trimmed: "''" });
+    expect(repairIdentifierDetail('\'55"')).toEqual({ value: '55', trimmed: '"' });
     expect(repairIdentifier('\'12')).toBe('12'); // Excel's text mark
     expect(repairIdentifier('6281036002389"')).toBe('6281036002389'); // a real barcode: the quote is stray
     expect(repairIdentifier('6281036002389.6281011411021')).toBeNull(); // two barcodes: not clear
@@ -189,6 +191,7 @@ describe('identifiers', () => {
     expect([...r.rules].sort()).toEqual(['name-empty', 'name-empty', 'name-empty', 'name-placeholder', 'name-placeholder', 'sku-missing']);
     expect(isNamelessName('منتج بدون اسم – A1')).toBe(true);
     expect(isNamelessName('منتج')).toBe(false);
+    expect(isNamelessName('منتج بدون اسمه الحقيقي')).toBe(false);
     expect(RULES['name-placeholder'].severity).toBe('confirm');
   });
 

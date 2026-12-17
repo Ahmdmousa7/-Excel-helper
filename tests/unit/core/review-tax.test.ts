@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   toValidationMapping, applyEdits, runChecks, groupFindings, finalRows, readiness, decisionFor, issueReport,
-  NO_DECISIONS, NO_EDITS, NEEDS_DECISION, cellKey, countNameless, type CheckInput,
+  NO_DECISIONS, NO_EDITS, NEEDS_DECISION, BLOCKS_WHEN_REJECTED, cellKey, countNameless, type CheckInput,
   withoutCodeDecisions,
 } from '../../../utils/core/review';
 import {
@@ -84,7 +84,7 @@ describe('decisions and finalRows', () => {
   it('a rejected rule restores the client value', async () => {
     const run = await runChecks(input);
     const out = finalRows(run, headers.length, { rules: { 'sku-missing': 'reject', 'number-format': 'reject' }, rows: {} });
-    expect(out.rows[0][1]).toBe('');
+    expect(out.rows[0][1]).toBe('Rewaa-1'); // a generated SKU is information: never undone
     expect(out.rows[3][2]).toBe('1,250.5');
   });
 
@@ -158,12 +158,10 @@ describe('tax', () => {
       .toEqual({ ready: false, blocked: 'waiting-customer', zohoNote: ZOHO_NOTE.ar, flag: true });
   });
 
-  it('typed VAT number: must be valid; "no" products follow the choice', () => {
+  it('typed VAT number: must be valid; "no" products are S too, an explicit OOS stays', () => {
     expect(planTax({ sources: {}, decision: { kind: 'vat', number: '123' }, marks: [] }).blocked).toBe('invalid-vat');
     const marks = ['yes', 'no', 'empty', 'OOS'] as const;
     expect(planTax({ sources: {}, decision: { kind: 'vat', number: '300000000000003' }, marks: [...marks] }).codes)
-      .toEqual([TAX_S, TAX_OOS, TAX_S, TAX_OOS]);
-    expect(planTax({ sources: {}, decision: { kind: 'vat', number: '300000000000003' }, marks: [...marks], noProducts: 's' }).codes)
       .toEqual([TAX_S, TAX_S, TAX_S, TAX_OOS]);
   });
 
@@ -212,15 +210,28 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     expect(readiness(groups, 2, NO_EDITS, { rules: { 'barcode-duplicate': 'reject' }, rows: {} }).block).toBe(1);
   });
 
-  it('a rejected generated SKU blocks in phase 3, not only in phase 4', async () => {
+  it('a generated SKU is information: nothing to decide, never pending, never undone', async () => {
     const run = await runChecks({ rows: [['A', '', 5]], headers: h, fields: f });
     const groups = groupFindings(run);
-    expect(groups.map((g) => g.rule)).toContain('sku-missing');
-    expect(readiness(groups, 1, NO_EDITS, { rules: { 'sku-missing': 'accept' }, rows: {} }).block).toBe(0);
-    expect(readiness(groups, 1, NO_EDITS, { rules: { 'sku-missing': 'reject' }, rows: {} }).block).toBe(1);
+    expect(groups.find((g) => g.rule === 'sku-missing')?.severity).toBe('auto');
+    const r = readiness(groups, 1, NO_EDITS, NO_DECISIONS);
+    expect([r.pending, r.block, r.ready]).toEqual([0, 0, true]);
+    expect(readiness(groups, 1, NO_EDITS, { rules: { 'sku-missing': 'reject' }, rows: {} }).block).toBe(0);
+    expect(issueReport(run, groups, h, NO_DECISIONS, 'ar', (x) => x + 2).slice(1).map((l) => l[6])).toEqual(['تلقائي']);
   });
 
-  it('a rejected generated pack SKU blocks too', async () => {
+  it('the report says "waiting" for an undecided fix, never "accepted"', async () => {
+    const run = await runChecks({ rows: [['', 'A1', 5]], headers: h, fields: f });
+    const groups = groupFindings(run);
+    expect(issueReport(run, groups, h, NO_DECISIONS, 'en', (x) => x + 2).slice(1).map((l) => l[6])).toEqual(['⏳ Waiting for a decision']);
+    expect(issueReport(run, groups, h, { rules: { 'name-placeholder': 'accept' }, rows: {} }, 'en', (x) => x + 2).slice(1).map((l) => l[6])).toEqual(['Accepted']);
+  });
+
+  it('every decision rule except "x" blocks when rejected', () => {
+    expect([...BLOCKS_WHEN_REJECTED].sort()).toEqual([...NEEDS_DECISION].filter((r) => r !== 'boolean-x').sort());
+  });
+
+  it('a rejected generated pack SKU blocks (it still needs a decision)', async () => {
     const run = await runChecks({
       rows: [['A', 'A1', 5, 'Box', 6, '']],
       headers: [...h, 'Pack1 Label', 'Pack1 Size', 'Pack1 SKU'],
@@ -228,6 +239,7 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     });
     const groups = groupFindings(run);
     expect(groups.map((g) => g.rule)).toContain('pack-sku-missing');
+    expect(readiness(groups, 1, NO_EDITS, NO_DECISIONS).pending).toBe(1);
     expect(readiness(groups, 1, NO_EDITS, { rules: { 'pack-sku-missing': 'accept' }, rows: {} }).block).toBe(0);
     expect(readiness(groups, 1, NO_EDITS, { rules: { 'pack-sku-missing': 'reject' }, rows: {} }).block).toBe(1);
   });
@@ -265,7 +277,7 @@ describe('withoutCodeDecisions', () => {
   it('drops code-fix decisions (rule and row) after a remap, keeps the others', () => {
     const d = withoutCodeDecisions({
       rules: { 'id-repaired': 'accept', 'barcode-duplicate': 'reject', 'name-line-break': 'reject' },
-      rows: { 'sku-missing:3': 'accept', 'name-hyphen-variable:2': 'reject' },
+      rows: { 'sku-duplicate:3': 'accept', 'name-hyphen-variable:2': 'reject' },
     });
     expect(d).toEqual({ rules: { 'name-line-break': 'reject' }, rows: { 'name-hyphen-variable:2': 'reject' } });
   });

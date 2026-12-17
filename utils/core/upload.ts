@@ -180,7 +180,7 @@ export function matchExisting(files: readonly OutputFile[], account: readonly Ac
       const diffs: ExistingDiff[] = [];
       if (fileName && ![hit.name, ...(hit.altNames ?? [])].some((x) => sameName(fileName, x))) diffs.push('name');
       // Half a halala: the platform keeps prices like 25.00000001, which are not a change.
-      if (filePrice !== null && accountPrice !== null && Math.abs(filePrice - accountPrice) >= 0.005) diffs.push('price');
+      if (filePrice !== null && accountPrice !== null && Math.abs(filePrice - accountPrice) >= 0.005 - 1e-9) diffs.push('price'); // half a halala or more (float-safe)
       if (fileBarcode && accountBarcode && identifierKey(fileBarcode) !== identifierKey(accountBarcode)) diffs.push('barcode');
       out.push({
         sku, kind: f.kind, fileRow: r, fileName, accountName: hit.name, filePrice, accountPrice,
@@ -454,8 +454,9 @@ export function noteTitle(r: Pick<UploadResult, 'products' | 'tax'> & { existing
   return products ? (r.tax ? 'إعداد الحساب (الضريبة + المنتجات)' : 'رفع المنتجات') : 'إعداد الضريبة';
 }
 
-export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'problems'>): boolean {
-  return r.outcome !== 'ok' || r.rejected > 0 || r.problems.length > 0;
+export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'problems'> & { nameless?: number }): boolean {
+  // Products went up without a name: someone must get the names from the client.
+  return r.outcome !== 'ok' || r.rejected > 0 || r.problems.length > 0 || (r.nameless ?? 0) > 0;
 }
 
 /**
@@ -463,7 +464,9 @@ export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'probl
  * (header + stamp + "👉 المطلوب" + one line per point), with the rejected rows
  * and the existing products in "المطلوب" and the attachments listed.
  */
-const namelessLine = (k: number) => `${arProducts(k)} بدون اسم – تحتاج الاسم من العميل`;
+/** The attached list of products uploaded without a name. */
+export const namelessFileName = (task: string) => `nameless-products-${task}.xlsx`;
+const namelessLine = (k: number, listed: boolean) => `${arProducts(k)} بدون اسم – تحتاج الاسم من العميل${listed ? ' (القائمة في الملف المرفق)' : ''}`;
 
 const skippedLine = (k: number) => `تم تجاهل ${arPlural(k, { zero: 'ولا صف', one: 'صف فاضي واحد', two: 'صفّين فاضيين', few: '{n} صفوف فاضية', many: '{n} صف فاضي' })} من القالب (ما فيه اسم ولا SKU ولا باركود ولا خيار)`;
 
@@ -475,7 +478,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     // The userscript's dry-run note: header, stamp, then one 🧪 line per step.
     const out = [`🧪 ${what} – تجربة فقط، لم يتم أي تغيير`, arStamp(r.when), ''];
     const asks = [...r.problems];
-    if (r.nameless) asks.push(namelessLine(r.nameless));
+    if (r.nameless) asks.push(namelessLine(r.nameless, false));
     if (asks.length) out.push('👉 المطلوب:', ...asks.map((x) => '• ' + x), '');
     out.push(...(r.dryLines ?? []).map((x) => '• ' + x));
     if (r.skippedRows) out.push('• ' + skippedLine(r.skippedRows));
@@ -483,6 +486,8 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
   }
   const head = r.outcome === 'error' ? `❌ ${what} – لم يكتمل` : review ? `⚠️ ${what} – يحتاج مراجعة` : `✅ تم ${what}`;
   const out = [head, arStamp(r.when), ''];
+  // The skipped template rows are part of what happened, with or without products.
+  if (!P && r.skippedRows) out.push(skippedLine(r.skippedRows), '');
   // FLAG = "needs review" + the task owner mentioned (the userscript's way).
   if (review && opts.mention) out.push(`👉 ${opts.mention} يرجى المراجعة`, '');
 
@@ -492,7 +497,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     const did = r.existing.action === 'update' ? 'تم تحديثها' : r.existing.action === 'skip' ? 'ما تغيّرت' : 'بانتظار القرار';
     todo.push(`${arExisting(r.existing.count)} في الحساب من قبل – مرفق تقرير للعميل (${did})`);
   }
-  if (r.nameless) todo.push(namelessLine(r.nameless));
+  if (r.nameless) todo.push(namelessLine(r.nameless, r.attachments.some((a) => a.startsWith('nameless-products-'))));
   if (todo.length) out.push('👉 المطلوب:', ...todo.map((x) => '• ' + x), '');
 
   if (r.tax) {
@@ -510,7 +515,7 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
       : 'تم الرفع على حساب جديد (ما كان عليه منتجات).', '');
     out.push(`المنتجات اللي انرفعت: ${n(P.created)}${P.created !== P.fileRows ? ` من ${n(P.fileRows)}` : ''}`);
     if (P.simple) out.push(`• منتجات من نوع واحد: ${n(P.simple)}`);
-    if (P.variableRows) out.push(`• منتجات متعددة (أحجام/خيارات): ${arProducts(P.variableProducts)} – ${n(P.variableRows)} خيار`);
+    if (P.variableRows) out.push(`• منتجات متعددة (أحجام/خيارات): ${arProducts(P.variableProducts)} – ${arPlural(P.variableRows, { zero: 'ولا خيار', one: 'خيار واحد', two: 'خيارين', few: '{n} خيارات', many: '{n} خيار' })}`);
     if (P.composite) out.push(`• منتجات مركّبة: ${n(P.composite)}`);
     if (r.skippedRows) out.push(`• ${skippedLine(r.skippedRows)}`);
     if (P.updated) out.push(`• تحديث منتجات موجودة: ${n(P.updated)}`);

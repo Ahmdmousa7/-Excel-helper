@@ -107,8 +107,6 @@ export interface TaxInput {
   sources: VatSources;
   decision?: TaxDecision;
   marks: readonly TaxMark[];
-  /** For a registered merchant: products the client marked "no". Default OOS. */
-  noProducts?: 'oos' | 's';
   lang?: 'ar' | 'en';
 }
 
@@ -123,7 +121,8 @@ export function planTax(input: TaxInput): TaxPlan {
   if (decision.kind === 'oos') return { ready: true, codes: input.marks.map(() => TAX_OOS), flag: false };
   if (!isValidVatNumber(decision.number)) return { ready: false, blocked: 'invalid-vat', flag: false };
 
-  const noCode = (input.noProducts ?? 'oos') === 'oos' ? TAX_OOS : TAX_S;
-  const codes = input.marks.map((m) => (m === 'OOS' ? TAX_OOS : m === 'no' ? noCode : TAX_S));
+  // A registered merchant: every product is S, even one the client marked "no"
+  // (the user's rule); only an explicit OOS code stays OOS.
+  const codes = input.marks.map((m) => (m === 'OOS' ? TAX_OOS : TAX_S));
   return { ready: true, vat: normalizeVat(decision.number), from, codes, flag: false };
 }

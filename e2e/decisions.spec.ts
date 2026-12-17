@@ -35,20 +35,21 @@ test('codes and "x" need explicit decisions; a row-changing mapping warns first'
   await page.getByTestId('step-c').click();
   await page.getByTestId('to-phase-3').click();
 
-  // Pending: the generated SKU and the "x" column.
-  await expect(page.getByTestId('section-decide')).toBeVisible();
-  await expect(page.getByTestId('pending-sku-missing')).toBeVisible();
-  await expect(page.getByTestId('kpi-pending')).toContainText('3');
+  // The generated SKU is information only; the "x" column is pending. Phase 4 is locked meanwhile.
+  await expect(page.getByTestId('section-info')).toContainText('the tool generated it');
+  await expect(page.getByTestId('pending-sku-missing')).toHaveCount(0);
+  await expect(page.getByTestId('kpi-pending')).toContainText('2');
   await expect(page.getByTestId('review-next')).toBeDisabled();
+  await expect(page.getByTestId('review-tab-c')).toBeDisabled();
+  await expect(page.getByTestId('phase-4')).toBeDisabled();
 
   // "x": the column also has "yes", so "No" is suggested; the user still picks.
   const xCard = page.getByTestId('x-card');
   await expect(xCard).toContainText('Enable Stock Management');
   await page.locator('[data-testid^="x-"][data-testid$="-no"]').first().click();
-  await expect(page.getByTestId('kpi-pending')).toContainText('1');
-
-  await page.getByTestId('decide-sku-missing-accept').click();
+  await expect(page.locator('[data-testid^="x-"][data-testid$="-no"]').first()).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('kpi-pending')).toContainText('0');
+  await expect(page.getByTestId('phase-4')).toBeEnabled();
   await expect(page.getByTestId('readiness')).toContainText('ready');
   await expect(page.getByTestId('review-next')).toBeEnabled();
 
@@ -57,6 +58,11 @@ test('codes and "x" need explicit decisions; a row-changing mapping warns first'
   await page.getByTestId('step-b').click();
   await page.getByTestId('map-select-0').selectOption('');
   await expect(page.getByTestId('wipe-ask')).toBeVisible();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByTestId('wipe-no')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('wipe-ask')).toHaveCount(0);
+  await page.getByTestId('map-select-0').selectOption('');
   await page.getByTestId('wipe-no').click();
   await expect(page.getByTestId('wipe-ask')).toHaveCount(0);
   await expect(page.getByTestId('map-select-0')).toHaveValue('name');
@@ -110,6 +116,17 @@ test('unnamed products carry the SKU, cut-off codes and words in barcodes are sh
 
   await page.getByTestId('decide-sku-duplicate-reject').click();
   await expect(page.getByTestId('reject-blocks-sku-duplicate')).toBeVisible();
+  await expect(page.getByTestId('rejected-pill-sku-duplicate')).toBeVisible();
+  await expect(page.getByTestId('next-pending')).toBeVisible();
+
+  // Row by row: a pending row shows ⏳ until accepted or rejected.
+  await page.getByTestId('view-id-repaired-trimmed').click();
+  const row = page.locator('[data-testid^="issue-row-"]').first();
+  await expect(row.locator('[data-testid^="wait-"]')).toBeVisible();
+  await row.locator('[data-testid^="reject-"]').click();
+  await expect(row.locator('[data-testid^="wait-"]')).toHaveCount(0);
+  await expect(row.locator('[data-testid^="reject-"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('review-tab-a').click();
 
   // Words in the barcode column: back to the column mapping.
   await page.getByTestId('to-mapping').click();

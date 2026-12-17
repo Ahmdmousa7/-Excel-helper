@@ -148,11 +148,18 @@ export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
  * Fixes that change a code or invent a value: nothing is accepted for the user —
  * each needs an explicit accept or reject (per rule or per row) before the file
  * is ready. `boolean-x` is answered by choosing yes/no for the column (an edit).
+ * A generated SKU is not here: it is information only (the user's rule) — see `GENERATED_INFO`.
  */
 export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
-  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-missing', 'pack-sku-missing',
+  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing',
   'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
 ]);
+
+/** SKUs the tool generated: always applied, shown for information, never decided. */
+export const GENERATED_INFO: ReadonlySet<RuleId> = new Set<RuleId>(['sku-missing']);
+
+/** Two products would share one code if the fix is undone. */
+export const DUP_RULES: ReadonlySet<RuleId> = new Set<RuleId>(['sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku']);
 
 /**
  * After a mapping change that keeps the rows, cell edits stay but decisions on
@@ -173,7 +180,7 @@ export function isPending(d: Decisions, rule: RuleId, row: number): boolean {
 
 /** What applies to one finding. Blocking findings change nothing, so they are never "rejected". */
 export function decisionFor(d: Decisions, rule: RuleId, row: number): Decision {
-  if (RULES[rule].severity === 'block') return 'accept';
+  if (RULES[rule].severity === 'block' || GENERATED_INFO.has(rule)) return 'accept';
   return d.rows[`${rule}:${row}`] ?? d.rules[rule] ?? 'accept';
 }
 
@@ -250,7 +257,7 @@ export interface Readiness {
  * barcode, a barcode that is another product's SKU — the platform rejects them;
  * a product or pack without a SKU), so a rejected one blocks.
  */
-export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>(['name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'sku-missing', 'pack-sku-missing', 'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku']);
+export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>([...NEEDS_DECISION].filter((r) => r !== 'boolean-x'));
 
 /** Findings whose fix was rejected and which therefore block (see `BLOCKS_WHEN_REJECTED`). */
 export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decisions): number {
@@ -276,13 +283,20 @@ export function issueReport(run: CheckRun, groups: readonly IssueGroup[], header
     auto: { ar: 'تلقائي', en: 'Automatic' },
   };
   const dec: Record<Decision, { ar: string; en: string }> = { accept: { ar: 'مقبول', en: 'Accepted' }, reject: { ar: 'مرفوض', en: 'Rejected' } };
+  const auto = { ar: 'تلقائي', en: 'Automatic' };
+  const waiting = { ar: '⏳ بانتظار القرار', en: '⏳ Waiting for a decision' };
+  // Only what the user accepted reads "Accepted": automatic fixes say so, undecided ones wait.
+  const decided = (g: IssueGroup, f: Finding) => (g.severity === 'block' ? ''
+    : isPending(decisions, g.rule, f.rowIndex) ? waiting[lang]
+    : g.severity === 'auto' && decisionFor(decisions, g.rule, f.rowIndex) === 'accept' ? auto[lang]
+    : dec[decisionFor(decisions, g.rule, f.rowIndex)][lang]);
   const out: unknown[][] = [head];
   for (const g of groups) {
     for (const f of g.findings) {
       out.push([
         excelRow(f.rowIndex), RULES[g.rule][lang], sev[g.severity][lang], headers[f.colIndex] ?? '',
         cellText(before(run, f)), g.severity === 'block' ? '' : cellText(after(run, f)),
-        g.severity === 'block' ? '' : dec[decisionFor(decisions, g.rule, f.rowIndex)][lang],
+        decided(g, f),
       ]);
     }
   }

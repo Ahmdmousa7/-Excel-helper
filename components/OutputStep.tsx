@@ -17,7 +17,7 @@ import JSZip from 'jszip';
 import type { LogEntry } from '../types';
 import type { ProductGroup } from '../utils/core/classify';
 import {
-  runChecks, finalRows, bySheetRow, cellMarks, countNameless, groupFindings, readiness, decisionFor, issueReport, cellText, before, after,
+  runChecks, finalRows, bySheetRow, cellMarks, countNameless, groupFindings, readiness, decisionFor, isPending, issueReport, cellText, before, after,
   type CheckRun,
 } from '../utils/core/review';
 import { planTax, taxMarks, type VatSources } from '../utils/core/tax';
@@ -25,7 +25,7 @@ import { buildOutputs, checkOutputs, safeFileBase, type OutputFile, type FullRea
 import { downloadBytes, XLSX_MIME, ZIP_MIME } from '../services/download';
 import { workbookBytes } from '../services/outputWorkbook';
 import type { ReviewState, TaxState } from './ReviewStep';
-import { arRows, arProducts, enCount } from '../utils/core/plural';
+import { arPlural, arRows, arProducts, enCount } from '../utils/core/plural';
 
 interface Props {
   fileName: string;
@@ -80,7 +80,7 @@ const T = {
     reasons: { packs: 'حزم', wholesale: 'سعر جملة', online: 'سعر أونلاين', 'sell-buy': 'خيارات بيع/شراء', brand: 'علامة تجارية', description: 'وصف', tracking: 'وزن/دفعات/رقم تسلسلي' } as Record<FullReason, string>,
     quickLoses: (r: string) => `⚠ Quick ما فيه أعمدة لـ: ${r} — بتضيع.`,
     dropsSub: '⚠ قالب Full فيه عمود تصنيف واحد — التصنيفات الفرعية ما تنكتب. Quick يكتبها.',
-    variableTitle: (p: number, v: number) => `المنتجات المتعددة — ${arProducts(p)} ← ${v} متغير`,
+    variableTitle: (p: number, v: number) => `المنتجات المتعددة — ${arProducts(p)} ← ${arPlural(v, { zero: 'ولا متغير', one: 'متغير واحد', two: 'متغيرين', few: '{n} متغيرات', many: '{n} متغير' })}`,
     variableWhy: 'ما فيه Quick Import للمتعدد. اسم المتغير ينكتب تلقائياً — بدون شرطة.', variableTpl: 'Full Import — متعدد',
     compositeTitle: (n: number) => `المنتجات المركّبة — ${arProducts(n)}`, compositeTpl: 'قالب المركّب — حتى 30 مكوّن',
     missingIng: (n: number, ex: string) => `⚠ ${n} مكوّن مو موجود في الملف (${ex}) — لازم يكون في الحساب. يتأكد منه في المرحلة 5، أو تضيفه كمنتج بسيط.`,
@@ -109,7 +109,7 @@ const T = {
       phase3: ['مشاكل أو قرارات باقية من الفحص', 'لازم تنصلح أو تقررها في المرحلة 3 قبل الرفع'],
     } as Record<OutputCheck['id'], [string, string]>,
     taxOk: 'متخذ ✓', taxWaiting: 'بانتظار القرار — تقدر تنزّل الملفات، بس الرفع موقوف', changeDecision: 'غيّر القرار', phase5: 'المرحلة 5', view: 'عرض',
-    skippedL: 'صفوف قالب فاضية تجاهلناها', rowsInL: 'صفوف دخلت', deletedL: 'صفوف حذفتها أنت', rowsOutL: 'صفوف طلعت', autoL: 'إصلاحات تلقائية', acceptedL: 'إصلاحات وافقت عليها',
+    skippedL: 'صفوف قالب فاضية تجاهلناها', notCounted: 'ما تنحسب', rowsInL: 'صفوف دخلت', deletedL: 'صفوف حذفتها أنت', rowsOutL: 'صفوف طلعت', autoL: 'إصلاحات تلقائية', acceptedL: 'إصلاحات وافقت عليها',
     rejectedL: 'إصلاحات رفضتها', generatedL: 'SKU مولّد', report: 'تقرير التغييرات (Excel)',
     blocked: 'الرفع موقوف:', blockedWhy: 'فيه بنود حمراء فوق. الملفات جاهزة للتنزيل.', allGood: 'كل شي جاهز للرفع ✓',
     nextPhase: 'التالي: الرفع — المرحلة 5', downloaded: (n: string) => `نزل: ${n}`,
@@ -126,7 +126,7 @@ const T = {
     reasons: { packs: 'packs', wholesale: 'wholesale price', online: 'online price', 'sell-buy': 'sell/buy options', brand: 'brand', description: 'description', tracking: 'weighed/batch/serial' } as Record<FullReason, string>,
     quickLoses: (r: string) => `⚠ Quick has no columns for: ${r} — they will be lost.`,
     dropsSub: '⚠ The Full template has one category column — subcategories are not written. Quick writes them.',
-    variableTitle: (p: number, v: number) => `Variable products — ${p} → ${v} variants`,
+    variableTitle: (p: number, v: number) => `Variable products — ${p} → ${enCount(v, 'variant')}`,
     variableWhy: 'There is no Quick Import for variable products. Variant names are written automatically — no hyphens.', variableTpl: 'Full Import — variable',
     compositeTitle: (n: number) => `Composite products — ${n}`, compositeTpl: 'Composite template — up to 30 ingredients',
     missingIng: (n: number, ex: string) => `⚠ ${n} ingredient(s) not in the file (${ex}) — they must exist in the account. Checked in phase 5, or add them as simple products.`,
@@ -155,7 +155,7 @@ const T = {
       phase3: ['Issues or decisions left from the checks', 'Must be fixed or decided in phase 3 before upload'],
     } as Record<OutputCheck['id'], [string, string]>,
     taxOk: 'made ✓', taxWaiting: 'Pending — you can download the files, but upload is blocked', changeDecision: 'Change decision', phase5: 'Phase 5', view: 'View',
-    skippedL: 'Empty template rows left out', rowsInL: 'Rows in', deletedL: 'Rows you deleted', rowsOutL: 'Rows out', autoL: 'Automatic fixes', acceptedL: 'Fixes you accepted',
+    skippedL: 'Empty template rows left out', notCounted: 'not counted', rowsInL: 'Rows in', deletedL: 'Rows you deleted', rowsOutL: 'Rows out', autoL: 'Automatic fixes', acceptedL: 'Fixes you accepted',
     rejectedL: 'Fixes you rejected', generatedL: 'Generated SKUs', report: 'Changes report (Excel)',
     blocked: 'Upload blocked:', blockedWhy: 'see the red items above. The files are ready to download.', allGood: 'Everything is ready to upload ✓',
     nextPhase: 'Next: upload — phase 5', downloaded: (n: string) => `Downloaded: ${n}`,
@@ -202,7 +202,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const marks = cellMarks(run, decisions, edits);
     const taxCols = [...(p.fields.tax ?? []), ...(p.fields.taxable ?? [])];
     const taxDecision = p.tax.decision?.kind === 'vat' ? { kind: 'vat' as const, number: p.tax.typed } : p.tax.decision;
-    const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols), noProducts: p.tax.noProducts, lang: p.lang });
+    const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols), lang: p.lang });
     const out = buildOutputs({
       headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
       simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
@@ -226,6 +226,8 @@ const OutputStep: React.FC<Props> = (p) => {
       if (!g.changes || g.severity === 'block') continue;
       for (const f of g.findings) {
         if (cellText(before(run, f)) === cellText(after(run, f))) continue;
+        // An undecided fix is not "accepted" (phase 4 is normally locked until none is left).
+        if (isPending(decisions, f.rule, f.rowIndex)) continue;
         const ok = decisionFor(decisions, f.rule, f.rowIndex) === 'accept';
         if (!ok) rejected++;
         else if (g.severity === 'auto') auto++;
@@ -485,8 +487,8 @@ const OutputStep: React.FC<Props> = (p) => {
             <div className="bg-white rounded-xl border border-slate-200 p-4">
               <h3 className="font-semibold mb-2">{t.changes}</h3>
               <table className="w-full text-sm" data-testid="change-summary"><tbody>
+                {!!p.skippedRows?.length && <SumRow l={t.skippedL} v={p.skippedRows.length} note={t.notCounted} tone="text-slate-400" />}
                 <SumRow l={t.rowsInL} v={p.rows.length} b />
-                {!!p.skippedRows?.length && <SumRow l={t.skippedL} v={p.skippedRows.length} />}
                 <SumRow l={t.deletedL} v={edits.deleted.length} />
                 <SumRow l={t.rowsOutL} v={files.reduce((n, f) => n + f.rows.length, 0)} b />
                 <SumRow l={t.autoL} v={stats.auto} tone="text-emerald-700" />
@@ -567,8 +569,8 @@ const Kpi: React.FC<{ n: React.ReactNode; l: string; tone?: string }> = ({ n, l,
   </div>
 );
 
-const SumRow: React.FC<{ l: string; v: number; b?: boolean; tone?: string }> = ({ l, v, b, tone = '' }) => (
-  <tr className="border-b border-slate-100 last:border-0"><td className="py-2">{l}</td><td className={`py-2 ${b ? 'font-bold' : ''} ${tone}`}>{v}</td></tr>
+const SumRow: React.FC<{ l: string; v: number; b?: boolean; tone?: string; note?: string }> = ({ l, v, b, tone = '', note }) => (
+  <tr className="border-b border-slate-100 last:border-0"><td className={`py-2 ${note ? 'text-slate-500' : ''}`}>{l}</td><td className={`py-2 ${b ? 'font-bold' : ''} ${tone}`}>{v}{note && <span className="text-xs"> ({note})</span>}</td></tr>
 );
 
 export default OutputStep;

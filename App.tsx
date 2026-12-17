@@ -173,7 +173,7 @@ const App: React.FC = () => {
 
   const [resetKey, setResetKey] = useState(0);
   /** A file that could not be read: shown above the file picker, not only in the logs. */
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | { ar: string; en: string } | null>(null);
 
   const keyCount = geminiKey.split(/[\n,]+/).filter(k => k.trim().length > 0).length;
   const t = TRANSLATIONS[language]; 
@@ -362,7 +362,8 @@ const App: React.FC = () => {
       addLog(`Error loading file: ${msg}`, 'error');
       // The reader's message is "Arabic … (English)": show the half in the UI language.
       const en = msg.match(/\(([^()]*)\)\s*$/);
-      setLoadError(en ? (language === 'ar' ? msg.slice(0, en.index).trim() : en[1]) : msg);
+      // Both halves are kept, so switching the language later shows the right one.
+      setLoadError(en ? { ar: msg.slice(0, en.index).trim(), en: en[1] } : msg);
     } finally {
       // Picking the same file again (after repairing it) must fire onChange again.
       input.value = '';
@@ -509,7 +510,7 @@ const App: React.FC = () => {
                     fileData={fileData}
                     resetKey={resetKey}
                     handleFileUpload={handleFileUpload}
-                    loadError={loadError}
+                    loadError={loadError && typeof loadError === 'object' ? loadError[language === 'ar' ? 'ar' : 'en'] : loadError}
                     onDismissError={() => setLoadError(null)}
                     gsheetUrl={gsheetUrl}
                     setGsheetUrl={setGsheetUrl}

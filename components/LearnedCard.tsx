@@ -7,12 +7,12 @@
 import React from 'react';
 import type { LearnedFix, LearnedRule } from '../utils/core/learning';
 import { fieldLabel, type TargetField } from '../utils/core/mapping';
-import { arRows, enCount } from '../utils/core/plural';
+import { arPlural, arRows, enCount } from '../utils/core/plural';
 
 const T = {
   ar: {
     title: '🧠 تعلّمتها الأداة من رفعات سابقة',
-    sub: (n: number) => `${arRows(n)} كانت بتنرفض مثل المرات اللي فاتت — الأداة صلحتها قبل الرفع.`,
+    sub: (n: number) => `${arPlural(n, { zero: 'ولا صف', one: 'صف واحد كان بينرفض', two: 'صفين كانوا بينرفضون', few: '{n} صفوف كانت بتنرفض', many: '{n} صف كانت بتنرفض' })} مثل المرات اللي فاتت — الأداة صلحتها قبل الرفع.`,
     rows: (n: number) => arRows(n), seen: (u: number, last: string) => `المنصة رفضتها في ${u} رفعة · آخر مرة ${last}`,
     fixed: 'انصلحت', skipped: 'بتتخطى', undo: 'تراجع', undone: 'تراجعت', redo: 'رجّعها',
     ask: 'تحتاج قرارك', apply: 'طبّق المقترح', keep: 'خلّها', learned: 'متعلَّمة',

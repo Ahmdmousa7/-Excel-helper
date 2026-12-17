@@ -503,7 +503,7 @@ test('phase 6: recipes are checked, fixed, created one by one, matched and noted
   const note = page.getByTestId('recipe-note-text');
   await expect(note).toHaveValue(/⚠️ رفع المنتجات المصنّعة – يحتاج مراجعة/);
   await expect(note).toHaveValue(/منتج واحد موجود في الحساب بوصفة مختلفة/);
-  await expect(note).toHaveValue(/1 مادة خام تكلفتها في الملف تختلف عن الحساب/);
+  await expect(note).toHaveValue(/مادة خام واحدة تكلفتها في الملف تختلف عن الحساب/);
   await expect(note).toHaveValue(/منتجات مصنّعة بالوصفات: 3 من 3/);
   const [report] = await Promise.all([page.waitForEvent('download'), page.getByTestId('recipe-report').click()]);
   const wb = XLSX.read(await (await import('node:fs/promises')).readFile(await report.path()), { type: 'buffer' });

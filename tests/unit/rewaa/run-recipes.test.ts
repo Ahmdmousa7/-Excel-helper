@@ -111,7 +111,7 @@ describe('runRecipes', () => {
     expect(r.rows.find((x) => x.sku === 'M1')).toMatchObject({ state: 'rejected', message: 'Something went wrong' });
     const note = recipeNote(r, 'stamp');
     expect(note).toContain('⚠️ رفع المنتجات المصنّعة – يحتاج مراجعة');
-    expect(note).toContain('1 مادة خام ما انضافت');
+    expect(note).toContain('مادة خام واحدة ما انضافت');
     const sheets = recipeReport(r, 'client').map((s) => s.name);
     expect(sheets).toEqual(['الملخص', 'مقارنة المنتجات', 'مقارنة المكونات', 'ما تغيّر']);
   });

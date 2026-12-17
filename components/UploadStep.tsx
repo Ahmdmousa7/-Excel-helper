@@ -18,10 +18,11 @@ import type { LogEntry } from '../types';
 import type { OutputFile, FileKind, Cell } from '../utils/core/output';
 import { fieldColumn } from '../utils/core/output';
 import {
-  existingReport, matchExisting, renumberGenerated, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp,
+  existingReport, matchExisting, renumberGenerated, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp, namelessFileName,
   NO_CHOICES, type AccountProduct, type UploadChoices, type UploadStep as PlanStep,
 } from '../utils/core/upload';
-import { isValidVatNumber } from '../utils/core/tax';
+import { isValidVatNumber, TAX_OOS } from '../utils/core/tax';
+import { isNamelessName } from '../utils/core/validate';
 import { isExtension, zohoTaskTabs, setPlatformClientId, type ZohoTaskTab } from '../services/rewaa/chromeBridge';
 import { MAX_NOTE_ATTACHMENTS, type ZohoFile } from '../services/rewaa/zoho';
 import { connectAccount, NeedClientId, type Conn, type ConnStep, type Dot } from '../services/rewaa/connect';
@@ -35,7 +36,7 @@ import type { BuiltOutputs } from './OutputStep';
 import LearnPanel, { type GroupRows } from './LearnPanel';
 import { groupRejections, recordUpload, countFixed, matchRule, fixFor, builtinAsRule, clientKey, type RejectGroup } from '../utils/core/learning';
 import { useLearning, updateLearning } from '../services/learningStore';
-import { arRows, arProducts, arExisting, enCount } from '../utils/core/plural';
+import { arPlural, arRows, arProducts, arExisting, enCount } from '../utils/core/plural';
 
 export interface AccountInfo {
   taskVat: string;
@@ -77,9 +78,10 @@ const T = {
     linkProblem: { 'other-email': 'الرابط اللي في الملاحظات لحساب ثاني — ما ينستخدم.', expired: 'الرابط منتهي أو باقي عليه أقل من 30 دقيقة.', 'capital-email': 'إيميل الرابط فيه حروف كبيرة — المنصة ما تقبله.', none: '' },
     found: 'اللي لقيناه في الحساب', branches: 'الفروع', platformVat: 'الرقم الضريبي في المنصة', tax: 'الضريبة الحالية', existingN: 'منتجات موجودة',
     sameSku: (n: number) => `منها ${n} بنفس SKU في ملفاتنا`,
-    renumbered: (n: number) => `${n} رمز SKU مولّد كان مستخدم في الحساب — أعطيناه رمز جديد`,
+    renumbered: (n: number) => `${arPlural(n, { zero: 'ولا رمز', one: 'رمز SKU مولّد واحد كان مستخدم', two: 'رمزين SKU مولّدين كانوا مستخدمين', few: '{n} رموز SKU مولّدة كانت مستخدمة', many: '{n} رمز SKU مولّد كانت مستخدمة' })} في الحساب — أعطيناها رموز جديدة`,
+    oosExisting: (n: number) => `"غير خاضع للضريبة" يغيّر بعد ${arExisting(n)} في الحساب إلى VATEX-SA-OOS — مو منتجات الملف بس.`,
     changed: 'وش تغيّر بعد الربط',
-    vatFound: (v: string) => `الضريبة: لقينا الرقم الضريبي ${v} ← المنتجات S، و"لا" عند العميل ← VATEX-SA-OOS.`,
+    vatFound: (v: string) => `الضريبة: لقينا الرقم الضريبي ${v} ← كل المنتجات S (حتى اللي العميل كتب لها "لا").`,
     vatMismatch: (a: string, b: string) => `الرقم الضريبي في التاسك (${a}) يختلف عن المنصة (${b}) — الضريبة ما بتتغيّر، وبيطلع FLAG.`,
     branchesUpd: (b: string) => `الفروع: الملفات تجددت بأسماء الفروع — ${b}.`,
     existingWarn: (n: number) => `${arExisting(n)} في الحساب بنفس SKU — شوف خطة الرفع.`,
@@ -103,7 +105,7 @@ const T = {
     sentRows: 'صف انرفع', accepted: 'انقبل', rejectedN: 'انرفض', verifyOk: 'التحقق: العدد مطابق', verifyBad: 'التحقق: فيه اختلاف',
     progress: 'تقدم الرفع', rejectedTitle: (n: number) => `الصفوف المرفوضة (${n})`, downloadRejected: 'تنزيل المرفوض', retry: 'صلّح وأعد رفع المرفوض',
     rejCols: ['الملف', 'الصف', 'المنتج', 'سبب رواء', 'اقتراح الأداة'], learn: '🧠 الأداة تتعلم من المرفوض: اللي تعرفه تصلحه في إعادة الرفع، واللي ما تعرفه علّمها مرة وحدة — والملف الجاي ينصلح قبل الرفع.',
-    autoFilled: (n: number, k: number) => `الأداة عبّت ${n} إصلاح من اللي تعلّمته${k ? ` · ${arRows(k)} بتتخطّى` : ''}`, skipRow: 'تخطّى', skipped: 'بيتخطّى', keepRow: 'ارفعه',
+    autoFilled: (n: number, k: number) => `الأداة عبّت ${n} إصلاح من اللي تعلّمته${k ? ` · ${arPlural(k, { zero: 'ولا صف', one: 'صف واحد بيتخطّى', two: 'صفين بيتخطّون', few: '{n} صفوف بتتخطّى', many: '{n} صف بيتخطّى' })}` : ''}`, skipRow: 'تخطّى', skipped: 'بيتخطّى', keepRow: 'ارفعه',
     fixTitle: 'صلّح الصفوف المرفوضة', fixUpload: 'ارفع المصلّح', noteTitle: 'ملاحظة Zoho', sameFormat: 'نفس صيغة سكربت Tampermonkey — محسّنة',
     noteText: 'نص الملاحظة', attachments: 'المرفقات', image: 'صورة الملخص', auto: 'تتولد تلقائياً',
     ai: 'اكتب ملخص بالذكاء الاصطناعي', aiWhy: 'الصورة تنرسم من نتيجة الرفع (نفس تصميم "قبل وبعد" في السكربت)، والذكاء الاصطناعي يكتب سطر الملخص بس.',
@@ -137,7 +139,8 @@ const T = {
     sameSku: (n: number) => `${n} with the same SKU as our files`,
     renumbered: (n: number) => `${enCount(n, 'generated SKU')} ${n === 1 ? 'was' : 'were'} already used in the account — given a new code`,
     changed: 'What changed after connecting',
-    vatFound: (v: string) => `Tax: VAT number ${v} found ← products S, the client's "no" ← VATEX-SA-OOS.`,
+    vatFound: (v: string) => `Tax: VAT number ${v} found → every product S (even those the client marked "no").`,
+    oosExisting: (n: number) => `"Not taxable" also switches ${enCount(n, 'product')} already in the account to VATEX-SA-OOS — not only the file's products.`,
     vatMismatch: (a: string, b: string) => `The task VAT number (${a}) differs from the platform (${b}) — tax will not change, FLAG.`,
     branchesUpd: (b: string) => `Branches: the files now use the branch names — ${b}.`,
     existingWarn: (n: number) => `${enCount(n, 'product')} already in the account with the same SKU — see the upload plan.`,
@@ -288,6 +291,8 @@ const UploadStep: React.FC<Props> = (p) => {
 
   // ----- Run -----
   const vat = p.outputs?.vat ?? '';
+  /** Account products a "not taxable" run also switches to OOS (runUpload does every variant). */
+  const oosExisting = conn ? conn.variants.filter((v) => v.taxType && v.taxType !== TAX_OOS).length : 0;
   const start = async () => {
     if (!conn || !plan.canStart) return;
     setConfirm(false); setBusy(true); setOut(null); setPosted(false); setAiLine(''); setEvents({});
@@ -304,7 +309,10 @@ const UploadStep: React.FC<Props> = (p) => {
         onEvent: (e) => setEvents((prev) => ({ ...prev, [e.step]: { ...prev[e.step], ...e } })),
       });
       if (p.outputs?.skipped) res.result.skippedRows = p.outputs.skipped;
-      if (p.outputs?.nameless) res.result.nameless = p.outputs.nameless;
+      // Real run: the products the platform actually created under the placeholder
+      // name (not those skipped as existing or rejected). Dry run: what would go up.
+      const nameless = res.result.dry ? (p.outputs?.nameless ?? 0) : res.added.filter((v) => isNamelessName(v.productName)).length;
+      if (nameless) res.result.nameless = nameless;
       setOut(res);
       setFlag(shouldFlag(res.result));
       // Phase 7: every real upload is recorded — the rate, the rules that matched, new messages.
@@ -330,6 +338,8 @@ const UploadStep: React.FC<Props> = (p) => {
       list.push({ file: { name: img.name, mime: 'image/jpeg', base64: img.base64 }, label: '🖼' });
     } catch { /* no canvas (tests) */ }
     if (out.added.length) list.push({ file: { name: `added-products-${taskNo}-${new Date().toISOString().slice(0, 10)}.xlsx`, mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(addedRows(out.added), 'Added products')) }, label: '📊' });
+    const nameless = out.added.filter((v) => isNamelessName(v.productName));
+    if (nameless.length) list.push({ file: { name: namelessFileName(taskNo), mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(addedRows(nameless), 'Nameless products')) }, label: '📙' });
     if (out.rejected.length) list.push({ file: { name: `rejected-rows-${taskNo}.xlsx`, mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(rejectedRows(out.rejected), 'Rejected', p.lang === 'ar')) }, label: '⛔' });
     if (matches.length && !choices.deleteAll) list.push({ file: { name: reportName(), mime: XLSX_MIME, base64: bytesToBase64(reportBytes()) }, label: '📋' });
     return list.slice(0, MAX_NOTE_ATTACHMENTS);
@@ -599,6 +609,9 @@ const UploadStep: React.FC<Props> = (p) => {
                 {isValidVatNumber(conn.task.vat) && isValidVatNumber(conn.platformVat) && conn.task.vat !== conn.platformVat
                   ? <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-900">⚠ {t.vatMismatch(conn.task.vat, conn.platformVat)}</div>
                   : vat ? <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2 text-emerald-900">✓ {t.vatFound(vat)}</div> : null}
+                {!vat && p.outputs.taxReady && choices.deleteAll !== true && oosExisting > 0 && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-900" data-testid="oos-existing">⚠ {t.oosExisting(oosExisting)}</div>
+                )}
                 {conn.branches.length > 0 && <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2 text-emerald-900">✓ {t.branchesUpd(conn.branches.map((b) => `${b} Quantity`).join('، '))}</div>}
                 {matches.length > 0 && <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 text-amber-900">⚠ {t.existingWarn(matches.length)}</div>}
               </div>
