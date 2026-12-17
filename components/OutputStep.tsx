@@ -70,6 +70,8 @@ export interface BuiltOutputs {
   nameless?: number;
   /** Their row in the client's Excel, by that name (for the attached list). */
   namelessRows?: Record<string, number>;
+  /** Registered merchant: products the client marked "out of scope", and what they got (Zoho note). */
+  explicitOos?: { count: number; as: 'oos' | 's' };
 }
 
 const T = {
@@ -205,7 +207,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const marks = cellMarks(run, decisions, edits);
     const taxCols = [...(p.fields.tax ?? []), ...(p.fields.taxable ?? [])];
     const taxDecision = p.tax.decision?.kind === 'vat' ? { kind: 'vat' as const, number: p.tax.typed } : p.tax.decision;
-    const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols), lang: p.lang });
+    const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols), explicitOos: p.tax.explicitOos, lang: p.lang });
     const out = buildOutputs({
       headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
       simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
@@ -246,7 +248,7 @@ const OutputStep: React.FC<Props> = (p) => {
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {
-    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0, nameless: built.nameless, namelessRows: built.namelessRows });
+    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0, nameless: built.nameless, namelessRows: built.namelessRows, explicitOos: built.plan.explicitOos });
     // onBuilt is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [built]);

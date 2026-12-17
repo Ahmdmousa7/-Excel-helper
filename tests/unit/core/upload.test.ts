@@ -197,6 +197,14 @@ describe('zohoNote', () => {
     expect(shouldFlag(result)).toBe(true);
   });
 
+  it('explicit "out of scope" products: the line says what they got', () => {
+    const keep = zohoNote({ ...result, tax: { ...result.tax!, explicitOos: { count: 3, as: 'oos' } } });
+    expect(keep).toContain('• 3 منتجات كتب عليها العميل "خارج النطاق" – انرفعت خارج النطاق (حسب قرارك)');
+    const s = zohoNote({ ...result, tax: { ...result.tax!, explicitOos: { count: 1, as: 's' } } });
+    expect(s).toContain('• منتج واحد كتب عليها العميل "خارج النطاق" – انرفعت خاضعة S (التاجر مسجّل)');
+    expect(zohoNote(result)).not.toContain('خارج النطاق');
+  });
+
   it('unnamed products go in المطلوب (real and dry)', () => {
     const clean = { ...result, rejected: 0, existing: { count: 0, action: null }, nameless: 3 };
     for (const t of [zohoNote(clean), zohoNote({ ...clean, dry: true, dryLines: [] })]) {

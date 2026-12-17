@@ -309,6 +309,7 @@ const UploadStep: React.FC<Props> = (p) => {
         onEvent: (e) => setEvents((prev) => ({ ...prev, [e.step]: { ...prev[e.step], ...e } })),
       });
       if (p.outputs?.skipped) res.result.skippedRows = p.outputs.skipped;
+      if (res.result.tax && p.outputs?.explicitOos) res.result.tax.explicitOos = p.outputs.explicitOos;
       // Real run: the products the platform actually created under the placeholder
       // name (not those skipped as existing or rejected). Dry run: what would go up.
       const nameless = res.result.dry ? (p.outputs?.nameless ?? 0) : res.added.filter((v) => isNamelessName(v.productName)).length;

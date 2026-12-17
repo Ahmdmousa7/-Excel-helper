@@ -412,6 +412,8 @@ export interface UploadResult {
     numberAdded?: boolean;
     /** Products set to OOS (no-tax accounts). */
     productTaxChanged?: number;
+    /** Registered merchant: products the client marked "out of scope", and what they got. */
+    explicitOos?: { count: number; as: 'oos' | 's' };
   };
   products?: {
     mode: 'delete' | 'keep' | 'new';
@@ -519,7 +521,10 @@ export function zohoNote(r: UploadResult, opts: { flag?: boolean; mention?: stri
     if (r.tax.numberAdded) bits.push('الرقم انضاف على المنصة');
     bits.push(r.tax.settings === 'set' ? 'تم ضبط الإعدادات' : 'الإعدادات مضبوطة من قبل');
     if (r.tax.productTaxChanged) bits.push(`تم تحويل ${arProducts(r.tax.productTaxChanged)} لغير خاضع للضريبة`);
-    out.push(`${t} – ${bits.join('، ')} ✅`, '');
+    out.push(`${t} – ${bits.join('، ')} ✅`);
+    const x = r.tax.explicitOos;
+    if (x?.count) out.push(`• ${arProducts(x.count)} كتب عليها العميل "خارج النطاق" – ${x.as === 'oos' ? 'انرفعت خارج النطاق (حسب قرارك)' : 'انرفعت خاضعة S (التاجر مسجّل)'}`);
+    out.push('');
   }
 
   if (P) {

@@ -136,6 +136,10 @@ describe('tax', () => {
       .toEqual(['S', 'S', 'OOS', 'yes', 'yes', 'yes', 'yes', 'no', 'no', 'no', 'empty', 'no', 'invalid']);
   });
 
+  it('"out of scope" in Arabic is the OOS mark', () => {
+    expect(['خارج النطاق', 'خارج  نطاق الضريبة', 'خارج نطاق الضريبه', 'خارج'].map(readTaxMark)).toEqual(['OOS', 'OOS', 'OOS', 'invalid']);
+  });
+
   it('summarizes the column; the first non-empty column wins', () => {
     const r = [['نعم', ''], ['', 'لا'], ['', ''], ['S', 'لا']];
     expect(taxMarks(r, [0, 1])).toEqual(['yes', 'no', 'empty', 'S']);
@@ -158,11 +162,15 @@ describe('tax', () => {
       .toEqual({ ready: false, blocked: 'waiting-customer', zohoNote: ZOHO_NOTE.ar, flag: true });
   });
 
-  it('typed VAT number: must be valid; "no" products are S too, an explicit OOS stays', () => {
+  it('typed VAT number: must be valid; "no" products are S too; an explicit OOS waits for the user', () => {
     expect(planTax({ sources: {}, decision: { kind: 'vat', number: '123' }, marks: [] }).blocked).toBe('invalid-vat');
     const marks = ['yes', 'no', 'empty', 'OOS'] as const;
-    expect(planTax({ sources: {}, decision: { kind: 'vat', number: '300000000000003' }, marks: [...marks] }).codes)
-      .toEqual([TAX_S, TAX_S, TAX_S, TAX_OOS]);
+    const vat = { kind: 'vat' as const, number: '300000000000003' };
+    expect(planTax({ sources: {}, decision: vat, marks: [...marks] })).toMatchObject({ ready: false, blocked: 'oos-choice' });
+    expect(planTax({ sources: {}, decision: vat, marks: [...marks], explicitOos: 'oos' })).toMatchObject({ ready: true, codes: [TAX_S, TAX_S, TAX_S, TAX_OOS], explicitOos: { count: 1, as: 'oos' } });
+    expect(planTax({ sources: {}, decision: vat, marks: [...marks], explicitOos: 's' }).codes).toEqual([TAX_S, TAX_S, TAX_S, TAX_S]);
+    expect(planTax({ sources: {}, decision: vat, marks: ['yes', 'no'] })).toMatchObject({ ready: true });
+    expect(planTax({ sources: {}, decision: { kind: 'oos' }, marks: [...marks] }).ready).toBe(true); // not registered: no question
   });
 
   it('not subject to tax: every product OOS', () => {

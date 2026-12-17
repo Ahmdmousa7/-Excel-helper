@@ -39,6 +39,8 @@ export interface TaxState {
   decision?: TaxDecision;
   /** The VAT number typed in the "has VAT" choice. */
   typed: string;
+  /** Registered merchant: what the products the client marked "out of scope" get. No default. */
+  explicitOos?: 'oos' | 's';
 }
 
 export const DEFAULT_TAX: TaxState = { decision: { kind: 'ask' }, typed: '' };
@@ -114,7 +116,11 @@ const T = {
     oos: 'غير خاضع للضريبة', oosHint: 'VATEX-SA-OOS — بس لو العميل أكّد.',
     note: 'الملاحظة اللي بتنضاف للتاسك:', copy: 'انسخ', copied: 'انسخت الملاحظة',
     found: (v: string, src: string) => `رقم ضريبي ${src}: ${v} ← كل المنتجات S`, fromTask: 'من التاسك', fromPlatform: 'من المنصة',
-    status: { ready: 'الضريبة جاهزة ✓', 'no-decision': 'اختر قرار الضريبة', 'invalid-vat': 'الرقم الضريبي غير صحيح', 'waiting-customer': 'بانتظار رد العميل — الرفع موقوف' },
+    status: { ready: 'الضريبة جاهزة ✓', 'no-decision': 'اختر قرار الضريبة', 'invalid-vat': 'الرقم الضريبي غير صحيح', 'waiting-customer': 'بانتظار رد العميل — الرفع موقوف', 'oos-choice': '⏳ اختر ضريبة منتجات "خارج النطاق"' },
+    oosTitle: (n: number) => `⏳ منتجات العميل كاتب لها "خارج النطاق" صراحة (${n.toLocaleString('en')})`,
+    oosExplain: 'التاجر عنده رقم ضريبي، بس العميل كتب على هذي المنتجات "خارج النطاق" (VATEX-SA-OOS) بالاسم. ما فيه اختيار افتراضي.',
+    oosKeep: 'خارج النطاق زي ما كتب العميل', oosKeepHint: 'VATEX-SA-OOS لهذي المنتجات بس، والباقي S.',
+    oosS: 'خاضعة S مثل باقي المنتجات', oosSHint: 'نتجاهل اللي كتبه العميل، لأن التاجر مسجّل.', taxCol: 'عمود الضريبة',
     nextPhase: 'التالي: الملفات الناتجة',
   },
   en: {
@@ -156,7 +162,11 @@ const T = {
     oos: 'Not subject to tax', oosHint: 'VATEX-SA-OOS — only if the customer confirmed.',
     note: 'The note added to the task:', copy: 'Copy', copied: 'Note copied',
     found: (v: string, src: string) => `VAT number ${src}: ${v} → every product S`, fromTask: 'from the task', fromPlatform: 'from the platform',
-    status: { ready: 'Tax ready ✓', 'no-decision': 'Choose the tax decision', 'invalid-vat': 'Invalid VAT number', 'waiting-customer': 'Waiting for the customer — upload blocked' },
+    status: { ready: 'Tax ready ✓', 'no-decision': 'Choose the tax decision', 'invalid-vat': 'Invalid VAT number', 'waiting-customer': 'Waiting for the customer — upload blocked', 'oos-choice': '⏳ Choose the tax for "out of scope" products' },
+    oosTitle: (n: number) => `⏳ Products the client marked "out of scope" by name (${n.toLocaleString('en')})`,
+    oosExplain: 'The merchant has a VAT number, but the client wrote "out of scope" (VATEX-SA-OOS) on these products. There is no default.',
+    oosKeep: 'Out of scope, as the client wrote', oosKeepHint: 'VATEX-SA-OOS for these products only; the rest S.',
+    oosS: 'S, like the other products', oosSHint: 'Ignore what the client wrote: the merchant is registered.', taxCol: 'Tax column',
     nextPhase: 'Next: output files',
   },
 };
@@ -248,7 +258,8 @@ const ReviewStep: React.FC<Props> = (p) => {
   const sources = p.vatSources ?? {};
   const found = knownVat(sources);
   const taxDecision: TaxDecision | undefined = p.tax.decision?.kind === 'vat' ? { kind: 'vat', number: p.tax.typed } : p.tax.decision;
-  const plan = planTax({ sources, decision: taxDecision, marks, lang: p.lang });
+  const plan = planTax({ sources, decision: taxDecision, marks, explicitOos: p.tax.explicitOos, lang: p.lang });
+  const oosRows = useMemo(() => marks.map((m, r) => (m === 'OOS' && !edits.deleted.includes(r) ? r : -1)).filter((r) => r >= 0), [marks, edits.deleted]);
 
   const excelRow = (r: number) => (p.sourceRows[r] ?? r) + 1;
   const col = (f: string) => p.fields[f]?.[0];
@@ -611,6 +622,26 @@ const ReviewStep: React.FC<Props> = (p) => {
               </>
             )}
           </div>
+
+          {oosRows.length > 0 && (plan.blocked === 'oos-choice' || plan.explicitOos) && (
+            <div className={`rounded-xl p-4 ${p.tax.explicitOos ? 'bg-white border border-slate-200' : 'border-2 border-dashed border-amber-400 bg-amber-50/40'}`} data-testid="explicit-oos">
+              <h3 className="font-semibold mb-1">{p.tax.explicitOos ? t.oosTitle(oosRows.length).replace('⏳ ', '') : t.oosTitle(oosRows.length)}</h3>
+              <div className="text-xs text-slate-500 mb-2">{t.oosExplain}</div>
+              <table className="w-full text-sm mb-3">
+                <thead><tr className="text-slate-500 bg-slate-50"><th className="text-start p-2">{t.row}</th><th className="text-start p-2">{t.name}</th><th className="text-start p-2">{t.taxCol}</th></tr></thead>
+                <tbody>
+                  {oosRows.slice(0, 5).map((r) => (
+                    <tr key={r} className="border-t border-slate-100"><td className="p-2">{excelRow(r)}</td><td className="p-2">{cellText(p.rows[r]?.[col('name') ?? -1])}</td><td className="p-2">{taxCols.map((c) => cellText(p.rows[r]?.[c])).filter(Boolean).join(' · ')}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              {oosRows.length > 5 && <div className="text-xs text-slate-500 mb-2">{t.more(oosRows.length - 5)}</div>}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Choice on={p.tax.explicitOos === 'oos'} onPick={() => p.onTax({ ...p.tax, explicitOos: 'oos' })} title={t.oosKeep} hint={t.oosKeepHint} id="oos-keep" />
+                <Choice on={p.tax.explicitOos === 's'} onPick={() => p.onTax({ ...p.tax, explicitOos: 's' })} title={t.oosS} hint={t.oosSHint} id="oos-s" />
+              </div>
+            </div>
+          )}
 
           <div className="flex justify-between items-center flex-wrap gap-2">
             <button onClick={() => setTab('a')} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>

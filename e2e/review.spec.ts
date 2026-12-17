@@ -70,3 +70,37 @@ test('Auto Import phase 3: issues, fix a blocking row, tax decision', async ({ a
   await expect(page.getByTestId('tax-status')).toContainText('Tax ready');
   await expect(page.getByTestId('no-products')).toHaveCount(0);
 });
+
+test('registered merchant + products marked "out of scope" by name: ask, no default', async ({ app, page }) => {
+  test.setTimeout(120_000);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['اسم المنتج', 'SKU', 'سعر البيع', 'خاضع للضريبة'],
+    ['قهوة', 'C-1', 12, 'نعم'],
+    ['خبز', 'C-2', 3, 'خارج النطاق'],
+    ['حليب', 'C-3', 6, 'VATEX-SA-OOS'],
+  ]), 'Products');
+  await app.goto();
+  await app.openToolMatching(/Auto Import/);
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'oos-demo.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })),
+  });
+  await expect(page.getByTestId('auto-import')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('step-c').click();
+  await page.getByTestId('to-phase-3').click();
+  await expect(page.getByTestId('review-step')).toBeVisible();
+  await page.getByTestId('review-tab-c').click();
+
+  await expect(page.getByTestId('explicit-oos')).toHaveCount(0); // not registered yet
+  await page.getByTestId('tax-choice-vat').click();
+  await page.getByTestId('vat-input').fill('300000000000003');
+  const card = page.getByTestId('explicit-oos');
+  await expect(card).toContainText('(2)');
+  await expect(card).toContainText('خبز');
+  await expect(page.getByTestId('tax-status')).toContainText('out of scope');
+  await page.getByTestId('tax-choice-oos-keep').click();
+  await expect(page.getByTestId('tax-status')).toContainText('Tax ready');
+  await page.getByTestId('tax-choice-oos-s').click();
+  await expect(page.getByTestId('tax-status')).toContainText('Tax ready');
+});

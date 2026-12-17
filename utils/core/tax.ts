@@ -8,8 +8,9 @@
  *       · "has VAT" and types the number → `S`;
  *       · "not subject to tax" (only if the client confirmed) → `VATEX-SA-OOS`;
  *       · "ask the customer" → a Zoho note + FLAG, and upload waits.
- *   - Products the client marked "no" in a tax column, for a registered
- *     merchant: `VATEX-SA-OOS` by default, or `S` like the rest.
+ *   - A registered merchant: products the client marked "no" are `S` too.
+ *     Products the client marked "out of scope" (VATEX-SA-OOS) by name are
+ *     asked about — kept OOS or made `S` — with no default; upload waits.
  */
 import { toAsciiDigits } from './numbers';
 import { normalizeBoolean } from './validate';
@@ -34,7 +35,7 @@ export function readTaxMark(v: unknown): TaxMark {
   if (s === '') return 'empty';
   const up = s.toUpperCase();
   if (up === 'S') return 'S';
-  if (up === TAX_OOS || up === 'OOS') return 'OOS';
+  if (up === TAX_OOS || up === 'OOS' || /^خارج (ال)?نطاق( الضريب[ةه])?$/.test(s.replace(/\s+/g, ' '))) return 'OOS';
   if (/^(15|15%|0?\.15|15\.0+%?)$/.test(s)) return 'yes';
   if (/^(0+(\.0+)?%?)$/.test(s)) return 'no';
   const b = normalizeBoolean(s);
@@ -86,7 +87,9 @@ export type TaxDecision = { kind: 'vat'; number: string } | { kind: 'oos' } | { 
 export interface TaxPlan {
   ready: boolean;
   /** Why upload is blocked. */
-  blocked?: 'no-decision' | 'invalid-vat' | 'waiting-customer';
+  blocked?: 'no-decision' | 'invalid-vat' | 'waiting-customer' | 'oos-choice';
+  /** Registered merchant: rows the client marked OOS by name, and what they got. */
+  explicitOos?: { count: number; as: 'oos' | 's' };
   /** The merchant's VAT number, when registered. */
   vat?: string;
   /** Where the VAT number came from. */
@@ -107,6 +110,8 @@ export interface TaxInput {
   sources: VatSources;
   decision?: TaxDecision;
   marks: readonly TaxMark[];
+  /** Registered merchant: what the rows marked OOS by name get (the user's choice, no default). */
+  explicitOos?: 'oos' | 's';
   lang?: 'ar' | 'en';
 }
 
@@ -122,7 +127,10 @@ export function planTax(input: TaxInput): TaxPlan {
   if (!isValidVatNumber(decision.number)) return { ready: false, blocked: 'invalid-vat', flag: false };
 
   // A registered merchant: every product is S, even one the client marked "no"
-  // (the user's rule); only an explicit OOS code stays OOS.
-  const codes = input.marks.map((m) => (m === 'OOS' ? TAX_OOS : TAX_S));
-  return { ready: true, vat: normalizeVat(decision.number), from, codes, flag: false };
+  // (the user's rule). Rows marked OOS by name wait for the user's choice.
+  const count = input.marks.filter((m) => m === 'OOS').length;
+  const vat = normalizeVat(decision.number);
+  if (count && !input.explicitOos) return { ready: false, blocked: 'oos-choice', vat, from, explicitOos: undefined, flag: false };
+  const codes = input.marks.map((m) => (m === 'OOS' && input.explicitOos === 'oos' ? TAX_OOS : TAX_S));
+  return { ready: true, vat, from, codes, flag: false, ...(count ? { explicitOos: { count, as: input.explicitOos! } } : {}) };
 }
