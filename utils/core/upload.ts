@@ -466,6 +466,19 @@ export function shouldFlag(r: Pick<UploadResult, 'outcome' | 'rejected' | 'probl
  */
 /** The attached list of products uploaded without a name. */
 export const namelessFileName = (task: string) => `nameless-products-${task}.xlsx`;
+
+/** A product the platform created under the placeholder name. */
+export interface NamelessItem { sku?: string; productName?: string; barcode?: string; retailPrice?: number | null }
+
+/**
+ * The attached list: each product uploaded as "منتج بدون اسم – SKU" with its row
+ * in the client's Excel (`excelRowOf`, keyed by that name — it carries the SKU, so
+ * it is unique and survives a renumbered code).
+ */
+export function namelessSheet(items: readonly NamelessItem[], excelRowOf: Readonly<Record<string, number>> = {}, lang: 'ar' | 'en' = 'ar'): Cell[][] {
+  const head = lang === 'ar' ? ['صف Excel', 'SKU', 'الاسم الحالي', 'الباركود', 'سعر البيع', 'الاسم الصحيح (من العميل)'] : ['Excel row', 'SKU', 'Current name', 'Barcode', 'Retail price', 'Correct name (from the client)'];
+  return [head, ...items.map((v) => [excelRowOf[v.productName ?? ''] ?? null, v.sku ?? '', v.productName ?? '', v.barcode ?? '', v.retailPrice ?? null, ''])];
+}
 const namelessLine = (k: number, listed: boolean) => `${arProducts(k)} بدون اسم – تحتاج الاسم من العميل${listed ? ' (القائمة في الملف المرفق)' : ''}`;
 
 const skippedLine = (k: number) => `تم تجاهل ${arPlural(k, { zero: 'ولا صف', one: 'صف فاضي واحد', two: 'صفّين فاضيين', few: '{n} صفوف فاضية', many: '{n} صف فاضي' })} من القالب (ما فيه اسم ولا SKU ولا باركود ولا خيار)`;

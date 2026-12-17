@@ -3,7 +3,7 @@ import { buildOutputs, fieldColumn } from '../../../utils/core/output';
 import { bySheetRow, cellMarks, finalRows, runChecks, NO_DECISIONS } from '../../../utils/core/review';
 import { classifyProducts } from '../../../utils/core/classify';
 import {
-  arStamp, existingReport, matchExisting, renumberGenerated, noteTitle, planUpload, shouldFlag, suggestFix, withoutRows, zohoNote,
+  arStamp, namelessSheet, existingReport, matchExisting, renumberGenerated, noteTitle, planUpload, shouldFlag, suggestFix, withoutRows, zohoNote,
   NO_CHOICES, type UploadResult,
 } from '../../../utils/core/upload';
 
@@ -363,5 +363,13 @@ describe('matchExisting — price noise', () => {
     const at = (price: number) => matchExisting(f, [{ sku: 'T-1', name: 'شاي كرك', price }])[0].diffs;
     expect(at(5.00000001)).not.toContain('price');
     expect(at(5.01)).toContain('price');
+  });
+});
+
+describe('namelessSheet', () => {
+  it('lists each nameless product with its row in the client Excel, and a column for the right name', () => {
+    const rows = namelessSheet([{ sku: 'N-1', productName: 'منتج بدون اسم – N-1', barcode: '', retailPrice: 5 }], { 'منتج بدون اسم – N-1': 7 });
+    expect(rows[0]).toEqual(['صف Excel', 'SKU', 'الاسم الحالي', 'الباركود', 'سعر البيع', 'الاسم الصحيح (من العميل)']);
+    expect(rows[1]).toEqual([7, 'N-1', 'منتج بدون اسم – N-1', '', 5, '']);
   });
 });

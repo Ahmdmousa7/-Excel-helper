@@ -20,6 +20,7 @@ import {
   runChecks, finalRows, bySheetRow, cellMarks, countNameless, groupFindings, readiness, decisionFor, isPending, issueReport, cellText, before, after,
   type CheckRun,
 } from '../utils/core/review';
+import { isNamelessName } from '../utils/core/validate';
 import { planTax, taxMarks, type VatSources } from '../utils/core/tax';
 import { buildOutputs, checkOutputs, safeFileBase, type OutputFile, type FullReason, type OutputCheck, type FileKind } from '../utils/core/output';
 import { downloadBytes, XLSX_MIME, ZIP_MIME } from '../services/download';
@@ -67,6 +68,8 @@ export interface BuiltOutputs {
   skipped?: number;
   /** Products named "منتج بدون اسم – SKU" (listed in the Zoho note). */
   nameless?: number;
+  /** Their row in the client's Excel, by that name (for the attached list). */
+  namelessRows?: Record<string, number>;
 }
 
 const T = {
@@ -235,12 +238,15 @@ const OutputStep: React.FC<Props> = (p) => {
         if (ok && (f.rule === 'sku-missing' || f.rule === 'pack-sku-missing')) generated++;
       }
     }
-    return { ...out, upload, plan, checks, groups, nameless: countNameless(sheet), stats: { auto, accepted, rejected, generated } };
+    const namelessRows: Record<string, number> = {};
+    const nameCol = p.fields.name?.[0];
+    if (nameCol !== undefined) sheet.rows.forEach((row, r) => { if (row && isNamelessName(row[nameCol])) namelessRows[String(row[nameCol])] = (p.sourceRows[r] ?? r) + 1; });
+    return { ...out, upload, plan, checks, groups, nameless: countNameless(sheet), namelessRows, stats: { auto, accepted, rejected, generated } };
   }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {
-    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0, nameless: built.nameless });
+    if (built && p.onBuilt) p.onBuilt({ files: built.upload, blocked: built.checks.some((c) => c.status === 'block'), taxReady: built.plan.ready, vat: built.plan.vat, skipped: p.skippedRows?.length ?? 0, nameless: built.nameless, namelessRows: built.namelessRows });
     // onBuilt is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [built]);

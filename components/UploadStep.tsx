@@ -18,7 +18,7 @@ import type { LogEntry } from '../types';
 import type { OutputFile, FileKind, Cell } from '../utils/core/output';
 import { fieldColumn } from '../utils/core/output';
 import {
-  existingReport, matchExisting, renumberGenerated, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp, namelessFileName,
+  existingReport, matchExisting, renumberGenerated, planUpload, suggestFix, zohoNote, noteTitle, shouldFlag, arStamp, namelessFileName, namelessSheet,
   NO_CHOICES, type AccountProduct, type UploadChoices, type UploadStep as PlanStep,
 } from '../utils/core/upload';
 import { isValidVatNumber, TAX_OOS } from '../utils/core/tax';
@@ -339,7 +339,7 @@ const UploadStep: React.FC<Props> = (p) => {
     } catch { /* no canvas (tests) */ }
     if (out.added.length) list.push({ file: { name: `added-products-${taskNo}-${new Date().toISOString().slice(0, 10)}.xlsx`, mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(addedRows(out.added), 'Added products')) }, label: '📊' });
     const nameless = out.added.filter((v) => isNamelessName(v.productName));
-    if (nameless.length) list.push({ file: { name: namelessFileName(taskNo), mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(addedRows(nameless), 'Nameless products')) }, label: '📙' });
+    if (nameless.length) list.push({ file: { name: namelessFileName(taskNo), mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(namelessSheet(nameless, p.outputs?.namelessRows, p.lang), p.lang === 'ar' ? 'بدون اسم' : 'Nameless', p.lang === 'ar')) }, label: '📙' });
     if (out.rejected.length) list.push({ file: { name: `rejected-rows-${taskNo}.xlsx`, mime: XLSX_MIME, base64: bytesToBase64(rowsWorkbook(rejectedRows(out.rejected), 'Rejected', p.lang === 'ar')) }, label: '⛔' });
     if (matches.length && !choices.deleteAll) list.push({ file: { name: reportName(), mime: XLSX_MIME, base64: bytesToBase64(reportBytes()) }, label: '📋' });
     return list.slice(0, MAX_NOTE_ATTACHMENTS);
@@ -468,6 +468,7 @@ const UploadStep: React.FC<Props> = (p) => {
       // (Rows of a kind with nothing to re-upload stay rejected — added after the loop.)
       let created = 0;
       const createdBy: Partial<Record<FileKind, number>> = {};
+      const addedNow: RunOutput['added'] = [];
       for (const [kind, f] of byKind) {
         f.products = f.rows.length;
         const r = await conn.platform.importFile(workbookBytes(f), kind, f.rows.length, merchantId);
@@ -477,6 +478,19 @@ const UploadStep: React.FC<Props> = (p) => {
         still.push(...out.rejected.filter((x) => x.kind === kind && !fixRows.some((fr) => fr.r === x && !skipRows.has(`${fr.kind}:${fr.row}`))));
         createdBy[kind] = f.rows.length - r.rejected.length;
         created += createdBy[kind] ?? 0;
+        // Fixed rows that went up still without a name join the nameless list.
+        const c = (k: string) => fieldColumn(f, k);
+        const nc = c('name');
+        if (nc !== undefined) {
+          const bad = new Set(r.rejected.map((x) => x.sku).filter(Boolean));
+          for (const row of f.rows) {
+            const sku = String(row[c('sku') ?? -1] ?? '');
+            if (isNamelessName(row[nc]) && !bad.has(sku)) {
+              const price = Number(row[c('retail_price') ?? -1]);
+              addedNow.push({ id: '', sku, productName: String(row[nc]), barcode: String(row[c('barcode') ?? -1] ?? ''), retailPrice: Number.isFinite(price) ? price : null });
+            }
+          }
+        }
         const left = still.filter((x) => x.kind === kind).length;
         setEvents((prev) => {
           const e = prev[kind];
@@ -486,8 +500,11 @@ const UploadStep: React.FC<Props> = (p) => {
       for (const x of out.rejected) if (x.kind !== 'update' && !byKind.has(x.kind as FileKind)) still.push(x);
       const total = await conn.platform.countVariants().catch(() => null);
       const P = out.result.products;
+      const added = [...out.added, ...addedNow];
+      const nameless = added.filter((v) => isNamelessName(v.productName)).length;
       const result = {
         ...out.result,
+        nameless: nameless || out.result.nameless,
         rejected: still.length,
         outcome: still.length || out.result.problems.length ? out.result.outcome : 'ok' as const,
         products: P ? {
@@ -497,7 +514,7 @@ const UploadStep: React.FC<Props> = (p) => {
       };
       const sentAgain = [...byKind.values()].reduce((n, f) => n + f.rows.length, 0);
       const lg = out.result.learning ?? { firstRejected: out.rejected.length, retried: 0, retryOk: 0, rules: [] };
-      setOut({ ...out, result: { ...result, learning: { ...lg, retried: lg.retried + sentAgain, retryOk: lg.retryOk + created } }, rejected: still });
+      setOut({ ...out, added, result: { ...result, learning: { ...lg, retried: lg.retried + sentAgain, retryOk: lg.retryOk + created } }, rejected: still });
       updateLearning((st) => countFixed(st, filled.byRule));
       setFixing(null);
       setFlag(shouldFlag(result));
