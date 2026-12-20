@@ -86,6 +86,7 @@ export const RULES = {
   'id-lost-scientific': { severity: 'block', en: 'SKU/barcode stored as scientific notation — digits lost', ar: 'رمز/باركود بصيغة علمية وضاعت أرقامه' },
   'id-invalid-chars': { severity: 'block', en: 'Invalid characters in SKU/barcode', ar: 'رموز غير مسموحة في الرمز/الباركود' },
   'id-repaired': { severity: 'confirm', en: 'SKU/barcode recovered with confidence (only brackets, quotes, scanner prefix or keyboard layout)', ar: 'رمز/باركود انصلح بثقة (بس انشالت أقواس أو علامة أو بادئة الماسح أو لغة الكيبورد)' },
+  'sku-variable-chars': { severity: 'confirm', en: 'Dot or slash in a variable product SKU — replaced with "-" (variable products do not accept them)', ar: 'نقطة أو شرطة مائلة في SKU منتج متعدد — صارت "-" (المنتجات المتعددة ما تقبلها)' },
   'id-repaired-trimmed': { severity: 'confirm', en: 'SKU/barcode recovered, but part of it was removed — check', ar: 'رمز/باركود انصلح بس انحذف جزء منه — تأكد' },
   'barcode-text': { severity: 'block', en: 'Words in the barcode column — the column is probably mapped wrong', ar: 'كلام في عمود الباركود مو أكواد — يبدو إن العمود مربوط غلط' },
   'barcode-cleared': { severity: 'confirm', en: 'Unreadable barcode removed (barcode is optional)', ar: 'باركود غير مقروء انمسح (الباركود اختياري)' },
@@ -164,6 +165,19 @@ const ID_ALLOWED = /^[a-zA-Z0-9\-_|\u0600-\u06FF\s]*$/;
 export function hasInvalidIdChars(id: string): boolean {
   return !ID_ALLOWED.test(id);
 }
+
+/**
+ * A SKU may also hold a dot or a slash (`A.123`, `12/5`): the platform accepts
+ * them on a simple product — not on a variable product (see `variableSafeSku`).
+ */
+const SKU_ALLOWED = /^[a-zA-Z0-9\-_|./\u0600-\u06FF\s]*$/;
+
+export function hasInvalidSkuChars(id: string): boolean {
+  return !SKU_ALLOWED.test(id);
+}
+
+/** A variable product's SKU without the dot / slash the platform rejects there: each becomes `-`. */
+export const variableSafeSku = (sku: string): string => sku.replace(/[./]/g, '-');
 
 /** The digit row of a French (AZERTY) keyboard without Shift: a scanner set to that layout types these. */
 const AZERTY: Readonly<Record<string, string>> = { '&': '1', 'é': '2', '"': '3', "'": '4', '(': '5', '-': '6', 'è': '7', '_': '8', 'ç': '9', 'à': '0' };
@@ -473,7 +487,8 @@ export async function validateRows(
             fail(cIdx, 'barcode-text', `[${header}]: Words, not a barcode — check the column mapping`);
             continue;
           }
-          if (hasInvalidIdChars(strVal)) {
+          const isSku = field.key === 'sku' || (isPack && field.key.endsWith('_sku'));
+          if (isSku ? hasInvalidSkuChars(strVal) : hasInvalidIdChars(strVal)) {
             const repair = repairIdentifierDetail(strVal);
             const fixed = repair?.value;
             if (opts.repairs && isBarcode && !fixed && isBarcodeText(strVal, getVal('name'))) {
@@ -492,6 +507,12 @@ export async function validateRows(
               act(r, cIdx, 'barcode-cleared', `Removed Unreadable ${field.label}`);
               continue;
             } else fail(cIdx, 'id-invalid-chars', `[${header}]: Invalid characters`);
+          }
+          // A dot or slash is fine in a simple product's SKU, not in a variable product's.
+          if (field.key === 'sku' && (variable || opts.variableRows?.has(r)) && /[./]/.test(strVal)) {
+            strVal = variableSafeSku(strVal);
+            row[cIdx] = strVal;
+            act(r, cIdx, 'sku-variable-chars', `Replaced Dot/Slash (${field.label})`);
           }
           // Keyed by MEANING, not spelling: invisible marks are ignored; leading
           // zeros and visible punctuation still count (D7).

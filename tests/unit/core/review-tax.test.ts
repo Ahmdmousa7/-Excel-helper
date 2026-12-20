@@ -269,12 +269,23 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
   });
 
   it('a repair that cut part of the code off waits for its own decision, and rejecting it blocks', async () => {
-    const run = await runChecks({ rows: [['A', '6281011411021/2', 5]], headers: h, fields: f });
+    const run = await runChecks({ rows: [['A', '6281011411021:2', 5]], headers: h, fields: f });
     const groups = groupFindings(run);
     expect(groups.map((g) => g.rule)).toEqual(['id-repaired-trimmed']);
     expect(readiness(groups, 1).pending).toBe(1);
     expect(readiness(groups, 1, NO_EDITS, rej('id-repaired-trimmed', 0)).block).toBe(1);
     expect(finalRows(run, h.length, { rules: { 'id-repaired-trimmed': 'accept' }, rows: {} }).rows[0][1]).toBe('6281011411021');
+  });
+
+  it('a dot or slash in a SKU: kept on a simple product; on a variable product it becomes "-" and waits for a decision', async () => {
+    const simple = await runChecks({ rows: [['A', 'A.123', 5], ['B', '12/5', 5]], headers: h, fields: f });
+    expect(groupFindings(simple)).toEqual([]);
+    const variable = await runChecks({ rows: [['A', 'A.12/3', 5]], headers: h, fields: f, variableRows: new Set([0]) });
+    const groups = groupFindings(variable);
+    expect(groups.map((g) => g.rule)).toEqual(['sku-variable-chars']);
+    expect(readiness(groups, 1).pending).toBe(1);
+    expect(readiness(groups, 1, NO_EDITS, rej('sku-variable-chars', 0)).block).toBe(1);
+    expect(finalRows(variable, h.length, { rules: { 'sku-variable-chars': 'accept' }, rows: {} }).rows[0][1]).toBe('A-12-3');
   });
 
   it('the placeholder name carries the SKU into the output', async () => {

@@ -15,7 +15,7 @@
  */
 import { identifierText } from './numbers';
 import { removeLineBreaks, variableSafeName } from './text';
-import { FIELDS, RULES, isNamelessName, repairIdentifier, validateRows, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
+import { FIELDS, RULES, isNamelessName, repairIdentifier, validateRows, variableSafeSku, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
 
 type Rows = readonly (readonly unknown[])[];
 type FieldIndex = Readonly<Record<string, readonly number[] | undefined>>;
@@ -151,7 +151,7 @@ export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
  * A generated SKU is not here: it is information only (the user's rule) — see `GENERATED_INFO`.
  */
 export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
-  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing',
+  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing', 'sku-variable-chars',
   'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
 ]);
 
@@ -198,9 +198,10 @@ function partialValue(original: unknown, fixed: unknown, kept: ReadonlySet<RuleI
     if (kept.has('name-hyphen-variable')) v = variableSafeName(v);
     return v;
   }
-  if (kept.has('id-repaired') || kept.has('id-repaired-trimmed')) {
+  if (kept.has('id-repaired') || kept.has('id-repaired-trimmed') || kept.has('sku-variable-chars')) {
     const text = identifierText(original);
-    return repairIdentifier(text) ?? text;
+    const v = kept.has('id-repaired') || kept.has('id-repaired-trimmed') ? repairIdentifier(text) ?? text : text;
+    return kept.has('sku-variable-chars') ? variableSafeSku(v) : v;
   }
   if (kept.has('id-normalized')) return identifierText(original);
   return original;
