@@ -326,10 +326,29 @@ export function mapColumns(headers: readonly unknown[], rows: readonly (readonly
     return { index, header, profile };
   });
 
+  // Merged header cells: the header text sits on an empty column and the data
+  // is in the next column, which has no header of its own (measured on real
+  // files: "اسم الصنف" over nothing, the names one column over). The header is
+  // read as the full column's.
+  const headerOf = cols.map((c) => c.header);
+  // `filled` counts up to the profile's 300-value sample.
+  const full = (i: number) => rows.length > 0 && (cols[i]?.profile.filled ?? 0) >= Math.min(rows.length, 300) * 0.8;
+  if (!opts.saved) {
+    for (const { index, header, profile } of cols) {
+      // (Almost) empty: a total or a note row can leave a value or two under it.
+      if (!header || profile.filled > Math.max(2, rows.length * 0.02)) continue;
+      const next = [index - 1, index + 1].find((j) => cols[j] && !cols[j].header && headerOf[j] === '' && full(j));
+      if (next === undefined) continue;
+      headerOf[next] = header;
+      headerOf[index] = '';
+    }
+  }
+
   type Candidate = { col: number; field: TargetField; score: number; reasons: Reason[] };
   const candidates: Candidate[] = [];
 
-  for (const { index, header, profile } of cols) {
+  for (const { index, profile } of cols) {
+    const header = headerOf[index];
     const saved = opts.saved?.[header];
     if (opts.saved && header in opts.saved) {
       if (saved) candidates.push({ col: index, field: saved, score: 1, reasons: ['saved'] });

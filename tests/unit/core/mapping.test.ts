@@ -113,6 +113,16 @@ describe('mapColumns — Rewaa templates map completely', () => {
 });
 
 describe('mapColumns — client sheets', () => {
+  it('merged header cells: the header over an empty column names the full column next to it', () => {
+    const headers = ['الوحدة', '', 'اسم الصنف', '', 'كود الصنف', 'سعر البيع'];
+    const rows = Array.from({ length: 10 }, (_, i) => ['حبة', `منتج ${i}`, '', `C-${100 + i}`, '', 5 + i]);
+    const f = toFieldIndex(mapColumns(headers, rows));
+    expect(f.name).toEqual([1]);
+    expect(f.sku).toEqual([3]);
+    const m = mapColumns(headers, rows);
+    expect(m[1].header).toBe(''); // the sheet's own header is shown as it is
+  });
+
   const headers = ['م', 'اسم الصنف', 'Item Name', 'الكود', 'رقم', 'السعر', 'التكلفه', 'القسم', 'ملاحظات', 'Column14'];
   const rows = [
     [1, 'شاي كرك', 'Karak Tea', 'T-1', '6281234567890', 5, 2, 'مشروبات', 'حار', ''],
