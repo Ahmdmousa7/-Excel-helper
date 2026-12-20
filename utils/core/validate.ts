@@ -531,7 +531,18 @@ export async function validateRows(
           }
         } else if (field.type === 'number') {
           if (strVal === '') continue;
-          const num = parseLocaleNumber(val);
+          let num = parseLocaleNumber(val);
+          // A dash alone is how clients write "nothing" in a number cell.
+          if (num === null && /^[-_–—]$/.test(strVal.trim())) {
+            row[cIdx] = '';
+            act(r, cIdx, 'number-format', `Fixed Number Format (${field.label})`);
+            continue;
+          }
+          // Scientific notation stored as text. A tiny value (`1.2E-7`, a formula's
+          // leftover) is 0; a huge one (`3.1E+22`) is not a real quantity or price
+          // and keeps blocking.
+          const sci = num === null && /^[-+]?\d+(\.\d+)?[eE][-+]?\d+$/.test(strVal.trim()) ? Number(strVal.trim()) : null;
+          if (sci !== null && Number.isFinite(sci) && Math.abs(sci) < 1e9) num = Math.abs(sci) < 0.005 ? 0 : sci;
           if (num === null) {
             // "5 حبة": flagged on its own and still blocks (the user's rule) — the
             // unit may mean a pack, so the number alone is not taken.

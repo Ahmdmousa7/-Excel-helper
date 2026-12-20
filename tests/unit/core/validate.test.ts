@@ -291,6 +291,13 @@ describe('numbers', () => {
     expect(r.actions[1]).toEqual(['Fixed Negative Value (Quantity)']);
   });
 
+  it('a dash means empty; a tiny scientific value is 0; a huge one still blocks', async () => {
+    const r = await run({ Name: 'name', Qty: 'qty', Cost: 'buy_price' }, [['A', '-', '1.2E-7'], ['B', '3', '2.5E+1'], ['C', '3.1E+22', '4']]);
+    expect(r.col('Qty').slice(0, 2)).toEqual(['', 3]);
+    expect(r.col('Cost')).toEqual([0, 25, 4]);
+    expect(r.errors.map((e) => e.msg)).toEqual(['[Qty]: Not a number']);
+  });
+
   it('a plain number written as text is stored as a number without a fix entry', async () => {
     const r = await run({ Name: 'name', Price: 'retail_price' }, [['A', '25']]);
     expect(r.col('Price')).toEqual([25]);
