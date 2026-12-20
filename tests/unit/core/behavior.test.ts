@@ -34,7 +34,7 @@ describe('behavior log', () => {
     expect(r.blocks).toEqual({ 'name-empty': 1, 'barcode-duplicate': 1 });
     expect(r.rules['sku-missing']).toMatchObject({ rows: 2, auto: true });
     expect(r.rules['barcode-duplicate']).toMatchObject({ rows: 3, accepted: 1, rejected: 1, pending: 1 });
-    expect(r.rules['loss-alert']).toMatchObject({ accepted: 1, pending: 0 });
+    expect(r.rules['loss-alert']).toMatchObject({ rows: 1, accepted: 0, rejected: 0, pending: 0 }); // left on its default: not a decision
   });
 
   it('errors keep the type and the function, never the message', () => {
@@ -56,6 +56,7 @@ describe('behavior log', () => {
       tax: i === 1 ? { registered: true, explicitOos: { rows: 3, chosen: 's' } } : undefined,
     }));
     const s = summarize(runs);
+    expect(s.avgDecisions).toBe(1); // one rule decided per file
     expect(s).toMatchObject({ runs: 6, uploads: 1, dry: 5, reachedUpload: 4, stoppedIn3: 2, decided: 7, rejected: 6, errors: 1, errorPhase: 4, avgReview: 120 });
     expect(ruleTable(runs)[0]).toMatchObject({ rule: 'id-repaired', files: 6, rows: 12, accepted: 1, rejected: 6 });
     expect(alerts(runs).map((a) => a.kind)).toEqual(['overruled', 'error', 'blocker', 'rejected-after-checks']);

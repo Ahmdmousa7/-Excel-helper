@@ -99,9 +99,10 @@ export function addRuleStats(into: Pick<BehaviorRun, 'rules' | 'blocks'>, groups
       let rejectedHere = 0;
       for (const r of g.rows) {
         const choice = d.rows[`${g.rule}:${r}`] ?? d.rules[g.rule];
+        // Only the user's own choices count as decisions; a fix left on its default is not one.
         if (choice === 'reject') { s.rejected++; rejectedHere++; }
-        else if (choice === 'accept' || !NEEDS_DECISION.has(g.rule)) s.accepted++;
-        else s.pending++;
+        else if (choice === 'accept') s.accepted++;
+        else if (NEEDS_DECISION.has(g.rule)) s.pending++;
       }
       // A rejected code fix brings the problem back: it blocks.
       if (rejectedHere && NEEDS_DECISION.has(g.rule) && g.rule !== 'boolean-x') into.blocks[g.rule] = (into.blocks[g.rule] ?? 0) + rejectedHere;
@@ -139,7 +140,8 @@ const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 const decided = (r: BehaviorRun) => sum(Object.values(r.rules).map((s) => (s!.auto ? 0 : s!.accepted + s!.rejected)));
 const rejectedOf = (r: BehaviorRun) => sum(Object.values(r.rules).map((s) => (s!.auto ? 0 : s!.rejected)));
 export const blocksOf = (r: BehaviorRun) => sum(Object.values(r.blocks).map((n) => n ?? 0));
-export const decisionsOf = decided;
+/** Decisions as the user sees them: the rules decided in a file (one rule = one decision, however many rows). */
+export const decisionsOf = (r: BehaviorRun) => Object.values(r.rules).filter((s) => !s!.auto && s!.accepted + s!.rejected > 0).length;
 
 export interface BehaviorSummary {
   runs: number;
@@ -147,6 +149,7 @@ export interface BehaviorSummary {
   uploads: number;
   reachedUpload: number;
   stoppedIn3: number;
+  /** Rules decided per file (see `decisionsOf`). */
   avgDecisions: number;
   /** Average seconds in phase 3 (over runs that reached it). */
   avgReview: number;
@@ -170,7 +173,7 @@ export function summarize(runs: readonly BehaviorRun[]): BehaviorSummary {
     uploads: runs.filter((r) => r.mode === 'upload').length,
     reachedUpload: runs.filter((r) => r.reached === 5).length,
     stoppedIn3: runs.filter((r) => r.reached === 3).length,
-    avgDecisions: withDecisions.length ? sum(withDecisions.map(decided)) / withDecisions.length : 0,
+    avgDecisions: withDecisions.length ? sum(withDecisions.map(decisionsOf)) / withDecisions.length : 0,
     avgReview: in3.length ? sum(in3.map((r) => r.phases[3] ?? 0)) / in3.length : 0,
     decided: sum(runs.map(decided)),
     rejected: sum(runs.map(rejectedOf)),
