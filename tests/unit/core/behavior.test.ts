@@ -59,7 +59,8 @@ describe('behavior log', () => {
     expect(s).toMatchObject({ runs: 6, uploads: 1, dry: 5, reachedUpload: 4, stoppedIn3: 2, decided: 7, rejected: 6, errors: 1, errorPhase: 4, avgReview: 120 });
     expect(ruleTable(runs)[0]).toMatchObject({ rule: 'id-repaired', files: 6, rows: 12, accepted: 1, rejected: 6 });
     expect(alerts(runs).map((a) => a.kind)).toEqual(['overruled', 'error', 'blocker', 'rejected-after-checks']);
-    expect(oosStat(runs)).toEqual({ files: 1, rows: 3, oos: 0, s: 1 });
+    expect(oosStat(runs)).toEqual({ files: 1, rows: 3, oos: 0, s: 1, pending: 0 });
+    expect(oosStat([run('q', { tax: { registered: true, explicitOos: { rows: 2 } } })])).toMatchObject({ files: 1, pending: 1 });
   });
 
   it('range and export', () => {

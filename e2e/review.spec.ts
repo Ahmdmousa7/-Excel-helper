@@ -99,7 +99,10 @@ test('registered merchant + products marked "out of scope" by name: ask, no defa
   await expect(card).toContainText('(2)');
   await expect(card).toContainText('خبز');
   await expect(page.getByTestId('tax-status')).toContainText('out of scope');
+  // Behavior log: the question is kept even before it is answered.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('rewaa-helper:behavior') ?? '{}').runs?.at(-1)?.tax)).toEqual({ registered: true, explicitOos: { rows: 2 } });
   await page.getByTestId('tax-choice-oos-keep').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('rewaa-helper:behavior') ?? '{}').runs?.at(-1)?.tax?.explicitOos?.chosen)).toBe('oos');
   await expect(page.getByTestId('tax-status')).toContainText('Tax ready');
   await page.getByTestId('tax-choice-oos-s').click();
   await expect(page.getByTestId('tax-status')).toContainText('Tax ready');

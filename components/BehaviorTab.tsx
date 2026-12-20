@@ -44,7 +44,7 @@ const T = {
       }
     },
     rulesTitle: 'القواعد: كم مرة ظهرت، وكيف قررت', ruleCols: ['القاعدة', 'ملفات', 'صفوف', 'قبلت', 'رفضت'], auto: 'تلقائي',
-    oosRule: '"خارج النطاق" مع رقم ضريبي', oosSplit: (o: number, s: number) => `خارج النطاق ${o} · S ${s}`,
+    oosRule: '"خارج النطاق" مع رقم ضريبي', oosSplit: (o: number, s: number, w: number) => `خارج النطاق ${o} · S ${s}${w ? ` · بدون قرار ${w}` : ''}`,
     runsTitle: 'آخر التشغيلات', runCols: ['الوقت', 'النوع', 'صفوف', 'توقف', 'قرارات', 'النتيجة'],
     dry: 'تجربة', upload: 'رفع', clickRow: 'اضغط على أي صف تشوف تفاصيله: المراحل، والوقت في كل مرحلة، والقواعد اللي ظهرت.',
     result: (r: BehaviorRun): [string, 'ok' | 'warn' | 'bad'] => {
@@ -79,7 +79,7 @@ const T = {
       }
     },
     rulesTitle: 'Rules: how often, and how you decided', ruleCols: ['Rule', 'Files', 'Rows', 'Accepted', 'Rejected'], auto: 'Automatic',
-    oosRule: '"Out of scope" with a VAT number', oosSplit: (o: number, s: number) => `Out of scope ${o} · S ${s}`,
+    oosRule: '"Out of scope" with a VAT number', oosSplit: (o: number, s: number, w: number) => `Out of scope ${o} · S ${s}${w ? ` · unanswered ${w}` : ''}`,
     runsTitle: 'Latest runs', runCols: ['Time', 'Kind', 'Rows', 'Stops', 'Decisions', 'Result'],
     dry: 'Try', upload: 'Upload', clickRow: 'Click a row for its details: phases, time per phase, and the rules found.',
     result: (r: BehaviorRun): [string, 'ok' | 'warn' | 'bad'] => {
@@ -187,7 +187,7 @@ const BehaviorTab: React.FC<Props> = ({ language = 'en', addLog }) => {
                   </tr>
                 ))}
                 {oos.files > 0 && (
-                  <tr className="border-t border-slate-100"><td className="p-2">{t.oosRule}</td><td className="p-2">{fmt(oos.files)}</td><td className="p-2">{fmt(oos.rows)}</td><td colSpan={2} className="p-2 text-xs text-slate-500">{t.oosSplit(oos.oos, oos.s)}</td></tr>
+                  <tr className="border-t border-slate-100"><td className="p-2">{t.oosRule}</td><td className="p-2">{fmt(oos.files)}</td><td className="p-2">{fmt(oos.rows)}</td><td colSpan={2} className="p-2 text-xs text-slate-500">{t.oosSplit(oos.oos, oos.s, oos.pending)}</td></tr>
                 )}
               </tbody>
             </table>

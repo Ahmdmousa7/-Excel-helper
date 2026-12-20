@@ -72,6 +72,8 @@ interface Props {
   sheetPicker?: React.ReactNode;
   /** The client's hash when the account is known (rules limited to one client). */
   client?: string;
+  /** Behavior log: the merchant is registered, rows marked "out of scope", and the choice (if any). */
+  onTaxSeen?: (seen: { registered: boolean; oosRows: number; chosen?: 'oos' | 's' }) => void;
   /** Template filler rows left out of the sheet (no name, SKU, barcode or option), as file row numbers (1-based). */
   skippedRows?: number[];
 }
@@ -263,6 +265,12 @@ const ReviewStep: React.FC<Props> = (p) => {
   const oosRows = useMemo(() => marks.map((m, r) => (m === 'OOS' ? r : -1)).filter((r) => r >= 0), [marks]);
 
   const excelRow = (r: number) => (p.sourceRows[r] ?? r) + 1;
+  // The behavior log keeps the "out of scope" question even when it is never answered.
+  const asked = plan.blocked === 'oos-choice' || !!plan.explicitOos;
+  const onTaxSeen = p.onTaxSeen;
+  useEffect(() => {
+    onTaxSeen?.({ registered: !!plan.vat, oosRows: asked ? oosRows.length : 0, chosen: asked ? p.tax.explicitOos : undefined });
+  }, [plan.vat, asked, oosRows.length, p.tax.explicitOos]); // eslint-disable-line react-hooks/exhaustive-deps
   const col = (f: string) => p.fields[f]?.[0];
   const show = (v: unknown) => (cellText(v) === '' ? t.empty : cellText(v));
 

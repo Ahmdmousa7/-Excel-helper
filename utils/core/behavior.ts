@@ -206,11 +206,11 @@ export function ruleTable(runs: readonly BehaviorRun[]): RuleRow[] {
   return [...m.values()].sort((a, b) => b.files - a.files || b.rows - a.rows);
 }
 
-export interface OosStat { files: number; rows: number; oos: number; s: number }
+export interface OosStat { files: number; rows: number; oos: number; s: number; /** The question showed and was never answered. */ pending: number }
 
 export function oosStat(runs: readonly BehaviorRun[]): OosStat {
   const xs = runs.map((r) => r.tax?.explicitOos).filter((x): x is NonNullable<typeof x> => !!x && x.rows > 0);
-  return { files: xs.length, rows: sum(xs.map((x) => x.rows)), oos: xs.filter((x) => x.chosen === 'oos').length, s: xs.filter((x) => x.chosen === 's').length };
+  return { files: xs.length, rows: sum(xs.map((x) => x.rows)), oos: xs.filter((x) => x.chosen === 'oos').length, s: xs.filter((x) => x.chosen === 's').length, pending: xs.filter((x) => !x.chosen).length };
 }
 
 export type Alert =

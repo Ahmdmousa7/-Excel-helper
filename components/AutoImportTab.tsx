@@ -28,7 +28,7 @@ import {
   PICKABLE_FIELDS, HIGH_CONFIDENCE, type ColumnMapping, type TargetField, type ProfileStore, type Reason,
 } from '../utils/core/mapping';
 import { classifyProducts, applyDecisions, type GroupKind } from '../utils/core/classify';
-import { knownVat, type VatSources } from '../utils/core/tax';
+import type { VatSources } from '../utils/core/tax';
 import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
 import OutputStep, { type BuiltOutputs } from './OutputStep';
 import UploadStep, { type AccountInfo } from './UploadStep';
@@ -342,10 +342,9 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     if (!run || !outputs) return;
     run.nameless = outputs.nameless ?? 0;
     run.skippedRows = outputs.skipped ?? 0;
-    const registered = !!outputs.explicitOos || tax.decision?.kind === 'vat' || !!knownVat(vatSources ?? {});
-    run.tax = { registered, ...(outputs.explicitOos ? { explicitOos: { rows: outputs.explicitOos.count, chosen: outputs.explicitOos.as } } : {}) };
+    // The tax (incl. an unanswered "out of scope" question) comes from phase 3: see onTaxSeen.
     saveRun(run);
-  }, [outputs, tax, vatSources]);
+  }, [outputs]);
   /** Errors while Auto Import is open: type and place only. */
   useEffect(() => {
     const note = (e: unknown) => { const run = behavior.current; if (run) { run.errors.push(errorShape(e, entered.current.phase)); saveRun(run); } };
@@ -360,6 +359,12 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     if (type === 'error' && run) { run.errors.push({ phase: entered.current.phase, where: 'log', type: 'Error' }); saveRun(run); }
     addLog(msg, type);
   }, [addLog]);
+  const onTaxSeen = useCallback((seen: { registered: boolean; oosRows: number; chosen?: 'oos' | 's' }) => {
+    const run = behavior.current;
+    if (!run) return;
+    run.tax = { registered: seen.registered, ...(seen.oosRows ? { explicitOos: { rows: seen.oosRows, ...(seen.chosen ? { chosen: seen.chosen } : {}) } } : {}) };
+    saveRun(run);
+  }, []);
   const onUploaded = (r: UploadResult, groups: readonly RejectGroup[]) => {
     const run = behavior.current;
     if (!run) return;
@@ -478,6 +483,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           initialTab={reviewTab}
           sheetPicker={<SheetPicker />}
           client={account?.client}
+          onTaxSeen={onTaxSeen}
         />
       )}
 
