@@ -167,8 +167,9 @@ export function hasInvalidIdChars(id: string): boolean {
 }
 
 /**
- * A SKU may also hold a dot or a slash (`A.123`, `12/5`): the platform accepts
- * them on a simple product — not on a variable product (see `variableSafeSku`).
+ * A SKU or a barcode may also hold a dot or a slash (`A.123`, `12/5`): the
+ * platform accepts them (the user's rule) — except in a variable product's SKU
+ * (see `variableSafeSku`).
  */
 const SKU_ALLOWED = /^[a-zA-Z0-9\-_|./\u0600-\u06FF\s]*$/;
 
@@ -488,7 +489,10 @@ export async function validateRows(
             continue;
           }
           const isSku = field.key === 'sku' || (isPack && field.key.endsWith('_sku'));
-          if (isSku ? hasInvalidSkuChars(strVal) : hasInvalidIdChars(strVal)) {
+          // A barcode with Arabic in it is still checked with the old set: `منتج/1` is
+          // words in the barcode column (it blocks), not a code with a slash.
+          const arabicBarcode = isBarcode && /[؀-ۿ]/.test(strVal);
+          if (isSku || (isBarcode && !arabicBarcode) ? hasInvalidSkuChars(strVal) : hasInvalidIdChars(strVal)) {
             const repair = repairIdentifierDetail(strVal);
             const fixed = repair?.value;
             if (opts.repairs && isBarcode && !fixed && isBarcodeText(strVal, getVal('name'))) {

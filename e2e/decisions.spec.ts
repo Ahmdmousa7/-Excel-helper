@@ -86,7 +86,7 @@ function stabilize2Workbook(): Buffer {
     ['Product Name', 'SKU', 'Barcode', 'Retail Price', 'Category'],
     ['', 'N-1', '', 5, 'Bakery'],                        // unnamed, price > 0: "منتج بدون اسم – N-1"
     ['', 'N-2', '', 0, 'Bakery'],                        // unnamed, price 0: blocks
-    ['Tea', 'D-1', '6281011411021/2', 4, 'Drinks'],      // part of the barcode cut off: asked apart
+    ['Tea', 'D-1', '6281011411021:2', 4, 'Drinks'],      // part of the barcode cut off: asked apart
     ['Milk', 'D-1', '', 6, 'Drinks'],                    // duplicate SKU
     ['عصير برتقال', 'J-1', 'عصير (كبير)', 7, 'Drinks'],  // words in the barcode column: blocks
     ['Kunafa', 'K-1', '', 30, 'Sweets by kg'],
@@ -109,8 +109,8 @@ test('unnamed products carry the SKU, cut-off codes and words in barcodes are sh
 
   await expect(page.getByTestId('issue-group-name-placeholder')).toContainText('منتج بدون اسم – N-1');
   await expect(page.getByTestId('issue-group-name-empty')).toBeVisible();
-  await expect(page.getByTestId('trimmed').first()).toContainText('/2');
-  await expect(page.getByTestId('trimmed').first().locator('mark')).toHaveText('/2');
+  await expect(page.getByTestId('trimmed').first()).toContainText(':2');
+  await expect(page.getByTestId('trimmed').first().locator('mark')).toHaveText(':2');
   await expect(page.getByTestId('issue-group-barcode-text')).toBeVisible();
   await expect(page.getByTestId('to-mapping')).toBeVisible();
 

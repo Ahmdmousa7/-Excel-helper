@@ -158,10 +158,10 @@ describe('identifiers', () => {
     expect(performance.now() - t0).toBeLessThan(500);
   });
 
-  it('a barcode that may be the client\'s own code is not removed', async () => {
+  it('a dot or slash in a barcode is accepted as it is (the platform takes them)', async () => {
     const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [['A', 'A1', 'AB/12'], ['B', 'B1', '9.5']]);
     expect(r.col('Barcode')).toEqual(['AB/12', '9.5']);
-    expect(r.rules).toEqual(['id-invalid-chars', 'id-invalid-chars']);
+    expect(r.rules).toEqual([]);
   });
 
   it('repairIdentifier only answers when the value is clear', () => {
