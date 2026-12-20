@@ -681,7 +681,7 @@ const GroupRow: React.FC<{
   const explicit = NEEDS_DECISION.has(g.rule);
   const d = decisions.rules[g.rule] ?? (explicit ? undefined : 'accept');
   const info = GENERATED_INFO.has(g.rule);
-  const waiting = g.findings.filter((f) => isPending(decisions, f.rule, f.rowIndex)).length;
+  const waiting = g.rows.filter((r) => isPending(decisions, g.rule, r)).length; // one decision per row
   const rejectedBlocks = d === 'reject' && BLOCKS_WHEN_REJECTED.has(g.rule);
   const samples = g.findings.slice(0, SAMPLE_COUNT);
   const to = lang === 'ar' ? '←' : '→';

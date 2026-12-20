@@ -105,6 +105,7 @@ export const RULES = {
   'tax-normalized': { severity: 'auto', en: 'Tax code capitalized', ar: 'رمز الضريبة صُحّح' },
   'tax-invalid': { severity: 'block', en: "Tax must be empty, 'S' or 'VATEX-SA-OOS'", ar: 'رمز الضريبة غير صحيح' },
   'category-same-name': { severity: 'block', en: 'Category levels share a name', ar: 'مستويات التصنيف بنفس الاسم' },
+  'category-promoted': { severity: 'confirm', en: 'Subcategory without a main category — moved up a level (it becomes the main category)', ar: 'تصنيف فرعي بدون رئيسي — انرفع مستوى (صار هو الرئيسي)' },
   'category-missing-parent': { severity: 'block', en: 'Subcategory without a parent', ar: 'تصنيف فرعي بدون أب' },
   'category-parent-conflict': { severity: 'block', en: 'Subcategory under two parents', ar: 'تصنيف فرعي تحت أبوين' },
   'pack-mismatch': { severity: 'block', en: 'Pack label and size must come together', ar: 'اسم الحزمة وحجمها لازم يكونوا مع بعض' },
@@ -579,6 +580,24 @@ export async function validateRows(
             act(r, cIdx, 'tax-normalized', `Capitalized Tax value`);
           }
         }
+      }
+    }
+
+    // A subcategory with no main category: each level moves up one (the user
+    // decides; rejecting it brings the missing parent back, which blocks).
+    if (opts.repairs && !getVal('category') && getVal('subcategory') && mapping.category?.length && mapping.subcategory?.length) {
+      const sub = getVal('subcategory');
+      const subSub = getVal('sub_subcategory');
+      const catC = mapping.category[0];
+      const subC = mapping.subcategory[0];
+      const subSubC = mapping.sub_subcategory?.[0];
+      row[catC] = sub;
+      act(r, catC, 'category-promoted', 'Moved Subcategory Up (Category)');
+      row[subC] = subSub;
+      act(r, subC, 'category-promoted', 'Moved Subcategory Up (Subcategory)');
+      if (subSubC !== undefined && subSub) {
+        row[subSubC] = '';
+        act(r, subSubC, 'category-promoted', 'Moved Subcategory Up (Sub-Subcategory)');
       }
     }
 

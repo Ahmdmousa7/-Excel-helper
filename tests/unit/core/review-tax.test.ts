@@ -288,6 +288,21 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     expect(finalRows(variable, h.length, { rules: { 'sku-variable-chars': 'accept' }, rows: {} }).rows[0][1]).toBe('A-12-3');
   });
 
+  it('a subcategory without a main category moves up a level, by decision; rejecting it blocks', async () => {
+    const hc = ['Name', 'SKU', 'Price', 'Cat', 'Sub', 'SubSub'];
+    const fc = { name: [0], sku: [1], retail_price: [2], category: [3], subcategory: [4], sub_subcategory: [5] };
+    const run = await runChecks({ rows: [['A', 'A1', 5, '', 'مشروبات', 'باردة'], ['B', 'B1', 5, 'حلا', 'كيك', '']], headers: hc, fields: fc });
+    const groups = groupFindings(run);
+    expect(groups.map((g) => g.rule)).toEqual(['category-promoted']);
+    expect(groups[0].rows).toEqual([0]);
+    expect(readiness(groups, 2).pending).toBe(1);
+    const kept = finalRows(run, hc.length, { rules: { 'category-promoted': 'accept' }, rows: {} }).rows[0];
+    expect(kept.slice(3)).toEqual(['مشروبات', 'باردة', '']);
+    const back = finalRows(run, hc.length, rej('category-promoted', 0)).rows[0];
+    expect(back.slice(3)).toEqual(['', 'مشروبات', 'باردة']);
+    expect(readiness(groups, 2, NO_EDITS, rej('category-promoted', 0)).block).toBe(1);
+  });
+
   it('the placeholder name carries the SKU into the output', async () => {
     const run = await runChecks({ rows: [['', 'A-17', 5]], headers: h, fields: f });
     expect(finalRows(run, h.length, { rules: { 'name-placeholder': 'accept' }, rows: {} }).rows[0][0]).toBe('منتج بدون اسم – A-17');

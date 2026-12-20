@@ -151,7 +151,7 @@ export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
  * A generated SKU is not here: it is information only (the user's rule) — see `GENERATED_INFO`.
  */
 export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
-  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing', 'sku-variable-chars',
+  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing', 'sku-variable-chars', 'category-promoted',
   'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
 ]);
 
@@ -263,13 +263,14 @@ export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>([...NEE
 /** Findings whose fix was rejected and which therefore block (see `BLOCKS_WHEN_REJECTED`). */
 export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decisions): number {
   return groups.filter((g) => BLOCKS_WHEN_REJECTED.has(g.rule))
-    .reduce((sum, g) => sum + g.findings.filter((f) => decisionFor(decisions, f.rule, f.rowIndex) === 'reject').length, 0);
+    .reduce((sum, g) => sum + g.rows.filter((r) => decisionFor(decisions, g.rule, r) === 'reject').length, 0);
 }
 
 export function readiness(groups: readonly IssueGroup[], rowCount: number, edits: ReviewEdits = NO_EDITS, decisions: Decisions = NO_DECISIONS): Readiness {
   const n = (s: Severity) => groups.filter((g) => g.severity === s).reduce((sum, g) => sum + g.findings.length, 0);
   const block = n('block') + rejectedBlocking(groups, decisions);
-  const pending = groups.reduce((sum, g) => sum + g.findings.filter((f) => isPending(decisions, f.rule, f.rowIndex)).length, 0);
+  // One decision per rule and row (a fix can touch several cells of the row).
+  const pending = groups.reduce((sum, g) => sum + g.rows.filter((r) => isPending(decisions, g.rule, r)).length, 0);
   return { rows: rowCount - edits.deleted.length, block, confirm: n('confirm'), auto: n('auto'), pending, ready: block === 0 && pending === 0 };
 }
 
