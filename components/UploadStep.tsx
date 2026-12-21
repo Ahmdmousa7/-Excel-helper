@@ -388,12 +388,23 @@ const UploadStep: React.FC<Props> = (p) => {
   const FIX_FIELDS = ['name', 'sku', 'barcode', 'category', 'retail_price', 'tax'] as const;
   const fixRows = useMemo(() => {
     if (!out) return [] as { kind: FileKind; file: OutputFile; row: number; r: Rejected }[];
+    // SKU → first row, built once per file (not a full-file search per rejected row).
+    const bySku = new Map<OutputFile, Map<string, number>>();
+    const skuIndex = (file: OutputFile) => {
+      let m = bySku.get(file);
+      if (!m) {
+        m = new Map();
+        const c = fieldColumn(file, 'sku');
+        if (c !== undefined) file.rows.forEach((x, i) => { const k = String(x[c] ?? '').trim(); if (!m!.has(k)) m!.set(k, i); });
+        bySku.set(file, m);
+      }
+      return m;
+    };
     return out.rejected.flatMap((r) => {
       if (r.kind === 'update') return [];
       const file = runPlan.find((s) => s.kind === r.kind)?.file;
       if (!file) return [];
-      const c = fieldColumn(file, 'sku');
-      let row = r.sku && c !== undefined ? file.rows.findIndex((x) => String(x[c] ?? '').trim() === r.sku) : -1;
+      let row = r.sku ? skuIndex(file).get(r.sku) ?? -1 : -1;
       if (row < 0 && r.row) row = r.row - 2; // the result counts the header row
       const known = matchRule(learning, r.message, client);
       if (known?.kind === 'builtin' && known.rule.existing) return []; // already in the account — never re-uploaded
@@ -405,8 +416,9 @@ const UploadStep: React.FC<Props> = (p) => {
   const groups = useMemo(() => (out ? groupRejections(out.rejected, learning, client) : []), [out, learning, client]);
   const LEARN_FIELDS = ['name', 'sku', 'barcode', 'category', 'subcategory', 'retail_price', 'wholesale_price', 'cost', 'qty', 'supplier', 'brand', 'unit', 'tax', 'description', 'image_urls'];
   const valuesOf = (file: OutputFile, row: number, fields: readonly string[]) => Object.fromEntries(fields.map((f) => [f, file.rows[row]?.[fieldColumn(file, f) ?? -1]]));
+  const fixRowOf = useMemo(() => new Map(fixRows.map((fr) => [fr.r, fr])), [fixRows]);
   const rowsOf = (g: RejectGroup<Rejected>): GroupRows => {
-    const mine = g.items.map((x) => fixRows.find((fr) => fr.r === x));
+    const mine = g.items.map((x) => fixRowOf.get(x));
     const file = mine.find(Boolean)?.file ?? runPlan.find((s) => s.kind === g.items[0]?.kind)?.file;
     const fields = file ? LEARN_FIELDS.filter((f) => fieldColumn(file, f) !== undefined) : [];
     const bad = new Set(mine.filter(Boolean).map((m) => m!.row));
