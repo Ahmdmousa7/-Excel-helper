@@ -33,8 +33,8 @@
 
 ## Consequences and known risks
 
-- **The link in the Zoho note is a credential.** Anyone who can read the task can log in to the merchant's account until the link expires. This is the team's current practice, carried over, not a new exposure; whether to keep it is an open decision for the maintainer.
-- **Extending backdoor access.** When access has lapsed, `adminBacklink` extends it by the days since expiry plus 30, capped at 365. A long-lapsed account therefore gets up to a year of access. A shorter fixed extension (for example 30 days) would bound it; this is an open decision for the maintainer.
+- **The link in the Zoho note is a credential.** Anyone who can read the task can log in to the merchant's account until the link expires. Kept deliberately (maintainer's decision, 2026-12-21): it is the team's existing practice, and the next person on the task reuses the link instead of creating another.
+- **Extending backdoor access: 30 days from today** (maintainer's decision, 2026-12-21). The admin API counts `extensionDays` from the *old* expiry date (noted in the userscript 4.28), so `adminBacklink` asks for the days since expiry plus 30, capped at 365 per call; an account expired over a year ago is extended again until access is open. Either way access ends 30 days from today, never a year. A literal 30 would leave a long-lapsed account still closed. Covered by `platform-run.test.ts`.
 - Broad host permissions (`*.amazonaws.com`) are needed because the platform returns a pre-signed upload URL whose host is not fixed. Reviewers should treat any new host as a decision, not a detail.
 - Real runs on a client's account need the maintainer's explicit go-ahead; tests use made-up accounts and links only (`owner@demo.test`).
 

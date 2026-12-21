@@ -128,6 +128,9 @@ export async function adminBacklink(email: string, adminToken: string, fetchImpl
     if (/not found/i.test(cfg.message ?? '')) throw new PlatformError('admin: account not found');
     if (cfg.isAccessible) break;
     if (i === 3) throw new PlatformError('admin: backdoor access could not be extended');
+    // The platform counts the extension from the OLD expiry date (userscript 4.28), so
+    // "days since expiry + 30" reopens access for 30 days from today — the user's rule
+    // (ADR-0009). Over a year expired, the loop extends again until access is open.
     const expired = cfg.accessExpiryDate ? Math.max(0, Math.ceil((Date.now() - Date.parse(cfg.accessExpiryDate)) / 86_400_000)) : 0;
     await call('POST', `/backlink/${e}/extend`, { extensionDays: Math.min(365, expired + 30) });
   }

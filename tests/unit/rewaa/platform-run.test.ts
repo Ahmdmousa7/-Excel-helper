@@ -109,6 +109,24 @@ describe('admin backlink', () => {
     expect(await adminBacklink('owner@demo.test', 'admin-tok', f)).toBe(LINK);
     expect(calls.some((c) => c.includes('/extend'))).toBe(true);
   });
+
+  it('reopens access for 30 days from today, however long ago it expired (the extension counts from the old date)', async () => {
+    const DAY = 86_400_000;
+    for (const ago of [5, 240, 400]) {
+      let expiry = Date.now() - ago * DAY;
+      const f = (async (u: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(u);
+        if (url.includes('/accounts?')) return new Response(JSON.stringify({ data: [{ email: 'owner@demo.test' }] }));
+        if (url.endsWith('/config')) return new Response(JSON.stringify({ isAccessible: expiry > Date.now(), accessExpiryDate: new Date(expiry).toISOString() }));
+        if (url.endsWith('/extend')) { expiry += JSON.parse(String(init?.body)).extensionDays * DAY; return new Response('{}'); }
+        return new Response(JSON.stringify({ link: LINK }));
+      }) as typeof fetch;
+      await adminBacklink('owner@demo.test', 'admin-tok', f);
+      const days = (expiry - Date.now()) / DAY;
+      expect(days).toBeGreaterThan(29);
+      expect(days).toBeLessThanOrEqual(31);
+    }
+  });
 });
 
 describe('runUpload', () => {
