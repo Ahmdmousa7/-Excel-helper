@@ -1,69 +1,78 @@
 {
-  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
+  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 0,
+    "info": 2,
     "low": 3,
-    "medium": 3
+    "medium": 2
   },
   "findings": [
     {
       "category": "accessibility",
-      "detail": "This is the confirmation gate in front of the real upload — including the delete-all path. It declares `role=\"dialog\" aria-modal=\"true\"` but never moves focus into itself, never restores focus on close, has no Escape handler, and does not keep Tab inside. A keyboard or screen-reader user who opens it stays focused on the \"Start upload\" button behind it; `aria-modal=\"true\"` tells assistive tech the rest of the page is inert, so the user is told they are in a dialog while their focus and their reading cursor are outside it, with no way to dismiss it except finding the Cancel button by tabbing through the page. The same PR gets this right at components/AutoImportTab.tsx:448 (Escape, Tab cycling, `autoFocus` on Cancel), so the pattern is already in the codebase.",
-      "file": "components/UploadStep.tsx",
-      "line": 735,
+      "detail": "On the failing submit, `input.current?.focus()` runs synchronously before React re-renders, so focus lands on the PIN input; the very next render sets `disabled={!!wait}` on it, and the browser blurs a disabled element, leaving `document.activeElement === document.body`. The Tab guard in the keydown effect only calls `preventDefault()` when `document.activeElement` is the first or last item in the form, so from `body` it does nothing and Tab moves into the page behind the dialog. A keyboard or screen-reader user who hits the 5-try lockout is dropped out of an `aria-modal=\"true\"` dialog they cannot see a way back into, and the sidebar behind it is still reachable. Escalates to high if the lockout were reachable without five deliberate wrong entries.",
+      "file": "components/BetaLockDialog.tsx",
+      "line": 75,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "Upload confirm dialog has role=dialog but no Escape, focus move or focus trap"
+      "summary": "Focus escapes the modal after the fifth wrong PIN"
     },
     {
-      "category": "code-smell",
-      "detail": "`created` is derived from `sent` (only set after a successful `importFile`), but `simple`, `variableRows`, `variableProducts` and `composite` are derived from `rowCount(fileOf(kind))` — the planned file, regardless of whether that step ran. When a step fails mid-run (line 137 `fail()` sets outcome='error', later steps get 'skip'), any file *after* the failure still contributes its full row count to the breakdown. Concretely: simple imports 400 rows successfully, then `variable` throws on a platform 500. `fileRows` = 400, so `products` is built; `created` = 400 (correct) but `variableRows` = the full planned variable row count and `variableProducts` the full distinct-name count — rows that were never sent. Those numbers go straight into the summary JPEG tiles (services/summaryImage.ts:139) and the Zoho note that gets posted to the client's task, so the note overstates the upload. `verify` does not catch it, because `expected` is also computed from `fileRows`. tests/unit/rewaa/platform-run.test.ts:161 only covers the all-succeed path and :223 only asserts the outcome, so nothing fails today.",
-      "file": "services/rewaa/runUpload.ts",
-      "line": 196,
+      "category": "accessibility",
+      "detail": "The error container is permanently `role=\"alert\"` (an assertive live region) and, during a lockout, its text is `t.wait(Math.ceil(wait / 1000))` — which changes every second because the interval effect calls `setNow(Date.now())` at 1 Hz. An assertive region interrupts the screen reader on every change, so the user is cut off ~60 times in a row and cannot hear anything else, including the Cancel button they would use to leave. This is the same path as the finding above, so the two compound.",
+      "file": "components/BetaLockDialog.tsx",
+      "line": 102,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "Per-kind product counts come from the plan, not from what was actually sent"
+      "summary": "role=\"alert\" countdown re-announces once per second for 60s"
     },
     {
-      "category": "performance",
-      "detail": "`Math.max(10, ...s.rows.map(...))` spreads one argument per row into a function call. Argument-count limits are engine-bound (tens of thousands in V8), so a large sheet throws `RangeError: Maximum call stack size exceeded` instead of producing a file. The only caller is the phase-6 recipe report (components/RecipeStep.tsx:281, `sheetsWorkbook(recipeReport(...))`), whose `lines` sheet holds one row per product-ingredient pair — a few thousand manufactured products with ten ingredients each clears the limit. The user clicks download and gets nothing but an exception; the per-column width is cosmetic, so the crash costs the whole report for a formatting detail.",
-      "file": "services/outputWorkbook.ts",
-      "line": 23,
-      "severity": "medium",
-      "suggested_fix": null,
-      "summary": "Spread of an unbounded row array into Math.max can throw RangeError"
-    },
-    {
-      "category": "performance",
-      "detail": "`(product?.rows ?? []).filter(r => String(r[col] ?? '').trim() === '').length` runs inside `REQUIRED.map(...)` in the render body with no memoisation, so four full passes over the sheet happen on every render of the mapping step. The mapping table above it re-renders on every `<select>` change (line 653 → `changeMapping` → several `setState` calls), so a 40,000-row sheet pays ~160k string conversions per dropdown change. That is tens of milliseconds of jank per interaction on exactly the input sizes this app is built for, and it grows with the sheet rather than with the UI. components/OutputStep.tsx:416-418 has the same shape in its preview tab, though it re-renders far less often.",
-      "file": "components/AutoImportTab.tsx",
-      "line": 690,
+      "category": "accessibility",
+      "detail": "The real `<input>` is `absolute inset-0 opacity-0` and the six boxes are `aria-hidden` decoration whose border only turns indigo for positions already filled (`i < pin.length`). With an empty PIN, a sighted keyboard user who Tabs back to the field gets no indication at all that it is focused — the same outcome the handbook's `outline: none` rule guards against. Impact is limited because the dialog auto-focuses the input on mount, so the common path is unaffected.",
+      "file": "components/BetaLockDialog.tsx",
+      "line": 93,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "Required-field check rescans every product row on every render"
+      "summary": "Transparent PIN input has no visible focus indicator"
     },
     {
-      "category": "technical-debt",
-      "detail": "`eslint-disable … react-hooks/exhaustive-deps` is added without an explanatory comment at UploadStep.tsx:237, :246, :358, :467, RecipeStep.tsx:190, :211 and ReviewStep.tsx:273. Every other suppression in this diff carries one (AutoImportTab.tsx:266, OutputStep.tsx:197, :252, ReviewStep.tsx:200, :230), so the omission reads as an oversight rather than a decision. The one at :358 is load-bearing, not cosmetic: the `attachments` memo reads `p.lang`, `p.outputs`, `taskNo` and `accountLabel` but lists only `[out, aiLine, matches, choices]`, so switching the UI language after a run leaves the rejected-rows and nameless sheets built with the previous language's headers and sheet name, and later `p.outputs.namelessRows` changes are ignored — all of which ship to the client as Zoho attachments.",
-      "file": "components/UploadStep.tsx",
-      "line": 358,
+      "category": "react",
+      "detail": "`submit` awaits `checkPin(pin)` (210,000 PBKDF2 iterations — tens of milliseconds) and then calls `setBusy(false)` / `onUnlocked()` with no cancellation guard. If the user presses Escape or clicks the backdrop during that window with a correct PIN, `onCancel()` sets `betaPending` to null and unmounts the dialog, but the pending promise still runs `rememberUnlock(remember); onUnlocked();`. `onUnlocked` was created in a render where `betaPending` was the tool id, so `setActiveTab(betaPending)` navigates to the beta tool the user just cancelled out of — and persists the unlock. Narrow window, but the handbook's rule 3 (no state updates after unmount) covers exactly this shape.",
+      "file": "components/BetaLockDialog.tsx",
+      "line": 70,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "Seven exhaustive-deps suppressions added with no stated reason"
+      "summary": "submit() resolves after unmount and can open the tab the user cancelled"
     },
     {
-      "category": "typescript",
-      "detail": "`usedRange(worksheet: any)` (line 104) and `sheetFirstRow(workbook: any, …)` (line 132) are newly exported API with bare `any` and no justification comment. These are not opaque values — SheetJS ships `XLSX.WorkSheet` and `XLSX.WorkBook`, and `usedRange` already relies on the real shape (`worksheet['!ref']`, `cell.t`, `cell.v`, `cell.f`, `worksheet['!data']`). With `any` the compiler cannot catch a typo in any of those keys, and `usedRange` returning a wrong range silently truncates the rows every downstream phase reads. The existing `getSheetData(workbook: any, …)` on line 139 is pre-existing and out of scope, but new exports should not extend the pattern.",
-      "file": "services/excelService.ts",
-      "line": 104,
+      "category": "testing",
+      "detail": "The test is titled \"a wrong PIN, Escape and Cancel keep them closed\" but the body only presses Escape (line 37) — the Cancel button is never clicked. Cancel is a distinct code path (`onClick={onCancel}` on a `type=\"button\"` inside a `<form>`; a regression that changed it to `type=\"submit\"` would submit the form instead of closing and this suite would stay green). A test name that overstates coverage is the kind of thing a future reader trusts without rechecking.",
+      "file": "e2e/beta-lock.spec.ts",
+      "line": 16,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "New exported helpers take `any` for the SheetJS worksheet/workbook"
+      "summary": "Test name claims Cancel is covered; only Escape is exercised"
+    },
+    {
+      "category": "architecture",
+      "detail": "The PR picks a PIN scheme (PBKDF2-SHA256 / 210k / 32 bytes), a build-time hash-injection mechanism (scripts/set-beta-pin.mjs writing a tracked source file), and a persistence model (hash-as-token in localStorage vs sessionStorage). The repo already records decisions under docs/decisions/AgDR-NNNN-*.md. I am not requesting changes: it adds no dependency, introduces no new top-level directory or framework, is reversible inside this PR, and protects nothing privileged — so it sits under the material threshold and the checklist says not to flag it. Noting it only because the choices are the kind a future reader will want the reasoning for, and commit 780a6ff already contains most of that prose.",
+      "file": "utils/core/betaLock.ts",
+      "line": 1,
+      "severity": "info",
+      "suggested_fix": null,
+      "summary": "No AgDR recorded for the gate design; below the material threshold"
+    },
+    {
+      "category": "security",
+      "detail": "Recording the verification rather than asking for a change. The salt, iteration count and hash all ship in the bundle and the unlock marker stored in localStorage is that same public hash, so the gate is bypassable by anyone with devtools, and a 6-digit keyspace against 210k-iteration PBKDF2 is recoverable offline on commodity GPU hardware. The security-baseline handbook's rule 3 (authorization is server-side) is not violated here: the file header states the limitation explicitly, nothing behind the lock holds credentials, and the one privileged path behind tool 40 (product upload via services/rewaa/platform.ts) is still gated by the user's own authenticated Rewaa session on the server — the PIN is not what authorizes it. No finding requested.",
+      "file": "utils/core/betaLock.ts",
+      "line": 2,
+      "severity": "info",
+      "suggested_fix": null,
+      "summary": "Client-side PIN is bypassable and offline-brute-forceable — correctly scoped"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 6
+  "total": 7
 }

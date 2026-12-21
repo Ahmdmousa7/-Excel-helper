@@ -1,18 +1,18 @@
 {
-  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
+  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
   "available": true,
-  "files_reviewed": 60,
+  "files_reviewed": 13,
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 0,
+    "info": 2,
     "low": 3,
-    "medium": 3
+    "medium": 2
   },
-  "findings_total": 6,
+  "findings_total": 7,
   "gate": "high",
   "model": "claude-opus-5",
   "schema": "apexyard.evidence.review/1",
-  "summary": "A large revamp that adds the Rewaa Helper Chrome extension (MV3 manifest + background worker), a five-phase Auto Import flow (new Upload/Review/Output/Recipe steps), the Zoho/platform/Cognito service layer under services/rewaa/, a learning + behavior-log subsystem with localStorage stores, and a substantial unit/e2e test suite. Security posture is sound: no secrets in the diff, tokens are memory-only, the backdoor link's email is checked against the task's, dry run is the default, and the material decisions (extension packaging, magic-link login, the broad *.amazonaws.com host permission, the 30-day backdoor extension) are all recorded in ADR-0009 — no AgDR gap. Six findings, none blocking: one real reporting bug in runUpload's per-kind counts after a mid-run step failure, a spread-over-unbounded-array crash risk in the phase-6 report writer, an incomplete confirm dialog for keyboard users, and three minor debt/perf/typing items. 19 further changed files (mostly utils/core/*.ts and vite.config.ts) were omitted from the review scope and are not assessed here.",
+  "summary": "Adds a 6-digit PIN 'beta lock' in front of three Rewaa Helper tools (Auto Import 40, What the tool learned 41, Behavior monitor 42): a PBKDF2-SHA256 hash shipped in utils/core/betaLockConfig.ts, a set-beta-pin script that writes only the hash, a modal PIN dialog, sidebar lock affordances, a relock button, and unit + e2e coverage. The design is honest about being a curtain rather than access control, layering is clean (components → services → utils), and the gate is enforced at both navigation (openTab) and render (activeTabObj) so a locked tool cannot be reached by setting the tab directly. No blocking-handbook violations and no high/critical defects. The findings are two real keyboard/screen-reader defects in the PIN dialog's lockout path plus smaller nits.",
   "verdict": "comment"
 }

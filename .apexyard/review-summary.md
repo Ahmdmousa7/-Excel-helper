@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320` |
-| Reviewed scope | `f2480139a713ac42531ba4d015de4951e899d4f2...HEAD` |
-| Reviewed at commit | `b4aa1d3fbdf5` |
+| Attestation id | `sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922` |
+| Reviewed scope | `2084fa9b7644680c768a2068674c8fc9f0355177...HEAD` |
+| Reviewed at commit | `863a1c8b6031` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **COMMENT** |
-| Files reviewed | 80 |
+| Files reviewed | 13 |
 
 ## What this is, and what it is not
 
@@ -29,20 +29,20 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 |---|---:|
 | critical | 0 |
 | high | 0 |
-| medium | 3 |
+| medium | 2 |
 | low | 3 |
-| info | 0 |
+| info | 2 |
 
-A large revamp that adds the Rewaa Helper Chrome extension (MV3 manifest + background worker), a five-phase Auto Import flow (new Upload/Review/Output/Recipe steps), the Zoho/platform/Cognito service layer under services/rewaa/, a learning + behavior-log subsystem with localStorage stores, and a substantial unit/e2e test suite. Security posture is sound: no secrets in the diff, tokens are memory-only, the backdoor link's email is checked against the task's, dry run is the default, and the material decisions (extension packaging, magic-link login, the broad *.amazonaws.com host permission, the 30-day backdoor extension) are all recorded in ADR-0009 — no AgDR gap. Six findings, none blocking: one real reporting bug in runUpload's per-kind counts after a mid-run step failure, a spread-over-unbounded-array crash risk in the phase-6 report writer, an incomplete confirm dialog for keyboard users, and three minor debt/perf/typing items. 19 further changed files (mostly utils/core/*.ts and vite.config.ts) were omitted from the review scope and are not assessed here.
+Adds a 6-digit PIN 'beta lock' in front of three Rewaa Helper tools (Auto Import 40, What the tool learned 41, Behavior monitor 42): a PBKDF2-SHA256 hash shipped in utils/core/betaLockConfig.ts, a set-beta-pin script that writes only the hash, a modal PIN dialog, sidebar lock affordances, a relock button, and unit + e2e coverage. The design is honest about being a curtain rather than access control, layering is clean (components → services → utils), and the gate is enforced at both navigation (openTab) and render (activeTabObj) so a locked tool cannot be reached by setting the tab directly. No blocking-handbook violations and no high/critical defects. The findings are two real keyboard/screen-reader defects in the PIN dialog's lockout path plus smaller nits.
 
 ## Quality gates
 
 | Gate | Result | Detail |
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
-| ESLint | pass | 0 error(s), 566 warning(s) |
-| Vitest | pass | 1482/1482 passed, lines 99.17% |
-| Playwright | pass | 215/216 passed |
+| ESLint | pass | 0 error(s), 567 warning(s) |
+| Vitest | pass | 1487/1487 passed, lines 99.17% |
+| Playwright | **FAIL** | 217/220 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
 | Accessibility | pass | 21 violation node(s) |
@@ -52,7 +52,7 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 222 source files, 58168 lines
+- 228 source files, 58555 lines
 - Layering violations: **0**
 - Files over 800 lines: **12**
 - Probable duplicate implementations: **1**
