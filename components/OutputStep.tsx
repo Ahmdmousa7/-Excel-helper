@@ -377,7 +377,7 @@ const OutputStep: React.FC<Props> = (p) => {
                   const on = main || pickedBranches.includes(b);
                   return (
                     <tr key={b} className="border-t border-slate-100">
-                      <td className="p-2"><input type="checkbox" checked={on} disabled={main}
+                      <td className="p-2"><input type="checkbox" aria-label={b} checked={on} disabled={main}
                         onChange={(e) => setPickedBranches((prev) => (e.target.checked ? [...prev, b] : prev.filter((x) => x !== b)))} /></td>
                       <td className="p-2 font-semibold">{main ? <>{t.mainBranch} <Chip>{b}</Chip></> : b}</td>
                       <td className="p-2 text-xs text-slate-600" dir="ltr" style={{ textAlign: p.lang === 'ar' ? 'right' : 'left' }}>{on ? `${b} Quantity` : '—'}</td>
@@ -392,7 +392,7 @@ const OutputStep: React.FC<Props> = (p) => {
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <h3 className="font-semibold mb-2">{t.names}</h3>
             <div className="flex items-center gap-2 flex-wrap">
-              <input value={baseName} onChange={(e) => setBaseName(e.target.value)} data-testid="base-name" className="border border-slate-200 rounded-md px-2 py-1.5 w-56" />
+              <input value={baseName} onChange={(e) => setBaseName(e.target.value)} aria-label={t.names} data-testid="base-name" className="border border-slate-200 rounded-md px-2 py-1.5 w-56" />
               <span className="text-slate-400">←</span>
               {files.map((f) => <Chip key={f.kind}>{f.fileName}</Chip>)}
             </div>

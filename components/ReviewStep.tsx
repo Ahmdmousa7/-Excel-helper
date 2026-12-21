@@ -534,7 +534,7 @@ const ReviewStep: React.FC<Props> = (p) => {
                             {severity !== 'block' && <td className="p-2 font-mono text-xs text-slate-500">{show(run.input[r]?.[c])}</td>}
                             <td className="p-2">
                               {editable && !isDeleted ? (
-                                <input key={`${r}:${c}:${shown}`} defaultValue={shown} placeholder={t.typeHere} data-testid={`edit-${r}-${c}`}
+                                <input key={`${r}:${c}:${shown}`} defaultValue={shown} placeholder={t.typeHere} aria-label={`${p.headers[c] ?? ''} — ${t.row} ${excelRow(r)}`} data-testid={`edit-${r}-${c}`}
                                   className="border border-slate-200 rounded-md px-2 py-1 w-full min-w-[140px] bg-white"
                                   onBlur={(e) => editCell(rule, r, c, e.target.value.trim(), shown)}
                                   onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
@@ -611,7 +611,7 @@ const ReviewStep: React.FC<Props> = (p) => {
                   <Choice on={p.tax.decision?.kind === 'ask'} onPick={() => p.onTax({ ...p.tax, decision: { kind: 'ask' } })} title={t.ask} hint={t.askHint} id="ask" />
                   <Choice on={p.tax.decision?.kind === 'vat'} onPick={() => p.onTax({ ...p.tax, decision: { kind: 'vat', number: p.tax.typed } })} title={t.vat} id="vat"
                     hint={<>
-                      <input value={p.tax.typed} placeholder="3xxxxxxxxxxxxx3" inputMode="numeric" data-testid="vat-input"
+                      <input value={p.tax.typed} placeholder="3xxxxxxxxxxxxx3" inputMode="numeric" aria-label={t.vat} data-testid="vat-input"
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => p.onTax({ ...p.tax, typed: e.target.value, decision: { kind: 'vat', number: e.target.value } })}
                         className="border border-slate-200 rounded-md px-2 py-1 w-full my-1 bg-white font-mono" />

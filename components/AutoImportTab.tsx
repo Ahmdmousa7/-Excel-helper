@@ -428,7 +428,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const SheetPicker = () => included.length > 1 ? (
     <div className="flex items-center gap-2 text-sm">
       <span className="text-slate-500">{t.sheet}:</span>
-      <select className="border border-slate-200 rounded-md px-2 py-1" value={activeSheet} onChange={(e) => setActiveSheet(Number(e.target.value))} data-testid="sheet-picker">
+      <select aria-label={t.sheet} className="border border-slate-200 rounded-md px-2 py-1" value={activeSheet} onChange={(e) => setActiveSheet(Number(e.target.value))} data-testid="sheet-picker">
         {included.map(({ s, i }) => <option key={i} value={i}>{s.name}</option>)}
       </select>
     </div>
@@ -587,7 +587,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                 className={`bg-white rounded-xl border p-4 ${s.included ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200 opacity-60'}`}>
                 <div className="flex justify-between items-center">
                   <b className="truncate" title={s.name}>{s.name}</b>
-                  <input type="checkbox" checked={s.included} onChange={(e) => updateSheet(i, { included: e.target.checked })} />
+                  <input type="checkbox" aria-label={s.name} checked={s.included} onChange={(e) => updateSheet(i, { included: e.target.checked })} />
                 </div>
                 <div className="my-2">
                   <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${s.source.source === 'not-products' ? 'bg-slate-100 text-slate-600' : 'bg-indigo-50 text-indigo-700'}`} data-testid={`sheet-source-${i}`}>
@@ -650,7 +650,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                         <td className="p-2 font-semibold whitespace-pre-line max-w-[200px]">{m.header || <i className="text-slate-400">({m.index + 1})</i>}</td>
                         <td className="p-2 text-xs text-slate-500 max-w-[220px] truncate" title={m.profile.samples.join(' · ')}>{m.profile.samples.join(' · ') || '—'}</td>
                         <td className="p-2">
-                          <select className="border border-slate-200 rounded-md px-2 py-1 max-w-[220px]" value={m.field ?? ''} data-testid={`map-select-${m.index}`}
+                          <select aria-label={`${t.field}: ${m.header || m.index + 1}`} className="border border-slate-200 rounded-md px-2 py-1 max-w-[220px]" value={m.field ?? ''} data-testid={`map-select-${m.index}`}
                             onChange={(e) => {
                               const field = (e.target.value || null) as TargetField | null;
                               // Phase 7: the tool remembers this column name for the next files.
@@ -751,7 +751,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                       <b>{g.rows.map(rowName).join(' · ')}</b>
                       <div className="flex items-center gap-2 text-sm">
                         <span className="text-slate-600">{g.uncertain!.reason}</span>
-                        <select className="border border-slate-200 rounded-md px-2 py-1 bg-white" value={decisions.get(key) ?? g.uncertain!.choices[0]}
+                        <select aria-label={t.decide} className="border border-slate-200 rounded-md px-2 py-1 bg-white" value={decisions.get(key) ?? g.uncertain!.choices[0]}
                           onChange={(e) => { setDecisions((prev) => new Map(prev).set(key, e.target.value as GroupKind)); setOutputs(null); }}>
                           {g.uncertain!.choices.map((k) => <option key={k} value={k}>{t.kinds[k]}</option>)}
                         </select>

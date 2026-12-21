@@ -121,7 +121,8 @@ export async function runUpload(input: RunInput): Promise<RunOutput> {
         });
         const r = await api.bulkUpdate(products);
         updated = r.ok;
-        for (const e of r.errors) rejected.push({ kind: 'update', message: e.error, sku: plan.updates.find((m) => String(m.accountId) === String(e.productVariantId))?.sku });
+        const skuOf = new Map(plan.updates.map((m) => [String(m.accountId), m.sku]));
+        for (const e of r.errors) rejected.push({ kind: 'update', message: e.error, sku: skuOf.get(String(e.productVariantId)) });
         onEvent({ step: 'update', state: r.errors.length ? 'warn' : 'done', done: r.ok, total: products.length, rejected: r.errors.length });
         if (r.errors.length) raise('flag');
       } else if (s.file) {

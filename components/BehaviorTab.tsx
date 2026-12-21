@@ -28,6 +28,7 @@ const T = {
   ar: {
     title: 'مراقبة سلوك الأداة',
     sub: 'تتسجّل كل مرة تفتح ملف في الاستيراد التلقائي، سواء رفعت فعلاً أو جرّبت بدون رفع.',
+    rangeLabel: 'الفترة',
     range: { 7: 'آخر 7 أيام', 30: 'آخر 30 يوم', 90: 'آخر 90 يوم', all: 'الكل' } as Record<string, string>,
     exp: 'تصدير السجل', clear: 'مسح', clearAsk: 'تمسح السجل كامل؟ ما يرجع.', on: 'التسجيل شغّال', off: 'التسجيل موقوف',
     kRuns: 'مرات التشغيل', kRunsSub: (d: number, u: number) => `${fmt(d)} تجربة · ${fmt(u)} رفع`,
@@ -63,6 +64,7 @@ const T = {
   en: {
     title: 'Behavior monitor',
     sub: 'Recorded each time a file is opened in Auto Import, whether it was really uploaded or only tried.',
+    rangeLabel: 'Period',
     range: { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', all: 'All' } as Record<string, string>,
     exp: 'Export log', clear: 'Clear', clearAsk: 'Clear the whole log? This cannot be undone.', on: 'Recording on', off: 'Recording off',
     kRuns: 'Runs', kRunsSub: (d: number, u: number) => `${fmt(d)} tries · ${fmt(u)} uploads`,
@@ -139,7 +141,7 @@ const BehaviorTab: React.FC<Props> = ({ language = 'en', addLog }) => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={store.enabled} onChange={toggle} data-testid="behavior-enabled" /> {store.enabled ? t.on : t.off}</label>
-          <select value={range} onChange={(e) => setRange(e.target.value as typeof range)} className="border border-slate-200 rounded-lg px-2 py-2 text-sm" data-testid="behavior-range">
+          <select aria-label={t.rangeLabel} value={range} onChange={(e) => setRange(e.target.value as typeof range)} className="border border-slate-200 rounded-lg px-2 py-2 text-sm" data-testid="behavior-range">
             {(['7', '30', '90', 'all'] as const).map((k) => <option key={k} value={k}>{t.range[k]}</option>)}
           </select>
           <button onClick={doExport} className="border border-slate-200 bg-white px-3 py-2 rounded-lg text-sm flex items-center gap-1" data-testid="behavior-export"><Download size={14} /> {t.exp}</button>

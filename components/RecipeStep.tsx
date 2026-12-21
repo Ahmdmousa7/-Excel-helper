@@ -375,7 +375,7 @@ const RecipeStep: React.FC<Props> = (p) => {
                         <span dir="ltr" className="font-mono">{i.sku}{i.ing ? ` · ${i.ing}` : ''}</span>
                         {i.code === 'negative-margin' && <span>({money(i.cost)} &gt; {money(i.price)})</span>}
                         {i.code === 'no-qty' && i.index !== undefined && (
-                          <input type="number" min={0} step="any" placeholder={t.fixQty} className="w-24 border border-slate-200 rounded px-1 py-0.5" data-testid={`fix-qty-${i.sku}-${i.index}`}
+                          <input type="number" min={0} step="any" placeholder={t.fixQty} aria-label={`${t.fixQty} — ${i.sku}`} className="w-24 border border-slate-200 rounded px-1 py-0.5" data-testid={`fix-qty-${i.sku}-${i.index}`}
                             onChange={(e) => { const v = Number(e.target.value); setFixes((f) => { const qty = { ...f.qty }; if (v > 0) qty[`${i.sku}#${i.index}`] = v; else delete qty[`${i.sku}#${i.index}`]; return { ...f, qty }; }); }} />
                         )}
                       </span>
@@ -465,7 +465,7 @@ const RecipeStep: React.FC<Props> = (p) => {
                     <button onClick={() => void setPlatformClientId(clientId).then(() => { setNeedClientId(false); void connect(); })} className="border border-slate-200 rounded-md px-3 py-1 text-sm">{t.save}</button>
                   </div>
                 )}
-                {connErr && !needClientId && <div className="text-sm text-red-700 mt-2" data-testid="rconn-error">{connErr}</div>}
+                {connErr && !needClientId && <div role="alert" className="text-sm text-red-700 mt-2" data-testid="rconn-error">{connErr}</div>}
                 <button onClick={() => void connect()} disabled={busy || !tabInfo} data-testid="recipe-connect" className="mt-3 bg-indigo-600 disabled:opacity-50 text-white text-sm font-semibold px-3 py-1.5 rounded-lg">{conn ? t.reconnect : t.connect}</button>
               </div>
 
@@ -513,7 +513,7 @@ const RecipeStep: React.FC<Props> = (p) => {
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={dry} onChange={(e) => setDry(e.target.checked)} disabled={busy} data-testid="recipe-dry" /> {t.dry}</label>
                 <label className="flex items-center gap-2 text-sm flex-wrap">
                   <input type="checkbox" checked={useFirst} onChange={(e) => setUseFirst(e.target.checked)} disabled={busy} data-testid="recipe-first" /> {t.firstN}
-                  <input type="number" min={1} value={firstN} onChange={(e) => setFirstN(Math.max(1, Number(e.target.value) || 1))} disabled={busy || !useFirst} className="w-16 border border-slate-200 rounded px-1 py-0.5" data-testid="recipe-first-n" /> {t.firstNEnd}
+                  <input type="number" min={1} aria-label={t.firstN} value={firstN} onChange={(e) => setFirstN(Math.max(1, Number(e.target.value) || 1))} disabled={busy || !useFirst} className="w-16 border border-slate-200 rounded px-1 py-0.5" data-testid="recipe-first-n" /> {t.firstNEnd}
                 </label>
                 {blockers.length > 0 && <div className="text-sm text-red-700" data-testid="recipe-blockers">⛔ {blockers.map((b) => t.blocked[b]).join(' · ')}</div>}
                 <button onClick={() => void start()} disabled={busy || blockers.length > 0} data-testid="recipe-start" className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg">{dry ? t.startDry : t.start}</button>
@@ -593,7 +593,7 @@ const RecipeStep: React.FC<Props> = (p) => {
 
               <div className={card} data-testid="recipe-note">
                 <h3 className="font-semibold mb-2">{t.note}</h3>
-                <textarea value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={9} className="w-full border border-slate-200 rounded-lg p-2 text-sm" data-testid="recipe-note-text" dir="rtl" />
+                <textarea aria-label={t.note} value={noteText} onChange={(e) => setNoteText(e.target.value)} rows={9} className="w-full border border-slate-200 rounded-lg p-2 text-sm" data-testid="recipe-note-text" dir="rtl" />
                 <div className="flex items-center gap-3 mt-2 flex-wrap">
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={flag} onChange={(e) => setFlag(e.target.checked)} /> {t.flag}</label>
                   <span className="flex-1" />

@@ -195,6 +195,9 @@ const card = 'bg-white rounded-xl border border-slate-200 p-4';
 const pill = (tone: string) => `inline-block px-2 py-0.5 rounded-full text-xs font-semibold ${tone}`;
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toLocaleString('en-US'));
 
+/** The fix table shows this many rejected rows at a time. */
+const FIX_PAGE = 100;
+
 const UploadStep: React.FC<Props> = (p) => {
   const t = T[p.lang];
   const ext = isExtension();
@@ -223,6 +226,8 @@ const UploadStep: React.FC<Props> = (p) => {
   const [posted, setPosted] = useState(false);
   const [mention, setMention] = useState('');
   const [fixing, setFixing] = useState<Record<string, Record<number, string>> | null>(null);
+  /** Rows shown in the fix table: 100 at a time (thousands of inputs would freeze the page). */
+  const [fixShown, setFixShown] = useState(FIX_PAGE);
   /** Phase 7: rows the re-upload leaves out (a "skip" rule), and the learned rules that filled cells. */
   const [skipRows, setSkipRows] = useState<Set<string>>(new Set());
   const [filled, setFilled] = useState<{ cells: Set<string>; byRule: Record<string, number> }>({ cells: new Set(), byRule: {} });
@@ -494,7 +499,7 @@ const UploadStep: React.FC<Props> = (p) => {
         still.push(...r.rejected.map((x) => ({ ...x, kind })));
         // The rows of this kind that were not re-uploaded are still rejected.
         // (Skipped rows count as not re-uploaded.)
-        still.push(...out.rejected.filter((x) => x.kind === kind && !fixRows.some((fr) => fr.r === x && !skipRows.has(`${fr.kind}:${fr.row}`))));
+        still.push(...out.rejected.filter((x) => { const fr = fixRowOf.get(x); return x.kind === kind && !(fr && !skipRows.has(`${fr.kind}:${fr.row}`)); }));
         createdBy[kind] = f.rows.length - r.rejected.length;
         created += createdBy[kind] ?? 0;
         // Fixed rows that went up still without a name join the nameless list.
@@ -589,7 +594,7 @@ const UploadStep: React.FC<Props> = (p) => {
               {tasks.length === 0 ? <div className="text-sm text-slate-500">{t.noTasks} {t.pickTask}</div> : (
                 <>
                   {tasks.length > 1 && (
-                    <select className="border border-slate-200 rounded-md px-2 py-1 text-sm mb-2 w-full" value={taskTab ?? ''} onChange={(e) => setTaskTab(Number(e.target.value))} data-testid="task-picker">
+                    <select aria-label={t.zohoTask} className="border border-slate-200 rounded-md px-2 py-1 text-sm mb-2 w-full" value={taskTab ?? ''} onChange={(e) => setTaskTab(Number(e.target.value))} data-testid="task-picker">
                       {tasks.map((x) => <option key={x.tabId} value={x.tabId}>{x.title || x.recordId}</option>)}
                     </select>
                   )}
@@ -817,7 +822,7 @@ const UploadStep: React.FC<Props> = (p) => {
                   )}
                   <div className="overflow-x-auto"><table className="text-sm">
                     <thead><tr className="text-slate-500">{fixFields.map((f) => <th key={f} className="text-start p-1">{f}</th>)}<th /></tr></thead>
-                    <tbody>{fixRows.map((fr) => {
+                    <tbody>{fixRows.slice(0, fixShown).map((fr) => {
                       const key = `${fr.kind}:${fr.row}`;
                       const skipped = skipRows.has(key);
                       return (
@@ -837,6 +842,10 @@ const UploadStep: React.FC<Props> = (p) => {
                       );
                     })}</tbody>
                   </table></div>
+                  {fixRows.length > fixShown && (
+                    <button type="button" onClick={() => setFixShown((n) => n + FIX_PAGE)} data-testid="fix-more"
+                      className="mt-2 text-sm border border-slate-200 rounded-md px-3 py-1">{t.more(fixRows.length - fixShown)}</button>
+                  )}
                   <div className="flex gap-2 justify-end mt-2">
                     <button onClick={() => setFixing(null)} className="border border-slate-200 px-3 py-1.5 rounded-md text-sm">{t.cancel}</button>
                     <button onClick={() => void uploadFixed()} disabled={busy} className="bg-indigo-600 text-white px-3 py-1.5 rounded-md text-sm font-semibold">{t.fixUpload}</button>
