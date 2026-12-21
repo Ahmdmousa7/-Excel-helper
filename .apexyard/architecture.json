@@ -1,38 +1,38 @@
 {
-  "attestation_id": "sha256:94c1958f62091354785d5c9367301a8987c8ab62ab3203205a53519e9602572a",
+  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
   "available": true,
   "by_directory": {
     "(root)": {
-      "files": 8,
-      "loc": 901
+      "files": 9,
+      "loc": 961
     },
     "components": {
-      "files": 36,
-      "loc": 18521
+      "files": 46,
+      "loc": 22816
     },
     "e2e": {
-      "files": 36,
-      "loc": 5984
+      "files": 42,
+      "loc": 7213
     },
     "hooks": {
       "files": 2,
       "loc": 169
     },
     "services": {
-      "files": 10,
-      "loc": 2014
+      "files": 20,
+      "loc": 3453
     },
     "tests": {
-      "files": 39,
-      "loc": 8744
+      "files": 57,
+      "loc": 11866
     },
     "types": {
       "files": 1,
       "loc": 116
     },
     "utils": {
-      "files": 28,
-      "loc": 6380
+      "files": 45,
+      "loc": 11574
     }
   },
   "layering": {
@@ -42,7 +42,7 @@
   },
   "method": "regex import scan over .ts/.tsx; misses dynamically built paths",
   "oversized": {
-    "count": 10,
+    "count": 12,
     "files": [
       {
         "file": "components/CompositeTab.tsx",
@@ -55,10 +55,6 @@
       {
         "file": "components/OcrTab.tsx",
         "loc": 1311
-      },
-      {
-        "file": "components/FileValidationTab.tsx",
-        "loc": 1124
       },
       {
         "file": "services/geminiService.ts",
@@ -77,12 +73,24 @@
         "loc": 964
       },
       {
+        "file": "components/UploadStep.tsx",
+        "loc": 903
+      },
+      {
+        "file": "components/ZidTab.tsx",
+        "loc": 845
+      },
+      {
         "file": "components/ProjectSummaryTab.tsx",
         "loc": 841
       },
       {
-        "file": "components/ZidTab.tsx",
-        "loc": 841
+        "file": "components/AutoImportTab.tsx",
+        "loc": 834
+      },
+      {
+        "file": "components/FileValidationTab.tsx",
+        "loc": 804
       }
     ],
     "threshold_loc": 800
@@ -96,6 +104,6 @@
     }
   ],
   "schema": "apexyard.evidence.architecture/1",
-  "source_files": 160,
-  "total_loc": 42829
+  "source_files": 222,
+  "total_loc": 58168
 }

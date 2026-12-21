@@ -1,60 +1,69 @@
 {
-  "attestation_id": "sha256:94c1958f62091354785d5c9367301a8987c8ab62ab3203205a53519e9602572a",
+  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 1,
-    "low": 2,
-    "medium": 2
+    "info": 0,
+    "low": 3,
+    "medium": 3
   },
   "findings": [
     {
       "category": "accessibility",
-      "detail": "`role=\"status\" aria-live` is on the outer `<div>` that contains the whole `<ul>` of review items, not just the summary. Two concrete consequences for the keyboard/screen-reader path through a workflow whose entire point is clicking through N flags: (1) every `Use {p}` / `Delete` / `OK` click removes the `<li>` that holds the focused button, so focus falls to `<body>` and the user must Tab back down through the config form and results bar for each one of N items; (2) because the list itself is inside the live region, each removal re-announces the full remaining list (up to `max-h-80` of rows) rather than the one thing that changed. The individual buttons are correctly `aria-label`ed and the panel does announce — this is about where the boundary sits, not a missing announcement.",
-      "file": "components/OcrTab.tsx",
-      "line": 1095,
+      "detail": "This is the confirmation gate in front of the real upload — including the delete-all path. It declares `role=\"dialog\" aria-modal=\"true\"` but never moves focus into itself, never restores focus on close, has no Escape handler, and does not keep Tab inside. A keyboard or screen-reader user who opens it stays focused on the \"Start upload\" button behind it; `aria-modal=\"true\"` tells assistive tech the rest of the page is inert, so the user is told they are in a dialog while their focus and their reading cursor are outside it, with no way to dismiss it except finding the Cancel button by tabbing through the page. The same PR gets this right at components/AutoImportTab.tsx:448 (Escape, Tab cycling, `autoFocus` on Cancel), so the pattern is already in the codebase.",
+      "file": "components/UploadStep.tsx",
+      "line": 735,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "Review panel wraps its action list in one live region; focus is lost per fix"
-    },
-    {
-      "category": "architecture",
-      "detail": "`crossChecked` is derived only from `uncheckedFiles.length === 0`, which cannot distinguish \"every image was cross-checked and agreed\" from \"no image was ever cross-checked\". At line 666 `media` is `[]` whenever `doubleCheck` is false, so `reads` is `{}`, `setUncheckedFiles([])` runs, `crossChecked` becomes `true`, and `review` contains static checks only. The auto-send effect's guard (`!crossChecked` return) then passes, and a statically-clean run posts the workbook to the Zoho task with no price verification at all — the precise outcome ADR-0008 § \"Auto start and auto send\" says must wait for a person (\"only when ... every image or PDF was cross-checked\"). The trigger is narrow today: a bridge page load resets `doubleCheck` to `true` and auto-start runs before the user can reach the checkbox, so it needs the operator to untick the box and re-run manually inside the same bridge session. What would raise this to high is any change that persists the checkbox across loads (localStorage, a URL param, or a per-user default) — the gap would then be the default path, not an edge.",
-      "file": "components/OcrTab.tsx",
-      "line": 182,
-      "severity": "medium",
-      "suggested_fix": null,
-      "summary": "crossChecked is true when the double-check never ran, so auto-send fires unverified"
+      "summary": "Upload confirm dialog has role=dialog but no Escape, focus move or focus trap"
     },
     {
       "category": "code-smell",
-      "detail": "`reads[f.file.name] = items` and the `uncheckedFiles` filter at line 681 both key on the basename, and `crossCheck` matches rows on the `Source File` column, which is the same basename. `safeFileName` in the bridge strips path parts, so a Zoho task carrying `scan-a/menu.pdf` and `scan-b/menu.pdf` — or a user picking same-named files from two folders — produces two inputs that collapse to `menu.pdf`. `reads['menu.pdf']` then holds only the last file's entries, `uncheckedFiles` reports the name as checked, and the first file's rows are cross-checked against the wrong page, yielding spurious `unconfirmed` / `price-mismatch` flags. It fails in the safe direction (extra flags hold the auto-send, never release it), which is why this is low, but it presents as the double-check being wrong rather than as a name collision.",
-      "file": "components/OcrTab.tsx",
-      "line": 674,
-      "severity": "low",
+      "detail": "`created` is derived from `sent` (only set after a successful `importFile`), but `simple`, `variableRows`, `variableProducts` and `composite` are derived from `rowCount(fileOf(kind))` — the planned file, regardless of whether that step ran. When a step fails mid-run (line 137 `fail()` sets outcome='error', later steps get 'skip'), any file *after* the failure still contributes its full row count to the breakdown. Concretely: simple imports 400 rows successfully, then `variable` throws on a platform 500. `fileRows` = 400, so `products` is built; `created` = 400 (correct) but `variableRows` = the full planned variable row count and `variableProducts` the full distinct-name count — rows that were never sent. Those numbers go straight into the summary JPEG tiles (services/summaryImage.ts:139) and the Zoho note that gets posted to the client's task, so the note overstates the upload. `verify` does not catch it, because `expected` is also computed from `fileRows`. tests/unit/rewaa/platform-run.test.ts:161 only covers the all-succeed path and :223 only asserts the outcome, so nothing fails today.",
+      "file": "services/rewaa/runUpload.ts",
+      "line": 196,
+      "severity": "medium",
       "suggested_fix": null,
-      "summary": "Second readings keyed by bare file name collide on duplicate basenames"
+      "summary": "Per-kind product counts come from the plan, not from what was actually sent"
     },
     {
       "category": "performance",
-      "detail": "For each row of a source file the loop runs `entryNames.forEach` over every entry of that file's second reading, and each pair does `parts.some(matchPrepared)` with a substring test plus a token-set intersection. Because the second reading is designed to return roughly one entry per row, that is quadratic in the item count of a single image. It is also not a one-off: `review` is a `useMemo` on `masterData`, so the whole `reviewRows` pass re-runs synchronously on every `Use {p}` / `Delete` / `OK` / `Add` click. A 300-item menu is ~90k `matchPrepared` calls per click — noticeable but not a freeze, which is why this is low rather than high; the bound is what one model call returns for one image, so the hundreds-of-thousands-of-rows shape the performance handbook worries about is not reachable here.",
-      "file": "utils/ocrReview.ts",
-      "line": 204,
-      "severity": "low",
+      "detail": "`Math.max(10, ...s.rows.map(...))` spreads one argument per row into a function call. Argument-count limits are engine-bound (tens of thousands in V8), so a large sheet throws `RangeError: Maximum call stack size exceeded` instead of producing a file. The only caller is the phase-6 recipe report (components/RecipeStep.tsx:281, `sheetsWorkbook(recipeReport(...))`), whose `lines` sheet holds one row per product-ingredient pair — a few thousand manufactured products with ten ingredients each clears the limit. The user clicks download and gets nothing but an exception; the per-column width is cosmetic, so the crash costs the whole report for a formatting detail.",
+      "file": "services/outputWorkbook.ts",
+      "line": 23,
+      "severity": "medium",
       "suggested_fix": null,
-      "summary": "crossCheck is O(rows x entries) per file and re-runs on every fix click"
+      "summary": "Spread of an unbounded row array into Math.max can throw RangeError"
     },
     {
-      "category": "code-smell",
-      "detail": "`addFiles` opens with a bare `{ ... }` block wrapping its entire body — an artifact of lifting the code out of the `if (e.target.files)` guard in `handleFileUpload`. It has no effect (no shadowed `let`/`const` relies on it) and adds a level of indentation to a 40-line function, which makes the nesting look deeper than it is when read against the code-smells thresholds.",
-      "file": "components/OcrTab.tsx",
-      "line": 402,
-      "severity": "info",
+      "category": "performance",
+      "detail": "`(product?.rows ?? []).filter(r => String(r[col] ?? '').trim() === '').length` runs inside `REQUIRED.map(...)` in the render body with no memoisation, so four full passes over the sheet happen on every render of the mapping step. The mapping table above it re-renders on every `<select>` change (line 653 → `changeMapping` → several `setState` calls), so a 40,000-row sheet pays ~160k string conversions per dropdown change. That is tens of milliseconds of jank per interaction on exactly the input sizes this app is built for, and it grows with the sheet rather than with the UI. components/OutputStep.tsx:416-418 has the same shape in its preview tab, though it re-renders far less often.",
+      "file": "components/AutoImportTab.tsx",
+      "line": 690,
+      "severity": "low",
       "suggested_fix": null,
-      "summary": "Leftover bare block in addFiles from the handleFileUpload extraction"
+      "summary": "Required-field check rescans every product row on every render"
+    },
+    {
+      "category": "technical-debt",
+      "detail": "`eslint-disable … react-hooks/exhaustive-deps` is added without an explanatory comment at UploadStep.tsx:237, :246, :358, :467, RecipeStep.tsx:190, :211 and ReviewStep.tsx:273. Every other suppression in this diff carries one (AutoImportTab.tsx:266, OutputStep.tsx:197, :252, ReviewStep.tsx:200, :230), so the omission reads as an oversight rather than a decision. The one at :358 is load-bearing, not cosmetic: the `attachments` memo reads `p.lang`, `p.outputs`, `taskNo` and `accountLabel` but lists only `[out, aiLine, matches, choices]`, so switching the UI language after a run leaves the rejected-rows and nameless sheets built with the previous language's headers and sheet name, and later `p.outputs.namelessRows` changes are ignored — all of which ship to the client as Zoho attachments.",
+      "file": "components/UploadStep.tsx",
+      "line": 358,
+      "severity": "low",
+      "suggested_fix": null,
+      "summary": "Seven exhaustive-deps suppressions added with no stated reason"
+    },
+    {
+      "category": "typescript",
+      "detail": "`usedRange(worksheet: any)` (line 104) and `sheetFirstRow(workbook: any, …)` (line 132) are newly exported API with bare `any` and no justification comment. These are not opaque values — SheetJS ships `XLSX.WorkSheet` and `XLSX.WorkBook`, and `usedRange` already relies on the real shape (`worksheet['!ref']`, `cell.t`, `cell.v`, `cell.f`, `worksheet['!data']`). With `any` the compiler cannot catch a typo in any of those keys, and `usedRange` returning a wrong range silently truncates the rows every downstream phase reads. The existing `getSheetData(workbook: any, …)` on line 139 is pre-existing and out of scope, but new exports should not extend the pattern.",
+      "file": "services/excelService.ts",
+      "line": 104,
+      "severity": "low",
+      "suggested_fix": null,
+      "summary": "New exported helpers take `any` for the SheetJS worksheet/workbook"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 5
+  "total": 6
 }
