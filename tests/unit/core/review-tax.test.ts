@@ -305,6 +305,9 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     const back = finalRows(run, hc.length, rej('category-promoted', 0)).rows[0];
     expect(back.slice(3)).toEqual(['', 'مشروبات', 'باردة']);
     expect(readiness(groups, 2, NO_EDITS, rej('category-promoted', 0)).block).toBe(1);
+    // Moved up onto a name that is a subcategory in another row: Rewaa keeps a name at one level.
+    const clash = await runChecks({ rows: [['A', 'A1', 5, 'مشروبات', 'عصير', ''], ['B', 'B1', 5, '', 'عصير', '']], headers: hc, fields: fc });
+    expect(groupFindings(clash).map((g) => g.rule).sort()).toEqual(['category-promoted', 'category-same-name']);
   });
 
   it('the placeholder name carries the SKU into the output', async () => {

@@ -403,6 +403,8 @@ export async function validateRows(
   const suppliers = new Set<string>();
   const subcategoryParents = new Map<string, string>();
   const subsubcategoryParents = new Map<string, string>();
+  /** The level each category name was first seen at: Rewaa keeps a name at one level. */
+  const categoryLevel = new Map<string, { level: number; name: string }>();
 
   const act = (r: number, c: number, rule: RuleId, text: string) => {
     actions[r].push(text);
@@ -615,6 +617,15 @@ export async function validateRows(
       if (catLow && catLow === subCatLow) fail(catCol, 'category-same-name', `Category and Subcategory cannot have the same name ('${origCat}')`);
       if (subCatLow && subCatLow === subSubCatLow) fail(catCol, 'category-same-name', `Subcategory and Sub-Subcategory cannot have the same name ('${origSubCat}')`);
       if (catLow && catLow === subSubCatLow) fail(catCol, 'category-same-name', `Category and Sub-Subcategory cannot have the same name ('${origCat}')`);
+      // The same name at another level in another row (e.g. a promoted subcategory
+      // that is a subcategory elsewhere in the file).
+      const LEVEL = ['Category', 'Subcategory', 'Sub-Subcategory'];
+      [catLow, subCatLow, subSubCatLow].forEach((low, level, lows) => {
+        if (!low || lows.indexOf(low) !== level) return; // a repeat in this row: checked above
+        const seen = categoryLevel.get(low);
+        if (!seen) categoryLevel.set(low, { level, name: [origCat, origSubCat, origSubSubCat][level] });
+        else if (seen.level !== level) fail(catCol, 'category-same-name', `'${seen.name}' is already a ${LEVEL[seen.level]} in this file; it cannot also be a ${LEVEL[level]}`);
+      });
 
       if (origSubCat) {
         if (!origCat) {

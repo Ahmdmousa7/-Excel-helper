@@ -332,6 +332,14 @@ describe('categories', () => {
     expect(r.rules).toEqual(['category-missing-parent', 'category-missing-parent']);
   });
 
+  it('a name stays at one level across the file', async () => {
+    const r = await run(cols, [['A', 'Drinks', 'Juice', ''], ['B', 'Juice', 'Fresh', '']]);
+    expect(r.rules).toEqual(['category-same-name']);
+    expect(r.errors[0].rowIndex).toBe(1);
+    const ok = await run(cols, [['A', 'Drinks', 'Juice', ''], ['B', 'drinks', 'juice', '']]);
+    expect(ok.rules).toEqual([]);
+  });
+
   it('a subcategory cannot move to another parent', async () => {
     const r = await run(cols, [['A', 'Drinks', 'Hot', ''], ['B', 'Food', 'Hot', '']]);
     expect(r.rules).toEqual(['category-parent-conflict']);
