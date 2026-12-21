@@ -31,6 +31,8 @@ export interface BehaviorError {
   where: string;
   /** `TypeError`, `Error`… — never the message. */
   type: string;
+  /** The same error again in this run (repeats are counted, not stored). */
+  count?: number;
 }
 
 export interface BehaviorRun {
@@ -68,21 +70,43 @@ export function parseBehavior(raw: string | null): BehaviorStore {
   try {
     const v = JSON.parse(raw) as Partial<BehaviorStore>;
     if (v?.version !== 1 || !Array.isArray(v.runs)) return { ...EMPTY_BEHAVIOR, runs: [] };
-    return { version: 1, enabled: v.enabled !== false, runs: v.runs.slice(-MAX_RUNS) };
+    // A run of the wrong shape is skipped rather than breaking the page.
+    const ok = (r: unknown): r is BehaviorRun => {
+      const x = r as BehaviorRun;
+      return !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.at === 'string'
+        && !!x.rules && typeof x.rules === 'object' && !!x.blocks && typeof x.blocks === 'object' && Array.isArray(x.errors) && !!x.phases && typeof x.phases === 'object';
+    };
+    return { version: 1, enabled: v.enabled !== false, runs: v.runs.filter(ok).slice(-MAX_RUNS) };
   } catch {
     return { ...EMPTY_BEHAVIOR, runs: [] };
   }
 }
 
 /** Adds or replaces a run (by id); the oldest go past `MAX_RUNS`. */
+/** The most the log may take in storage (characters of JSON): it shares the space with the learned rules. */
+export const MAX_STORE_CHARS = 1_000_000;
+
 export function upsertRun(store: BehaviorStore, run: BehaviorRun): BehaviorStore {
   const i = store.runs.findIndex((r) => r.id === run.id);
-  const runs = i >= 0 ? store.runs.map((r, j) => (j === i ? run : r)) : [...store.runs, run];
-  return { ...store, runs: runs.slice(-MAX_RUNS) };
+  let runs = (i >= 0 ? store.runs.map((r, j) => (j === i ? run : r)) : [...store.runs, run]).slice(-MAX_RUNS);
+  // Over the size: the oldest runs go first.
+  while (runs.length > 1 && JSON.stringify(runs).length > MAX_STORE_CHARS) runs = runs.slice(Math.ceil(runs.length / 10));
+  return { ...store, runs };
+}
+
+export const MAX_ERRORS_PER_RUN = 20;
+
+/** Adds an error to a run: a repeat is counted; at most `MAX_ERRORS_PER_RUN` different ones are kept. */
+export function addError(run: BehaviorRun, e: BehaviorError): void {
+  const same = run.errors.find((x) => x.phase === e.phase && x.where === e.where && x.type === e.type);
+  if (same) same.count = (same.count ?? 1) + 1;
+  else if (run.errors.length < MAX_ERRORS_PER_RUN) run.errors.push(e);
 }
 
 export function newRun(id: string, at: Date, version: string): BehaviorRun {
-  return { id, at: at.toISOString(), mode: 'dry', version, sheets: 0, rows: 0, skippedRows: 0, phases: {}, reached: 2, rules: {}, blocks: {}, errors: [] };
+  // To the hour: the exact minute would let a run be matched to a task's note.
+  const hour = new Date(at); hour.setMinutes(0, 0, 0);
+  return { id, at: hour.toISOString(), mode: 'dry', version, sheets: 0, rows: 0, skippedRows: 0, phases: {}, reached: 2, rules: {}, blocks: {}, errors: [] };
 }
 
 /** One sheet's findings and decisions as rule counts (added to `into`). */
@@ -112,10 +136,18 @@ export function addRuleStats(into: Pick<BehaviorRun, 'rules' | 'blocks'>, groups
 }
 
 /** The error as stored: its type and the function it came from — never its message. */
+const BUILTIN_ERRORS = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'TimeoutError', 'DOMException', 'QuotaExceededError', 'NotFoundError', 'NetworkError']);
+
 export function errorShape(e: unknown, phase: number): BehaviorError {
   const err = e instanceof Error ? e : null;
-  const frame = err?.stack?.split('\n').slice(1).map((l) => /at ([\w$.<>]+) /.exec(l)?.[1]).find(Boolean);
-  return { phase, where: frame ?? 'log', type: err?.name || 'Error' };
+  // Only real stack frames (`    at fn (file:1:2)`): a message can span lines and
+  // hold "… at <word> …" from a cell, which must never be read as a place.
+  const lines = err?.stack?.split('\n') ?? [];
+  const first = lines.findIndex((l) => /^\s+at /.test(l));
+  const frame = first < 0 ? undefined : lines.slice(first).map((l) => /^\s+at (?:async |new )?([\w$.<>]+) \(/.exec(l)?.[1]).find(Boolean);
+  // A custom error name could be anything: only the built-in names are kept.
+  const type = err && BUILTIN_ERRORS.has(err.name) ? err.name : 'Error';
+  return { phase, where: frame ?? 'log', type };
 }
 
 // --- The page's numbers ------------------------------------------------------
@@ -164,7 +196,7 @@ export function summarize(runs: readonly BehaviorRun[]): BehaviorSummary {
   const in3 = runs.filter((r) => r.phases[3] !== undefined);
   const errs = runs.flatMap((r) => r.errors);
   const byPhase = new Map<number, number>();
-  for (const e of errs) byPhase.set(e.phase, (byPhase.get(e.phase) ?? 0) + 1);
+  for (const e of errs) byPhase.set(e.phase, (byPhase.get(e.phase) ?? 0) + (e.count ?? 1));
   const errorPhase = [...byPhase].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const withDecisions = runs.filter((r) => decided(r) > 0);
   return {
@@ -177,7 +209,7 @@ export function summarize(runs: readonly BehaviorRun[]): BehaviorSummary {
     avgReview: in3.length ? sum(in3.map((r) => r.phases[3] ?? 0)) / in3.length : 0,
     decided: sum(runs.map(decided)),
     rejected: sum(runs.map(rejectedOf)),
-    errors: errs.length,
+    errors: sum(errs.map((e) => e.count ?? 1)),
     errorPhase,
   };
 }
@@ -237,7 +269,7 @@ export function alerts(runs: readonly BehaviorRun[]): Alert[] {
   for (const e of runs.flatMap((r) => r.errors)) {
     const k = `${e.phase}|${e.where}`;
     const x = errs.get(k) ?? { phase: e.phase, where: e.where, count: 0 };
-    x.count++;
+    x.count += e.count ?? 1;
     errs.set(k, x);
   }
   for (const x of [...errs.values()].sort((a, b) => b.count - a.count)) out.push({ kind: 'error', ...x });

@@ -123,6 +123,30 @@ describe('mapColumns — client sheets', () => {
     expect(m[1].header).toBe(''); // the sheet's own header is shown as it is
   });
 
+  it('merged header cells: no move onto a row-number column, a headed or half-empty neighbour, or with a saved profile', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => [i + 1, '', `منتج ${i}`, i % 2 ? 'x' : '']);
+    expect(toFieldIndex(mapColumns(['', 'الباركود', 'اسم المنتج', ''], rows)).barcode ?? []).not.toContain(0); // row numbers
+    const headed = Array.from({ length: 10 }, (_, i) => [`منتج ${i}`, '']);
+    expect(toFieldIndex(mapColumns(['اسم المنتج', 'الباركود'], headed)).barcode ?? []).not.toContain(0);
+    const half = Array.from({ length: 10 }, (_, i) => [i % 3 ? '' : `C-${i}`, '']);
+    expect(toFieldIndex(mapColumns(['', 'كود الصنف'], half)).sku ?? []).not.toContain(0);
+    const merged = Array.from({ length: 10 }, (_, i) => [`منتج ${i}`, '']);
+    expect(toFieldIndex(mapColumns(['', 'اسم الصنف'], merged, { saved: { 'اسم الصنف': 'name' } })).name).toEqual([1]);
+    expect(mapColumns([], [])).toEqual([]);
+    // Big file: a full priced column keeps its header even next to a notes column with a few hundred values.
+    const big = Array.from({ length: 20000 }, (_, i) => [`منتج ${i}`, 5 + (i % 7), i < 300 ? 'ملاحظة' : '']);
+    expect(toFieldIndex(mapColumns(['اسم المنتج', 'السعر', ''], big)).retail_price).toEqual([1]);
+    // A saved mapping with header-less columns comes back the same (keyed by position).
+    const mem = new Map<string, string>();
+    const store = { get: (k: string) => mem.get(k) ?? null, set: (k: string, v: string) => { mem.set(k, v); } };
+    const hs = ['', 'اسم الصنف', '', 'السعر'];
+    const rs = Array.from({ length: 10 }, (_, i) => [`منتج ${i}`, '', `C-${i}`, 5]);
+    const first = mapColumns(hs, rs);
+    saveProfile(store, first);
+    const again = mapColumns(hs, rs, { saved: loadProfile(store, hs) ?? undefined });
+    expect(toFieldIndex(again)).toEqual(toFieldIndex(first));
+  });
+
   const headers = ['م', 'اسم الصنف', 'Item Name', 'الكود', 'رقم', 'السعر', 'التكلفه', 'القسم', 'ملاحظات', 'Column14'];
   const rows = [
     [1, 'شاي كرك', 'Karak Tea', 'T-1', '6281234567890', 5, 2, 'مشروبات', 'حار', ''],

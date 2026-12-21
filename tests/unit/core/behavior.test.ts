@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  newRun, upsertRun, parseBehavior, addRuleStats, errorShape, summarize, ruleTable, alerts, oosStat, inRange, exportBehavior, MAX_RUNS, EMPTY_BEHAVIOR,
+  newRun, upsertRun, parseBehavior, addRuleStats, errorShape, addError, MAX_ERRORS_PER_RUN, MAX_STORE_CHARS, summarize, ruleTable, alerts, oosStat, inRange, exportBehavior, MAX_RUNS, EMPTY_BEHAVIOR,
   type BehaviorRun,
 } from '../../../utils/core/behavior';
 import type { IssueGroup } from '../../../utils/core/review';
@@ -44,6 +44,28 @@ describe('behavior log', () => {
     expect(shape).toEqual({ phase: 4, where: 'buildOutputs', type: 'TypeError' });
     expect(JSON.stringify(shape)).not.toContain('Pepsi');
     expect(errorShape('x', 3)).toEqual({ phase: 3, where: 'log', type: 'Error' });
+    // A message over several lines with "at <word>" in it is never read as a place; custom names are not kept.
+    const multi = new Error('Bad cell:\nPanadol sold at AlNahdi pharmacy');
+    multi.stack = 'Error: Bad cell:\nPanadol sold at AlNahdi pharmacy\n    at async buildOutputs (x.js:1:2)';
+    expect(errorShape(multi, 4)).toEqual({ phase: 4, where: 'buildOutputs', type: 'Error' });
+    const custom = Object.assign(new Error('x'), { name: 'Client Pepsi failed' });
+    custom.stack = 'x';
+    expect(errorShape(custom, 2)).toEqual({ phase: 2, where: 'log', type: 'Error' });
+  });
+
+  it('errors: repeats are counted, at most 20 kinds per run; runs are kept to the hour; bad runs are skipped; size is capped', () => {
+    const r = run('e');
+    for (let i = 0; i < 5; i++) addError(r, { phase: 4, where: 'f', type: 'TypeError' });
+    for (let i = 0; i < 30; i++) addError(r, { phase: 4, where: `g${i}`, type: 'Error' });
+    expect(r.errors).toHaveLength(MAX_ERRORS_PER_RUN);
+    expect(r.errors[0].count).toBe(5);
+    expect(summarize([r]).errors).toBe(5 + 19);
+    expect(newRun('t', new Date('2026-12-17T10:37:12Z'), 'web').at).toBe('2026-12-17T10:00:00.000Z');
+    expect(parseBehavior(JSON.stringify({ version: 1, runs: [{ id: 1 }, run('ok')] })).runs.map((x) => x.id)).toEqual(['ok']);
+    const big = { ...run('big'), rules: { 'sku-missing': { rows: 1, accepted: 1, rejected: 0, pending: 0, auto: true } }, version: 'x'.repeat(5000) };
+    let st = EMPTY_BEHAVIOR;
+    for (let i = 0; i < 400; i++) st = upsertRun(st, { ...big, id: `b${i}` });
+    expect(JSON.stringify(st.runs).length).toBeLessThanOrEqual(MAX_STORE_CHARS);
   });
 
   it('summary, rule table, alerts', () => {

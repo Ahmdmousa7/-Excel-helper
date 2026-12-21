@@ -38,7 +38,7 @@ import RecipeStep from './RecipeStep';
 import { aliasesFor, recordAlias } from '../utils/core/learning';
 import { loadLearning, updateLearning } from '../services/learningStore';
 import { arPlural, arRows, arProducts, enCount } from '../utils/core/plural';
-import { newRun, addRuleStats, errorShape, type BehaviorRun, type Phase } from '../utils/core/behavior';
+import { newRun, addRuleStats, errorShape, addError, type BehaviorRun, type Phase } from '../utils/core/behavior';
 import { saveRun, appVersion, randomId } from '../services/behaviorStore';
 import type { UploadResult } from '../utils/core/upload';
 import type { RejectGroup } from '../utils/core/learning';
@@ -171,6 +171,17 @@ function buildSheet(workbook: unknown, name: string): SheetState {
   };
 }
 
+/** One behavior run per loaded file: a remount (another tab, StrictMode) keeps it. */
+const runsByFile = new WeakMap<object, BehaviorRun>();
+/** Adds the time spent in the current phase to the run and restarts the clock. */
+function flushPhase(run: BehaviorRun | null, entered: { phase: Phase; at: number }): void {
+  if (!run) return;
+  const now = Date.now();
+  run.phases[entered.phase] = Math.round(((run.phases[entered.phase] ?? 0) + (now - entered.at) / 1000) * 10) / 10;
+  entered.at = now;
+  saveRun(run);
+}
+
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources: vatProp, branches: branchesProp }) => {
@@ -234,11 +245,17 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       setSeen5(false);
       const first = built.findIndex((s) => s.included);
       setActiveSheet(first >= 0 ? first : 0);
-      // Behavior log: a new run per file (numbers only — see utils/core/behavior.ts).
-      const run = newRun(randomId(), new Date(), appVersion());
-      const inc = built.filter((s) => s.included);
-      run.sheets = inc.length;
-      run.rows = inc.reduce((n, s) => n + s.rows.length, 0);
+      // Behavior log: the previous file's last phase keeps its time; then a new run
+      // per file (numbers only — see utils/core/behavior.ts).
+      if (behavior.current !== runsByFile.get(fileData)) flushPhase(behavior.current, entered.current);
+      let run = runsByFile.get(fileData);
+      if (!run) {
+        run = newRun(randomId(), new Date(), appVersion());
+        const inc = built.filter((s) => s.included);
+        run.sheets = inc.length;
+        run.rows = inc.reduce((n, s) => n + s.rows.length, 0);
+        runsByFile.set(fileData, run);
+      }
       behavior.current = run;
       entered.current = { phase: 2, at: Date.now() };
       saveRun(run);
@@ -323,12 +340,20 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     if (!run) return;
     const prev = entered.current;
     if (prev.phase !== phase) {
-      run.phases[prev.phase] = Math.round(((run.phases[prev.phase] ?? 0) + (Date.now() - prev.at) / 1000) * 10) / 10;
+      flushPhase(run, prev);
       entered.current = { phase, at: Date.now() };
     }
     if (phase > run.reached) run.reached = phase;
     saveRun(run);
   }, [phase]);
+  /** The phase the user is in when the page closes, hides or the tab is left keeps its time. */
+  useEffect(() => {
+    const flush = () => flushPhase(behavior.current, entered.current);
+    const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onHide);
+    return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', onHide); flush(); };
+  }, []);
   /** What the checks found and what the user decided, over the included sheets checked. */
   useEffect(() => {
     const run = behavior.current;
@@ -347,7 +372,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   }, [outputs]);
   /** Errors while Auto Import is open: type and place only. */
   useEffect(() => {
-    const note = (e: unknown) => { const run = behavior.current; if (run) { run.errors.push(errorShape(e, entered.current.phase)); saveRun(run); } };
+    const note = (e: unknown) => { const run = behavior.current; if (run) { addError(run, errorShape(e, entered.current.phase)); saveRun(run); } };
     const onError = (e: ErrorEvent) => note(e.error);
     const onReject = (e: PromiseRejectionEvent) => note(e.reason);
     window.addEventListener('error', onError);
@@ -356,7 +381,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   }, []);
   const log = useCallback((msg: string, type?: LogEntry['type']) => {
     const run = behavior.current;
-    if (type === 'error' && run) { run.errors.push({ phase: entered.current.phase, where: 'log', type: 'Error' }); saveRun(run); }
+    if (type === 'error' && run) { addError(run, { phase: entered.current.phase, where: 'log', type: 'Error' }); saveRun(run); }
     addLog(msg, type);
   }, [addLog]);
   const onTaxSeen = useCallback((seen: { registered: boolean; oosRows: number; chosen?: 'oos' | 's' }) => {

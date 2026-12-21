@@ -331,13 +331,15 @@ export function mapColumns(headers: readonly unknown[], rows: readonly (readonly
   // files: "اسم الصنف" over nothing, the names one column over). The header is
   // read as the full column's.
   const headerOf = cols.map((c) => c.header);
-  // `filled` counts up to the profile's 300-value sample.
-  const full = (i: number) => rows.length > 0 && (cols[i]?.profile.filled ?? 0) >= Math.min(rows.length, 300) * 0.8;
+  // Counted over every row (the profile's `filled` stops at its 300-value sample).
+  const filled = cols.map(({ index }) => rows.reduce((n, r) => n + (String(r[index] ?? '').trim() !== '' ? 1 : 0), 0));
+  const full = (i: number) => rows.length > 0 && (filled[i] ?? 0) >= rows.length * 0.8;
   if (!opts.saved) {
-    for (const { index, header, profile } of cols) {
+    for (const { index, header } of cols) {
       // (Almost) empty: a total or a note row can leave a value or two under it.
-      if (!header || profile.filled > Math.max(2, rows.length * 0.02)) continue;
-      const next = [index - 1, index + 1].find((j) => cols[j] && !cols[j].header && headerOf[j] === '' && full(j));
+      if (!header || filled[index] > Math.max(2, rows.length * 0.02)) continue;
+      // Never onto a row-number column (an empty optional column often sits beside one).
+      const next = [index - 1, index + 1].find((j) => cols[j] && !cols[j].header && headerOf[j] === '' && full(j) && !cols[j].profile.sequential);
       if (next === undefined) continue;
       headerOf[next] = header;
       headerOf[index] = '';
@@ -347,10 +349,12 @@ export function mapColumns(headers: readonly unknown[], rows: readonly (readonly
   type Candidate = { col: number; field: TargetField; score: number; reasons: Reason[] };
   const candidates: Candidate[] = [];
 
-  for (const { index, profile } of cols) {
+  for (const { index, profile, header: own } of cols) {
     const header = headerOf[index];
-    const saved = opts.saved?.[header];
-    if (opts.saved && header in opts.saved) {
+    // A saved profile keys a header-less column by its position (see saveProfile).
+    const key = opts.saved ? [savedKey(own, index), own].find((k) => k in opts.saved!) : undefined;
+    if (opts.saved && key !== undefined) {
+      const saved = opts.saved[key];
       if (saved) candidates.push({ col: index, field: saved, score: 1, reasons: ['saved'] });
       continue;
     }
@@ -469,8 +473,13 @@ export function loadProfile(store: ProfileStore, headers: readonly unknown[]): R
   }
 }
 
+/** Header-less columns would all share the key '' — they are saved by position. */
+function savedKey(header: string, index: number): string {
+  return header || `#${index + 1}`;
+}
+
 export function saveProfile(store: ProfileStore, mapping: readonly ColumnMapping[]): void {
   const value: Record<string, TargetField | null> = {};
-  for (const m of mapping) value[m.header] = m.field;
+  for (const m of mapping) value[savedKey(m.header, m.index)] = m.field;
   store.set(STORE_PREFIX + profileKey(mapping.map((m) => m.header)), JSON.stringify(value));
 }

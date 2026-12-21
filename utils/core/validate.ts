@@ -513,8 +513,9 @@ export async function validateRows(
               continue;
             } else fail(cIdx, 'id-invalid-chars', `[${header}]: Invalid characters`);
           }
-          // A dot or slash is fine in a simple product's SKU, not in a variable product's.
-          if (field.key === 'sku' && (variable || opts.variableRows?.has(r)) && /[./]/.test(strVal)) {
+          // A dot or slash is fine in a simple product's SKU, not in a variable product's
+          // (not asked when the SKU already failed for other characters).
+          if (isSku && (variable || opts.variableRows?.has(r)) && /[./]/.test(strVal) && !hasInvalidSkuChars(strVal)) {
             strVal = variableSafeSku(strVal);
             row[cIdx] = strVal;
             act(r, cIdx, 'sku-variable-chars', `Replaced Dot/Slash (${field.label})`);

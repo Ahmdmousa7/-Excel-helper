@@ -286,6 +286,10 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     expect(readiness(groups, 1).pending).toBe(1);
     expect(readiness(groups, 1, NO_EDITS, rej('sku-variable-chars', 0)).block).toBe(1);
     expect(finalRows(variable, h.length, { rules: { 'sku-variable-chars': 'accept' }, rows: {} }).rows[0][1]).toBe('A-12-3');
+    // A pack SKU of a variable product follows the same rule.
+    const hp = ['Name', 'SKU', 'Price', 'Pack 1 SKU'];
+    const pack = await runChecks({ rows: [['A', 'A1', 5, 'P.1']], headers: hp, fields: { name: [0], sku: [1], retail_price: [2], pack_1_sku: [3] }, variableRows: new Set([0]) });
+    expect(groupFindings(pack).map((g) => g.rule)).toContain('sku-variable-chars');
   });
 
   it('a subcategory without a main category moves up a level, by decision; rejecting it blocks', async () => {
