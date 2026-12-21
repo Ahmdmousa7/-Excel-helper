@@ -37,6 +37,13 @@ test('a checked file is logged as a run; no product data is kept', async ({ app,
   await expect(page.getByTestId('kpi-runs')).toContainText('1');
   await expect(page.getByTestId('rule-sku-missing')).toBeVisible();
   await expect(page.getByTestId('behavior-runs')).toContainText('Stopped in 3');
+  // A run's detail opens and closes from the keyboard too.
+  const row = page.locator('[data-testid^="run-"]').first();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press(' ');
+  await expect(row).toHaveAttribute('aria-expanded', 'false');
 
   await page.getByTestId('behavior-enabled').uncheck();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rewaa-helper:behavior') ?? '{}').enabled)).toBe(false);

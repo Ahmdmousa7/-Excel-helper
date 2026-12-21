@@ -15,6 +15,7 @@ import { useBehavior, updateBehavior } from '../services/behaviorStore';
 import { downloadBytes } from '../services/download';
 import { arStamp } from '../utils/core/upload';
 import { arPlural } from '../utils/core/plural';
+import { expandRowProps } from './expandRow';
 
 interface Props {
   language?: string;
@@ -199,7 +200,7 @@ const BehaviorTab: React.FC<Props> = ({ language = 'en', addLog }) => {
               <tbody>
                 {latest.map((r) => { const [label, tone] = t.result(r); return (
                   <React.Fragment key={r.id}>
-                    <tr className="border-t border-slate-100 cursor-pointer hover:bg-slate-50" onClick={() => setOpen(open === r.id ? null : r.id)} data-testid={`run-${r.id}`}>
+                    <tr className="border-t border-slate-100 cursor-pointer hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500" {...expandRowProps(open === r.id, () => setOpen(open === r.id ? null : r.id))} data-testid={`run-${r.id}`}>
                       <td className="p-2 whitespace-nowrap">{when(r.at)}</td>
                       <td className="p-2">{r.mode === 'upload' ? t.upload : t.dry}</td>
                       <td className="p-2">{fmt(r.rows)}</td><td className="p-2">{fmt(blocksOf(r))}</td><td className="p-2">{fmt(decisionsOf(r))}</td>

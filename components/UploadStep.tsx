@@ -615,7 +615,7 @@ const UploadStep: React.FC<Props> = (p) => {
                   {k === 'products' && conn && <span className={pill('bg-emerald-50 text-emerald-700')}>{fmt(conn.variants.length)}</span>}
                 </div>
               ))}
-              {connErr && <div className="mt-2 bg-red-50 border border-red-200 rounded-lg p-2 text-sm text-red-800" data-testid="conn-error">{connErr}</div>}
+              {connErr && <div role="alert" className="mt-2 bg-red-50 border border-red-200 rounded-lg p-2 text-sm text-red-800" data-testid="conn-error">{connErr}</div>}
               {needClientId && (
                 <div className="mt-2 space-y-1">
                   <label className="text-sm font-semibold" htmlFor="client-id">{t.clientId}</label>
@@ -765,7 +765,8 @@ const UploadStep: React.FC<Props> = (p) => {
             <Kpi n={r?.products?.verify === null || !r ? '—' : r.products?.verify ? '✓' : '✕'} l={r?.products?.verify === false ? t.verifyBad : t.verifyOk} tone={r?.products?.verify === false ? 'text-amber-700' : 'text-emerald-700'} />
           </div>
 
-          <div className={card}>
+          {/* Screen readers hear each step's state as the upload moves on. */}
+          <div className={card} role="status" aria-live="polite">
             <h3 className="font-semibold mb-2">{t.progress}</h3>
             {(runPlan.length ? runPlan : plan.steps).map((s) => {
               const e = events[s.kind];

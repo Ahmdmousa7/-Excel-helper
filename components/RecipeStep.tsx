@@ -34,6 +34,7 @@ import { sheetsWorkbook } from '../services/outputWorkbook';
 import { downloadBytes, XLSX_MIME } from '../services/download';
 import { bytesToBase64 } from '../utils/zohoBridge';
 import { arMade } from '../utils/core/plural';
+import { expandRowProps } from './expandRow';
 
 interface Props {
   lang: 'ar' | 'en';
@@ -390,7 +391,7 @@ const RecipeStep: React.FC<Props> = (p) => {
             <div className="flex justify-between items-center flex-wrap gap-2 mb-2">
               <h3 className="font-semibold">{t.products}</h3>
               <div className="flex gap-2 items-center flex-wrap">
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} className="border border-slate-200 rounded-md px-2 py-1 text-sm" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} aria-label={t.search} className="border border-slate-200 rounded-md px-2 py-1 text-sm" />
                 {(['all', 'issue', 'neg'] as const).map((k) => (
                   <button key={k} onClick={() => setFilter(k)} className={`text-sm px-3 py-1 rounded-full border ${filter === k ? 'bg-slate-800 text-white border-slate-800' : 'border-slate-200'}`}>
                     {k === 'all' ? t.fAll : k === 'issue' ? t.fIssue : t.fNeg}
@@ -407,7 +408,7 @@ const RecipeStep: React.FC<Props> = (p) => {
                     const bad = x.issues.some((c) => BLOCKING.has(c));
                     return (
                       <React.Fragment key={k}>
-                        <tr className={`border-t border-slate-100 cursor-pointer ${bad ? 'bg-red-50/50' : ''}`} onClick={() => setOpen(open === k ? null : k)}>
+                        <tr className={`border-t border-slate-100 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 ${bad ? 'bg-red-50/50' : ''}`} {...expandRowProps(open === k, () => setOpen(open === k ? null : k))}>
                           <td className="p-2 font-mono" dir="ltr">{x.sku || `#${x.row}`}</td><td className="p-2">{x.name}</td><td className="p-2">{x.category}</td>
                           <td className="p-2">{money(x.price)}</td><td className="p-2">{x.ing.length}</td><td className="p-2">{money(x.cost, 3)}</td>
                           <td className={`p-2 ${(x.margin ?? 0) < 0 ? 'text-red-700 font-bold' : ''}`}>{x.margin === null ? '—' : `${Math.round(x.margin * 100)}%`}</td>
@@ -446,7 +447,7 @@ const RecipeStep: React.FC<Props> = (p) => {
                 {tasks.length === 0 ? <div className="text-sm text-slate-500">{t.noTasks}</div> : (
                   <>
                     {tasks.length > 1 && (
-                      <select className="border border-slate-200 rounded-md px-2 py-1 text-sm mb-2 w-full" value={taskTab ?? ''} onChange={(e) => setTaskTab(Number(e.target.value))}>
+                      <select aria-label={t.zohoTask} className="border border-slate-200 rounded-md px-2 py-1 text-sm mb-2 w-full" value={taskTab ?? ''} onChange={(e) => setTaskTab(Number(e.target.value))}>
                         {tasks.map((x) => <option key={x.tabId} value={x.tabId}>{x.title || x.recordId}</option>)}
                       </select>
                     )}
