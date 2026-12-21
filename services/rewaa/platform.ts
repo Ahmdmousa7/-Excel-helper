@@ -243,6 +243,11 @@ export class Platform {
     if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new PlatformError('no upload URL');
     const put = await this.fetchImpl(url, { method: 'PUT', headers: { 'Content-Type': XLSX_TYPE }, body: bytes as BodyInit });
     if (!put.ok) throw new PlatformError(`file upload failed (${put.status})`, put.status);
+    // `locationArray: [1]` + `allSelect: true` is the request the Account Setup userscript
+    // (4.28) sends in daily use. Branches come from the file itself: one column set per
+    // real branch, named from the merchant's locations (see utils/core/output.ts).
+    // Confirmed by the maintainer (2026-12-21): userscript uploads to multi-branch
+    // merchants land correctly in every branch, so real location ids are not needed.
     const started = await this.api<{ importStarted?: boolean }>('POST', '/api/inventory-service/products/import?isConfirmed=true', {
       fileName: name, fileType: kind, locationArray: [1], type: kind, allSelect: true, allSamePrice: true,
       forUpdate: true, fromDate: '', toDate: '', search: '', channel: '', lang: 'ar', merchantId,
@@ -295,6 +300,7 @@ export class Platform {
     let ok = 0; const errors: { productVariantId: unknown; error: string }[] = [];
     for (let i = 0; i < products.length; i += 500) {
       const j = await this.api<{ successCount?: number; errors?: { productVariantId: unknown; error: string }[] }>('POST', '/api/inventory-service/bulk-update-variants',
+        // Same `locationIds: [1]` as the userscript 4.28's tax update (see importFile).
         { products: products.slice(i, i + 500), locationIds: [1] });
       ok += Number(j?.successCount ?? 0);
       errors.push(...(j?.errors ?? []));

@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
 import path from 'node:path';
 import { AppShell } from '../pages/AppShell';
+import { BETA_LOCK } from '../../utils/core/betaLockConfig';
+import { UNLOCK_KEY } from '../../services/betaLockStore';
 
 const EXT = path.resolve(process.cwd(), 'dist-extension');
 const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -54,6 +56,8 @@ const test = base.extend<{ ctx: BrowserContext; extId: string; world: World }>({
       args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
       viewport: { width: 1400, height: 1000 },
     });
+    // Unlocked, as on the maintainer's device (the beta PIN is tested in e2e/beta-lock.spec.ts).
+    await ctx.addInitScript(([k, v]) => { try { localStorage.setItem(k, v); } catch { /* other origins */ } }, [UNLOCK_KEY, BETA_LOCK.hash] as const);
     await fakeZoho(ctx, world);
     await fakePlatform(ctx, world);
     await use(ctx);

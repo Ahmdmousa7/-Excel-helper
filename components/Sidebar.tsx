@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ChevronLeft, Search, Check, ChevronRight, Palette, Languages, Key, Hexagon } from 'lucide-react';
+import { ChevronLeft, Search, Check, ChevronRight, Palette, Languages, Key, Hexagon, Lock } from 'lucide-react';
 import { TRANSLATIONS, Language } from '../utils/translations';
 
 interface SidebarProps {
@@ -23,6 +23,10 @@ interface SidebarProps {
   /** Below `md` the sidebar is an off-canvas drawer; this is its open state. */
   isMobileNavOpen: boolean;
   setMobileNavOpen: (open: boolean) => void;
+  /** Tools behind the beta PIN, shown with a lock (utils/core/betaLock.ts). */
+  lockedIds?: ReadonlySet<number>;
+  /** Extra content beside a group's title (the beta badge and lock button). */
+  groupExtra?: (title: string) => React.ReactNode;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({
@@ -43,6 +47,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   toggleLanguage,
   setShowKeyModal,
   keyCount,
+  lockedIds,
+  groupExtra,
   isMobileNavOpen,
   setMobileNavOpen
 }) => {
@@ -124,13 +130,19 @@ const Sidebar: React.FC<SidebarProps> = ({
       <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-6 custom-scrollbar overflow-x-hidden">
         {filteredMenuGroups.map((group, idx) => (
           <div key={idx}>
-            {!isSidebarCollapsed && <h3 className="px-3 text-[10px] font-bold uppercase tracking-wider mb-2 opacity-60 animate-in fade-in duration-300">{group.title}</h3>}
+            {!isSidebarCollapsed && (
+              <div className="px-3 mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider opacity-60 animate-in fade-in duration-300">{group.title}</h3>
+                {groupExtra?.(group.title)}
+              </div>
+            )}
             {isSidebarCollapsed && <div className="h-px bg-slate-200/10 mx-2 mb-2"></div>}
             <div className="space-y-0.5">
               {group.items.map((itemId: number) => {
                 const item = tabs.find(t => t.id === itemId);
                 if (!item) return null;
                 const isActive = activeTab === itemId;
+                const locked = lockedIds?.has(itemId) ?? false;
                 return (
                   <button
                     key={itemId}
@@ -145,7 +157,8 @@ const Sidebar: React.FC<SidebarProps> = ({
                       <span style={{ color: isActive ? 'var(--sidebar-icon-active)' : 'var(--sidebar-icon)' }}>{item.icon}</span>
                       {!isSidebarCollapsed && <span>{item.title}</span>}
                     </div>
-                    {!isSidebarCollapsed && isActive && <div className="w-1.5 h-1.5 rounded-full bg-blue-500"></div>}
+                    {!isSidebarCollapsed && locked && <Lock size={13} className="opacity-60 shrink-0" aria-label={language === 'ar' ? 'مقفل' : 'Locked'} data-testid={`locked-${itemId}`} />}
+                    {!isSidebarCollapsed && !locked && isActive && <div className="w-1.5 h-1.5 rounded-full bg-blue-500"></div>}
                   </button>
                 );
               })}

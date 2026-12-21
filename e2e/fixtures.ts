@@ -2,6 +2,8 @@ import { test as base, expect, Page } from '@playwright/test';
 import { AppShell } from './pages/AppShell';
 import { QrToolPage } from './pages/QrToolPage';
 import { DataToolPage } from './pages/DataToolPage';
+import { BETA_LOCK } from '../utils/core/betaLockConfig';
+import { UNLOCK_KEY } from '../services/betaLockStore';
 
 export { expect };
 export { AppShell } from './pages/AppShell';
@@ -74,6 +76,12 @@ type Fixtures = {
 };
 
 export const test = base.extend<Fixtures>({
+  // The Rewaa Helper tools sit behind the beta PIN: every test starts unlocked,
+  // as on the maintainer's own device. e2e/beta-lock.spec.ts tests the lock itself.
+  context: async ({ context }, use) => {
+    await context.addInitScript(([k, v]) => { try { localStorage.setItem(k, v); } catch { /* opaque origin */ } }, [UNLOCK_KEY, BETA_LOCK.hash] as const);
+    await use(context);
+  },
   // Attached first so it is listening before any navigation happens.
   pageErrors: async ({ page }, use) => {
     await use(watchErrors(page));

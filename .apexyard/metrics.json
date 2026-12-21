@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
+  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
   "bundle": {
     "available": true,
     "budgets_ok": 6,
@@ -21,13 +21,13 @@
         "raw_bytes": 499941
       },
       {
-        "file": "ProjectSummaryTab-CtR_kOdI.js",
+        "file": "ProjectSummaryTab-uQF1nO3t.js",
         "gzip_bytes": 144829,
         "raw_bytes": 444476
       },
       {
-        "file": "AutoImportTab-B7ThYKkO.js",
-        "gzip_bytes": 84270,
+        "file": "AutoImportTab-CMguY_Tg.js",
+        "gzip_bytes": 84277,
         "raw_bytes": 271602
       },
       {
@@ -36,8 +36,8 @@
         "raw_bytes": 283325
       },
       {
-        "file": "index.es-DleAkm5r.js",
-        "gzip_bytes": 51664,
+        "file": "index.es-C-h2kr4p.js",
+        "gzip_bytes": 51665,
         "raw_bytes": 151183
       },
       {
@@ -51,14 +51,14 @@
         "raw_bytes": 141455
       },
       {
-        "file": "HomeTab-CLRo_Y0x.js",
-        "gzip_bytes": 43342,
+        "file": "HomeTab-VkYEPmk9.js",
+        "gzip_bytes": 43345,
         "raw_bytes": 135947
       },
       {
-        "file": "index-mZPjJpka.js",
-        "gzip_bytes": 35877,
-        "raw_bytes": 114244
+        "file": "index-CHuHhch_.js",
+        "gzip_bytes": 37034,
+        "raw_bytes": 117284
       },
       {
         "file": "jszip.min-CiouRDUD.js",
@@ -69,10 +69,10 @@
     "metrics": [
       {
         "budget_kb": 110,
-        "gzip_kb": 91.1,
+        "gzip_kb": 92.3,
         "metric": "Initial load (entry + preloads + CSS)",
         "over": false,
-        "used_pct": 83
+        "used_pct": 84
       },
       {
         "budget_kb": 560,
@@ -97,14 +97,14 @@
       },
       {
         "budget_kb": 1560,
-        "gzip_kb": 1456.3,
+        "gzip_kb": 1459.4,
         "metric": "Total JavaScript (all chunks)",
         "over": false,
-        "used_pct": 93
+        "used_pct": 94
       },
       {
         "budget_kb": 1580,
-        "gzip_kb": 1471.3,
+        "gzip_kb": 1474.4,
         "metric": "Total shipped assets",
         "over": false,
         "used_pct": 93
@@ -115,7 +115,7 @@
   "eslint": {
     "available": true,
     "errors": 0,
-    "files_with_findings": 49,
+    "files_with_findings": 50,
     "passed": true,
     "top_rules": [
       {
@@ -141,7 +141,7 @@
       {
         "errors": 0,
         "rule": "jsx-a11y/no-static-element-interactions",
-        "warnings": 5
+        "warnings": 6
       },
       {
         "errors": 0,
@@ -159,17 +159,20 @@
         "warnings": 1
       }
     ],
-    "warnings": 566
+    "warnings": 567
   },
   "playwright": {
     "available": true,
-    "failed_count": 0,
-    "failures": [],
+    "failed_count": 2,
+    "failures": [
+      "ai-tools.spec.ts > Web Scraper — kelah.yallaqrcodes.com menu > MENU DATA unreachable → falls back to the page text, and says so",
+      "ai-tools.spec.ts > Web Scraper — kelah.yallaqrcodes.com menu > MENU DATA: items with sizes arrive as variant rows with their real prices; Jina is not needed"
+    ],
     "flaky_count": 0,
-    "passed": true,
-    "passed_count": 215,
+    "passed": false,
+    "passed_count": 217,
     "skipped_count": 1,
-    "total": 216
+    "total": 220
   },
   "schema": "apexyard.evidence.metrics/1",
   "typescript": {
@@ -181,18 +184,18 @@
   "vitest": {
     "available": true,
     "coverage": {
-      "branches_pct": 88.08,
-      "functions_pct": 98.75,
+      "branches_pct": 88.11,
+      "functions_pct": 98.76,
       "lines_pct": 99.17,
       "statements_pct": 99.17
     },
     "passed": true,
     "tests": {
       "failed": 0,
-      "passed": 1482,
+      "passed": 1487,
       "skipped": 0,
-      "suites": 336,
-      "total": 1482
+      "suites": 338,
+      "total": 1487
     }
   }
 }
