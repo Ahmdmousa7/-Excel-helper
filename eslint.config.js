@@ -23,6 +23,8 @@ export default tseslint.config(
       // also has to be ignored here, or ESLint lints a minified bundle and
       // reports ~12,700 errors in vendor code.
       'dist-e2e/**',
+      // The Chrome extension build (npm run build:extension).
+      'dist-extension/**',
       'node_modules/**',
       'coverage/**',
       'playwright-report/**',

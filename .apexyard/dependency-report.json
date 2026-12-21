@@ -1,15 +1,15 @@
 {
-  "attestation_id": "sha256:94c1958f62091354785d5c9367301a8987c8ab62ab3203205a53519e9602572a",
+  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
   "audit": {
     "blocking_advisories": [],
     "critical": 0,
     "high": 0,
     "info": 0,
     "low": 0,
-    "moderate": 5,
+    "moderate": 0,
     "passed": true,
     "scope": "production dependencies only (--omit=dev)",
-    "total": 5
+    "total": 0
   },
   "available": true,
   "development_count": 22,

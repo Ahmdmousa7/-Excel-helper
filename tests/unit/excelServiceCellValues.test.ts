@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as XLSX from 'xlsx';
-import { getSheetData } from '../../services/excelService';
+import { getSheetData, usedRange, sheetFirstRow } from '../../services/excelService';
 
 /**
  * TD-038 regression, driven through the REAL `getSheetData` against a REAL file.
@@ -187,5 +187,45 @@ describe('raw mode is untouched', () => {
     const numberCol = (rows[0] as string[]).indexOf('Barcode (stored as number)');
     const comp001 = rows.slice(1).find((r) => r[0] === 'COMP-001')!;
     expect(String(comp001[numberCol])).toBe('1234567890123');
+  });
+});
+
+describe('getSheetData — declared range far beyond the data', () => {
+  it('reads only up to the last filled cell, keeping positions', () => {
+    const ws: any = XLSX.utils.aoa_to_sheet([[null, 'Name'], [null, 'Tea']]);
+    ws['!ref'] = 'A1:O1048472';
+    ws['C900000'] = { t: 'z' }; // a formatted, empty cell
+    const wb = { SheetNames: ['S'], Sheets: { S: ws } };
+    expect(usedRange(ws)).toBe('A1:B2');
+    expect(getSheetData(wb, 'S', true)).toEqual([['', 'Name'], ['', 'Tea']]);
+  });
+});
+
+describe('usedRange — sheets with nothing but formatting', () => {
+  it('reads one cell, not the declared million rows', () => {
+    const ws: any = { '!ref': 'A1:O1048472' };
+    for (let i = 1; i <= 50; i++) ws[`A${i}`] = { t: 'z' };
+    expect(usedRange(ws)).toBe('A1');
+    const t = Date.now();
+    getSheetData({ SheetNames: ['S'], Sheets: { S: ws } }, 'S', true);
+    expect(Date.now() - t).toBeLessThan(500);
+  });
+  it('an empty-string cell does not extend the range', () => {
+    const ws: any = XLSX.utils.aoa_to_sheet([['Name'], ['Tea']]);
+    ws['!ref'] = 'A1:D5000';
+    ws['D5000'] = { t: 's', v: '' };
+    expect(usedRange(ws)).toBe('A1:A2');
+  });
+});
+
+describe('sheetFirstRow — row numbers match Excel', () => {
+  it('is the row the read starts at', () => {
+    // Some writers declare the range from the first filled cell (`B3:C4`), not A1.
+    const ws = XLSX.utils.aoa_to_sheet([['Name', 'SKU'], ['Tea', 'A1']], { origin: 'B3' } as XLSX.AOA2SheetOpts);
+    ws['!ref'] = 'B3:C4';
+    const wb = { Sheets: { S: ws }, SheetNames: ['S'] };
+    expect(sheetFirstRow(wb, 'S')).toBe(2);
+    expect(getSheetData(wb, 'S', true)[0]).toEqual(['Name', 'SKU']);
+    expect(sheetFirstRow(wb, 'missing')).toBe(0);
   });
 });

@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:94c1958f62091354785d5c9367301a8987c8ab62ab3203205a53519e9602572a` |
-| Reviewed scope | `756bd27...HEAD` |
-| Reviewed at commit | `05cdb426386c` |
+| Attestation id | `sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320` |
+| Reviewed scope | `f2480139a713ac42531ba4d015de4951e899d4f2...HEAD` |
+| Reviewed at commit | `b4aa1d3fbdf5` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **COMMENT** |
-| Files reviewed | 11 |
+| Files reviewed | 80 |
 
 ## What this is, and what it is not
 
@@ -29,32 +29,32 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 |---|---:|
 | critical | 0 |
 | high | 0 |
-| medium | 2 |
-| low | 2 |
-| info | 1 |
+| medium | 3 |
+| low | 3 |
+| info | 0 |
 
-This PR adds a same-window postMessage bridge so the Account Setup userscript can push a Zoho task's files into the OCR tab and take the Rewaa workbook back, plus a second independent model reading that cross-checks every extracted price before anything is sent. The work is well-built: ADR-0008 documents both decisions with rejected alternatives, `utils/zohoBridge.ts` and `utils/ocrReview.ts` are pure and unit-tested (12 tests pass), five e2e specs cover the auto-start / hold / auto-send paths including the corrupt-payload and partial-cross-check cases, `tsc --noEmit` is clean, every `eslint-disable` carries a reason, and `key={i}` was replaced with a WeakMap row identity. No blocking-handbook violation and nothing high or critical. Two medium items are worth a look: the auto-send gate treats "never cross-checked" as "cross-checked and clean", and the new review panel wraps its interactive list in one aria-live region so keyboard focus is lost on every fix.
+A large revamp that adds the Rewaa Helper Chrome extension (MV3 manifest + background worker), a five-phase Auto Import flow (new Upload/Review/Output/Recipe steps), the Zoho/platform/Cognito service layer under services/rewaa/, a learning + behavior-log subsystem with localStorage stores, and a substantial unit/e2e test suite. Security posture is sound: no secrets in the diff, tokens are memory-only, the backdoor link's email is checked against the task's, dry run is the default, and the material decisions (extension packaging, magic-link login, the broad *.amazonaws.com host permission, the 30-day backdoor extension) are all recorded in ADR-0009 — no AgDR gap. Six findings, none blocking: one real reporting bug in runUpload's per-kind counts after a mid-run step failure, a spread-over-unbounded-array crash risk in the phase-6 report writer, an incomplete confirm dialog for keyboard users, and three minor debt/perf/typing items. 19 further changed files (mostly utils/core/*.ts and vite.config.ts) were omitted from the review scope and are not assessed here.
 
 ## Quality gates
 
 | Gate | Result | Detail |
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
-| ESLint | pass | 0 error(s), 560 warning(s) |
-| Vitest | pass | 1115/1115 passed, lines 99.3% |
-| Playwright | pass | 205/206 passed |
+| ESLint | pass | 0 error(s), 566 warning(s) |
+| Vitest | pass | 1482/1482 passed, lines 99.17% |
+| Playwright | pass | 215/216 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
-| Accessibility | pass | 19 violation node(s) |
+| Accessibility | pass | 21 violation node(s) |
 
 A gate reading **not run** is not a gate that passed. Nothing in this bundle
 reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 160 source files, 42829 lines
+- 222 source files, 58168 lines
 - Layering violations: **0**
-- Files over 800 lines: **10**
+- Files over 800 lines: **12**
 - Probable duplicate implementations: **1**
 
 <details><summary>Largest files</summary>
@@ -64,13 +64,13 @@ reports zero failures for a tool that never executed.
 | `components/CompositeTab.tsx` | 1662 |
 | `components/VariableBalanceTab.tsx` | 1384 |
 | `components/OcrTab.tsx` | 1311 |
-| `components/FileValidationTab.tsx` | 1124 |
 | `services/geminiService.ts` | 1031 |
 | `utils/translations.ts` | 1018 |
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
+| `components/UploadStep.tsx` | 903 |
+| `components/ZidTab.tsx` | 845 |
 | `components/ProjectSummaryTab.tsx` | 841 |
-| `components/ZidTab.tsx` | 841 |
 
 </details>
 

@@ -13,6 +13,9 @@ interface FileUploaderBaseProps {
   handleGSheetImport: () => void;
   isImportingGSheet: boolean;
   handleReset: () => void;
+  /** The last file that could not be read, in the UI language. */
+  loadError?: string | null;
+  onDismissError?: () => void;
 }
 
 const FileUploaderBase: React.FC<FileUploaderBaseProps> = ({
@@ -24,12 +27,20 @@ const FileUploaderBase: React.FC<FileUploaderBaseProps> = ({
   setGsheetUrl,
   handleGSheetImport,
   isImportingGSheet,
-  handleReset
+  handleReset,
+  loadError,
+  onDismissError,
 }) => {
   const t = TRANSLATIONS[language];
 
   return (
     <div className={`bg-white rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 transition-all duration-300 ${fileData ? 'border-s-4 border-s-green-500' : ''}`}>
+      {loadError && (
+        <div className="mb-4 bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800 flex items-start justify-between gap-3" role="alert" data-testid="load-error">
+          <span>⛔ {loadError}</span>
+          {onDismissError && <button onClick={onDismissError} className="text-red-700 shrink-0" aria-label={language === 'ar' ? 'إخفاء' : 'Dismiss'}><X size={16} /></button>}
+        </div>
+      )}
       {!fileData ? (
         <div className="flex flex-col md:flex-row gap-6 items-stretch">
           <div className="flex-1 w-full">

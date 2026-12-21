@@ -41,3 +41,6 @@ dist-e2e/
 # Agent tooling only; never a runtime dependency. Not committed: it is a
 # derived artifact that goes stale on every commit and would churn diffs.
 graphify-out/
+
+# The Chrome extension build (npm run build:extension) — load it unpacked from here.
+dist-extension/

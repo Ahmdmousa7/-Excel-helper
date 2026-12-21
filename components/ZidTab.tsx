@@ -4,6 +4,9 @@ import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import { FileData, ProcessingStatus, LogEntry } from '../types';
 import { saveWorkbook, getSheetData, readExcelFile } from '../services/excelService';
+import { plainNumberString } from '../utils/cellText';
+import { identifierKey } from '../utils/identifiers';
+import { variableSafeName } from '../utils/core/text';
 import { TRANSLATIONS, Language } from '../utils/translations';
 import ProgressBar from './ProgressBar';
 import { Store, ListTree, Scissors, Trash2, Merge, Info, X, BookOpen, AlertCircle, Save, FileText, Settings, UploadCloud, Map as MapIcon, Filter, ArrowRight, Download, Eye, Package } from 'lucide-react';
@@ -142,7 +145,7 @@ const ZidTab: React.FC<Props> = ({ fileData, addLog, onReset, language = 'en' })
 
   const cleanCell = (cell: any) => {
       if (cell === null || cell === undefined) return null;
-      if (typeof cell === 'number') return cell.toLocaleString('fullwide', { useGrouping: false });
+      if (typeof cell === 'number') return plainNumberString(cell);
       if (typeof cell === 'string') {
           const trimmed = cell.trim();
           return trimmed === "" ? null : trimmed;
@@ -357,7 +360,7 @@ const ZidTab: React.FC<Props> = ({ fileData, addLog, onReset, language = 'en' })
           if (sku === null || sku === undefined) return "";
           let str = "";
           if (typeof sku === 'number') {
-              str = sku.toLocaleString('fullwide', { useGrouping: false });
+              str = plainNumberString(sku);
           } else {
               str = String(sku);
           }
@@ -445,7 +448,8 @@ const ZidTab: React.FC<Props> = ({ fileData, addLog, onReset, language = 'en' })
              });
              
              if (extras.size > 0) {
-                 filledName = `${filledName} - ${Array.from(extras).join(' - ')}`;
+                 // ` | `, not ` - `: Rewaa rejects hyphens in variable product names.
+                 filledName = variableSafeName(`${filledName} | ${Array.from(extras).join(' | ')}`);
              }
           }
           
@@ -462,7 +466,7 @@ const ZidTab: React.FC<Props> = ({ fileData, addLog, onReset, language = 'en' })
               if (!rowIsParent && !cleanedSku) {
                   errorDesc = errorDesc ? errorDesc + " | Missing SKU" : "Missing SKU";
               } else if (!rowIsParent && cleanedSku) {
-                  const dupCheckStr = cleanedSku.replace(/^0+/, '');
+                  const dupCheckStr = identifierKey(cleanedSku); // leading zeros count (D7)
                   if (seenSkus.has(dupCheckStr)) {
                       errorDesc = errorDesc ? errorDesc + " | Duplicate SKU" : "Duplicate SKU";
                   } else {

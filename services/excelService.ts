@@ -26,7 +26,15 @@ export const readExcelFile = async (file: File): Promise<FileData> => {
           sheets: workbook.SheetNames,
         });
       } catch (error) {
-        reject(error);
+        // A damaged file (seen on a real .xls whose shared-string table is cut
+        // short) fails deep in the parser with "Cannot read properties of
+        // undefined" — say what to do instead.
+        const friendly = new Error(
+          `ما قدرت أقرأ الملف "${file.name}" — يبدو إنه تالف. افتحه في Excel واحفظه باسم جديد بصيغة xlsx وارفعه مرة ثانية. ` +
+          `(Could not read "${file.name}" — it looks damaged. Open it in Excel, save it as a new .xlsx and upload that.)`,
+        );
+        console.warn('[readExcelFile]', error);
+        reject(friendly);
       }
     };
     reader.onerror = (error) => reject(error);
@@ -92,11 +100,50 @@ export const fetchGoogleSheet = async (url: string): Promise<FileData> => {
   throw new Error(lastError?.message || "Failed to fetch Google Sheet. Check internet or privacy settings.");
 };
 
+/** The declared range cut down to its last non-empty cell (same start). */
+export function usedRange(worksheet: any): string {
+  const ref = worksheet['!ref'] || 'A1';
+  const range = XLSX.utils.decode_range(ref);
+  let maxR = range.s.r;
+  let maxC = range.s.c;
+  let any = false;
+  for (const key of Object.keys(worksheet)) {
+    if (key[0] === '!') continue;
+    const cell = worksheet[key];
+    // Formatting only, or an empty string with no formula: not data.
+    if (!cell || cell.t === 'z' || ((cell.v === undefined || cell.v === '') && cell.f === undefined)) continue;
+    const at = XLSX.utils.decode_cell(key);
+    if (at.r > maxR) maxR = at.r;
+    if (at.c > maxC) maxC = at.c;
+    any = true;
+  }
+  // A dense sheet keeps its cells in `!data`, not as keys: keep its range. A
+  // sheet whose cells are all formatting holds nothing — read just its first cell,
+  // not the million rows its declared range may span.
+  if (!any) return worksheet['!data'] ? ref : XLSX.utils.encode_cell(range.s);
+  return XLSX.utils.encode_range({ s: range.s, e: { r: Math.min(maxR, range.e.r), c: Math.min(maxC, range.e.c) } });
+}
+
+/**
+ * The Excel row (0-based) of `getSheetData`'s first row: a sheet whose range
+ * starts lower (`B3:F90`) is read from there, so row numbers shown to the user
+ * add this to match Excel.
+ */
+export function sheetFirstRow(workbook: any, sheetName: string): number {
+  const worksheet = workbook?.Sheets?.[sheetName];
+  return worksheet ? XLSX.utils.decode_range(usedRange(worksheet)).s.r : 0;
+}
+
 export const getSheetData = (workbook: any, sheetName: string, raw: boolean = false): SheetData => {
   const worksheet = workbook.Sheets[sheetName];
   if (!worksheet) return [];
 
-  const data = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "", raw: raw }) as any[][];
+  // Only up to the last cell that holds something: a real task file declared
+  // A1:O1048472 (formatted empty rows to the bottom of Excel) for 195 rows of
+  // data, and reading the declared range built a million rows — 13 s in Node,
+  // a frozen tab in the browser. The start stays where it was, so row and
+  // column positions do not move.
+  const data = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "", raw: raw, range: usedRange(worksheet) }) as any[][];
 
   if (!raw) {
     // TEXT MODE — SheetJS's own output, with ONE class of cell corrected.

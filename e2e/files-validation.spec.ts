@@ -143,25 +143,22 @@ test.describe('Files Validation — duplicates and issue sheets', () => {
     expect(p3.SheetNames).not.toContain('Err_Loss Alert');
   });
 
-  test('generated SKUs cannot collide: they now go through the duplicate check', async ({ app, page }) => {
+  test('generated SKUs are sequential and never take a code already in the file', async ({ app, page }) => {
     test.setTimeout(120_000);
-    // Force every generated SKU to be identical — what the birthday bound makes
-    // likely on a large file (~39% at 1,000 blank SKUs), made certain here.
-    await page.addInitScript(() => { Math.random = () => 0.5; });
     await validate(app, page, [
       ['Name', 'SKU', 'Barcode', 'Retail Price', 'Cost'],
-      ['A', '', 'B1', 1, 0],                 // generated Rewaa-500000
-      ['B', '', 'B2', 1, 0],                 // generated Rewaa-500000 again
-      ['C', 'Rewaa-500000-1', 'B3', 1, 0],   // a REAL SKU already sitting on the first suffix
+      ['A', '', 'B1', 1, 0],          // generated
+      ['B', '', 'B2', 1, 0],          // generated
+      ['C', 'Rewaa-1', 'B3', 1, 0],   // a REAL SKU, further down the file
+      ['D', 'S4', 'Rewaa-2', 1, 0],   // a barcode on the next code
     ]);
     const wb = XLSX.read(await download(page), { type: 'buffer' });
     const data = rowsOf(wb, 'Validated Data');
     const sku = (data[0] as string[]).indexOf('SKU');
     const skus = data.slice(1).map((r) => String(r[sku]));
 
-    // Before: A and B both shipped as Rewaa-500000. Now B is resolved, skipping
-    // the -1 that row C already owns, and C's real SKU is untouched.
-    expect(skus).toEqual(['Rewaa-500000', 'Rewaa-500000-2', 'Rewaa-500000-1']);
-    expect(new Set(skus).size).toBe(3);
+    // Generated after the whole file is read: they skip Rewaa-1 (a later row's
+    // SKU) and Rewaa-2 (a barcode), and C's real SKU is untouched.
+    expect(skus).toEqual(['Rewaa-3', 'Rewaa-4', 'Rewaa-1', 'S4']);
   });
 });

@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:94c1958f62091354785d5c9367301a8987c8ab62ab3203205a53519e9602572a",
+  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
   "bundle": {
     "available": true,
     "budgets_ok": 6,
@@ -21,9 +21,14 @@
         "raw_bytes": 499941
       },
       {
-        "file": "ProjectSummaryTab-Bjqws_NU.js",
-        "gzip_bytes": 144828,
+        "file": "ProjectSummaryTab-CtR_kOdI.js",
+        "gzip_bytes": 144829,
         "raw_bytes": 444476
+      },
+      {
+        "file": "AutoImportTab-B7ThYKkO.js",
+        "gzip_bytes": 84270,
+        "raw_bytes": 271602
       },
       {
         "file": "geminiService-DD6ngwcF.js",
@@ -31,8 +36,8 @@
         "raw_bytes": 283325
       },
       {
-        "file": "index.es-DPvB_5XH.js",
-        "gzip_bytes": 51663,
+        "file": "index.es-DleAkm5r.js",
+        "gzip_bytes": 51664,
         "raw_bytes": 151183
       },
       {
@@ -46,33 +51,28 @@
         "raw_bytes": 141455
       },
       {
-        "file": "HomeTab-B_mtmEEr.js",
-        "gzip_bytes": 43359,
-        "raw_bytes": 135983
+        "file": "HomeTab-CLRo_Y0x.js",
+        "gzip_bytes": 43342,
+        "raw_bytes": 135947
       },
       {
-        "file": "index-CuVs5aSu.js",
-        "gzip_bytes": 33904,
-        "raw_bytes": 109154
+        "file": "index-mZPjJpka.js",
+        "gzip_bytes": 35877,
+        "raw_bytes": 114244
       },
       {
         "file": "jszip.min-CiouRDUD.js",
         "gzip_bytes": 29698,
         "raw_bytes": 96519
-      },
-      {
-        "file": "CompositeTab-DITwdW7D.js",
-        "gzip_bytes": 19816,
-        "raw_bytes": 68291
       }
     ],
     "metrics": [
       {
         "budget_kb": 110,
-        "gzip_kb": 88.5,
+        "gzip_kb": 91.1,
         "metric": "Initial load (entry + preloads + CSS)",
         "over": false,
-        "used_pct": 80
+        "used_pct": 83
       },
       {
         "budget_kb": 560,
@@ -83,10 +83,10 @@
       },
       {
         "budget_kb": 60,
-        "gzip_kb": 11.1,
+        "gzip_kb": 11.8,
         "metric": "Total CSS",
         "over": false,
-        "used_pct": 18
+        "used_pct": 20
       },
       {
         "budget_kb": 120,
@@ -96,18 +96,18 @@
         "used_pct": 1
       },
       {
-        "budget_kb": 1450,
-        "gzip_kb": 1329.4,
+        "budget_kb": 1560,
+        "gzip_kb": 1456.3,
         "metric": "Total JavaScript (all chunks)",
         "over": false,
-        "used_pct": 92
+        "used_pct": 93
       },
       {
-        "budget_kb": 1470,
-        "gzip_kb": 1343.7,
+        "budget_kb": 1580,
+        "gzip_kb": 1471.3,
         "metric": "Total shipped assets",
         "over": false,
-        "used_pct": 91
+        "used_pct": 93
       }
     ],
     "passed": true
@@ -115,28 +115,28 @@
   "eslint": {
     "available": true,
     "errors": 0,
-    "files_with_findings": 46,
+    "files_with_findings": 49,
     "passed": true,
     "top_rules": [
       {
         "errors": 0,
         "rule": "@typescript-eslint/no-explicit-any",
-        "warnings": 282
+        "warnings": 283
       },
       {
         "errors": 0,
         "rule": "@typescript-eslint/no-unused-vars",
-        "warnings": 179
+        "warnings": 182
       },
       {
         "errors": 0,
         "rule": "jsx-a11y/label-has-associated-control",
-        "warnings": 63
+        "warnings": 64
       },
       {
         "errors": 0,
         "rule": "react-hooks/exhaustive-deps",
-        "warnings": 24
+        "warnings": 25
       },
       {
         "errors": 0,
@@ -151,10 +151,15 @@
       {
         "errors": 0,
         "rule": "no-empty",
-        "warnings": 3
+        "warnings": 2
+      },
+      {
+        "errors": 0,
+        "rule": "jsx-a11y/no-noninteractive-element-interactions",
+        "warnings": 1
       }
     ],
-    "warnings": 560
+    "warnings": 566
   },
   "playwright": {
     "available": true,
@@ -162,9 +167,9 @@
     "failures": [],
     "flaky_count": 0,
     "passed": true,
-    "passed_count": 205,
+    "passed_count": 215,
     "skipped_count": 1,
-    "total": 206
+    "total": 216
   },
   "schema": "apexyard.evidence.metrics/1",
   "typescript": {
@@ -176,18 +181,18 @@
   "vitest": {
     "available": true,
     "coverage": {
-      "branches_pct": 89.2,
-      "functions_pct": 99.17,
-      "lines_pct": 99.3,
-      "statements_pct": 99.3
+      "branches_pct": 88.08,
+      "functions_pct": 98.75,
+      "lines_pct": 99.17,
+      "statements_pct": 99.17
     },
     "passed": true,
     "tests": {
       "failed": 0,
-      "passed": 1115,
+      "passed": 1482,
       "skipped": 0,
-      "suites": 217,
-      "total": 1115
+      "suites": 336,
+      "total": 1482
     }
   }
 }

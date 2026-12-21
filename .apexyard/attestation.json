@@ -1,62 +1,338 @@
 {
-  "attestation_id": "sha256:94c1958f62091354785d5c9367301a8987c8ab62ab3203205a53519e9602572a",
+  "attestation_id": "sha256:b45a0e7e410e75f82cd8e3bc8bd9695196c98415cee330ddb8dec80117dd6320",
   "files": [
     {
-      "oid": "45848ce78d5cd48ef7908af3fb8a351673f3b8b3",
+      "oid": "4bc5d27c7d221f71afdc61904a7ec5f3d8acff9b",
+      "path": ".gitignore"
+    },
+    {
+      "oid": "34af338d1348227d0bdfd38ef4522852ac8997d8",
       "path": "App.tsx"
     },
     {
-      "oid": "4baa8fc5554aea990a18562bb41daae133cd787b",
-      "path": "components/OcrTab.tsx"
+      "oid": "30a00035a0a673b6802ee55d9bebfd70c5d86e02",
+      "path": "bundle-budget.json"
     },
     {
-      "oid": "b463607bd2db5d0fa09584b1314e8baea47a0764",
-      "path": "docs/adr/ADR-0008-zoho-bridge-and-ocr-price-double-check.md"
+      "oid": "9f744b81ef491cd3b41d958bb643915834d4ea14",
+      "path": "components/AutoImportTab.tsx"
     },
     {
-      "oid": "ba944f473e5080e3f7b23c349037df02cdb2d577",
-      "path": "e2e/ocr-rewaa-export.spec.ts"
+      "oid": "551357394985384edb443b3c782648582fa8c090",
+      "path": "components/BehaviorTab.tsx"
     },
     {
-      "oid": "89851e3589e97310f409bf5e23081f8af845d4e0",
-      "path": "e2e/ocr-zoho-review.spec.ts"
+      "oid": "89c3687f93bdb4b1903b997a29ddcc9da9422c06",
+      "path": "components/FileUploaderBase.tsx"
     },
     {
-      "oid": "938082707f517bd3a81bdd1b61ae84de8935f933",
+      "oid": "2ce0b8a4b834414ed016d0d6e8797ec7ba3edba0",
+      "path": "components/FileValidationTab.tsx"
+    },
+    {
+      "oid": "c27e2cac808433c8b3ee2c8189e435d60a4c5788",
+      "path": "components/LearnPanel.tsx"
+    },
+    {
+      "oid": "2d635b45c0f1980edf7e843c6d5f25a4e2bb2e58",
+      "path": "components/LearnedCard.tsx"
+    },
+    {
+      "oid": "90285ed718411cce7ea3d137b701bcc036dd46e5",
+      "path": "components/LearningTab.tsx"
+    },
+    {
+      "oid": "a56ec970605409bfd6974cd65b74a4c50ffdbd93",
+      "path": "components/OutputStep.tsx"
+    },
+    {
+      "oid": "4d25da6ef4fc792754b818e2bff80edc65635c55",
+      "path": "components/RecipeStep.tsx"
+    },
+    {
+      "oid": "dadc0fa868396848fa0741e278587a41cf13c132",
+      "path": "components/ReviewStep.tsx"
+    },
+    {
+      "oid": "95d6de8a48049b22dc767d733d2863e3ba3ecc4d",
+      "path": "components/SallaTab.tsx"
+    },
+    {
+      "oid": "ab5df0fd0ff1025b4cb8310f62f6c2ff2b70f710",
+      "path": "components/UploadStep.tsx"
+    },
+    {
+      "oid": "7b74652018a68651474867f4db8bec876e29e7be",
+      "path": "components/ZidTab.tsx"
+    },
+    {
+      "oid": "12c51f4e1e210251397b8eeae963202a292c5aaf",
+      "path": "components/expandRow.ts"
+    },
+    {
+      "oid": "3bbe17d770cbf0420d14a928350593c109ead478",
+      "path": "docs/adr/ADR-0009-chrome-extension-and-magic-link-login.md"
+    },
+    {
+      "oid": "6aa178b8f3a8cfb9dc22e28c2843da0f7358d199",
+      "path": "e2e/auto-import.spec.ts"
+    },
+    {
+      "oid": "851cec0f4e7b42ef87a4f3be7879e7e00d07ba3a",
+      "path": "e2e/behavior.spec.ts"
+    },
+    {
+      "oid": "1f9f96e167ae4f25d5016312041bb161f504c55a",
+      "path": "e2e/decisions.spec.ts"
+    },
+    {
+      "oid": "518cd3685976cfbd081100f0b1533b8c366e129b",
+      "path": "e2e/extension/upload.ext.spec.ts"
+    },
+    {
+      "oid": "df9a5cd795a6a2929224d74a61b59d5bc05e3d03",
+      "path": "e2e/files-validation.spec.ts"
+    },
+    {
+      "oid": "ed1b3b4caab3a27a3e7004c76d71479e5bb5b109",
+      "path": "e2e/output.spec.ts"
+    },
+    {
+      "oid": "66118ca8f6ac71a38b95647a590695183c29dcf0",
+      "path": "e2e/review.spec.ts"
+    },
+    {
+      "oid": "04e501f2b1a94813ca454e82632e010f35a80aba",
+      "path": "eslint.config.js"
+    },
+    {
+      "oid": "a4eea8bd62e34b7a7935fc9559b4d5bcac732ca4",
+      "path": "extension/background.js"
+    },
+    {
+      "oid": "04e743dc32a4a978a5a773793d3f04e62987510e",
+      "path": "extension/manifest.json"
+    },
+    {
+      "oid": "86f5b09b708c52004e3397d408dc8ded5a0f8dce",
       "path": "package-lock.json"
     },
     {
-      "oid": "6f07dbb22dce349d65ef061d5b31577efb802e42",
-      "path": "tests/unit/ocrReview.test.ts"
+      "oid": "8bfd8070cf6ed2cc10e241d26ede3daba5741dc8",
+      "path": "package.json"
     },
     {
-      "oid": "2dab483fa2eebba793aefce6faca5abdcb47bd01",
-      "path": "tests/unit/zohoBridge.test.ts"
+      "oid": "9599d88010c60cf27cb1480c009f8b22cf4c261a",
+      "path": "playwright.config.ts"
     },
     {
-      "oid": "564d837ce3ad28dac81bbff1991332654e0dd5cf",
-      "path": "utils/ocrReview.ts"
+      "oid": "9247cd1bc3a0f6d29c8afbe56bdff30f403dfbe6",
+      "path": "playwright.extension.config.ts"
     },
     {
-      "oid": "ed812dbf9f5f179d88f4997675ca49c17ff03494",
-      "path": "utils/translations.ts"
+      "oid": "583cd11dc2be564c00054b29fddf1a990d80de01",
+      "path": "services/behaviorStore.ts"
     },
     {
-      "oid": "996198a5cc1567624e211c40ae98c0fce986c1f8",
-      "path": "utils/zohoBridge.ts"
+      "oid": "ff9a96babc1eefcad10b8587a2f74332d4342841",
+      "path": "services/excelService.ts"
+    },
+    {
+      "oid": "62b375827dab2f9b338f54dba38f71ab0f3bac26",
+      "path": "services/learningStore.ts"
+    },
+    {
+      "oid": "059f987cedd08155546cc265dcb584a94200a248",
+      "path": "services/outputWorkbook.ts"
+    },
+    {
+      "oid": "b1b6c24414bcdfb5723ad4b07bdbf7a096cb31a1",
+      "path": "services/rewaa/chromeBridge.ts"
+    },
+    {
+      "oid": "2d0f43aa663e46eea4397d5951244610ebf4b869",
+      "path": "services/rewaa/connect.ts"
+    },
+    {
+      "oid": "2f3ca214240bb27726fa94208434e802af0ce065",
+      "path": "services/rewaa/platform.ts"
+    },
+    {
+      "oid": "a29346fbef5bcd8825b4ce5e80f10617fb26e282",
+      "path": "services/rewaa/runRecipes.ts"
+    },
+    {
+      "oid": "313154b81ed806fb91a0dee00c49fd53fdbd7f47",
+      "path": "services/rewaa/runUpload.ts"
+    },
+    {
+      "oid": "6488ce057da049da77d4783ae3b3aa67af563356",
+      "path": "services/rewaa/zoho.ts"
+    },
+    {
+      "oid": "fc29c16e0a4723c5a867d12ec341f8feb9a2528c",
+      "path": "services/summaryImage.ts"
+    },
+    {
+      "oid": "4e00ccb25bb0c5fd9b20371f671d05deba9ed833",
+      "path": "tests/unit/core/backdoor.test.ts"
+    },
+    {
+      "oid": "8462820e89670d5669689b7add191a8f65687763",
+      "path": "tests/unit/core/behavior.test.ts"
+    },
+    {
+      "oid": "5e2784f81a9a79f22f4128c22f3b633cac112576",
+      "path": "tests/unit/core/learning.test.ts"
+    },
+    {
+      "oid": "86f1d4b262693bb0dad148745634b2d47f1cd67f",
+      "path": "tests/unit/core/mapping.test.ts"
+    },
+    {
+      "oid": "4c5f5b5a9c0b3c1abd1a42c2ad19c15afdfcb918",
+      "path": "tests/unit/core/numbers.test.ts"
+    },
+    {
+      "oid": "da45f7e81a473f83855b0c9206db0b990cfce20b",
+      "path": "tests/unit/core/output.test.ts"
+    },
+    {
+      "oid": "c19058b196cd590fecfb54c1d9df614ab741191d",
+      "path": "tests/unit/core/plural.test.ts"
+    },
+    {
+      "oid": "886b502c0179258c490373b80cb18b0a0efbbf0a",
+      "path": "tests/unit/core/reader.test.ts"
+    },
+    {
+      "oid": "cc545c81787af475f94531420e1e809bb24e3961",
+      "path": "tests/unit/core/recipes.test.ts"
+    },
+    {
+      "oid": "9e439c254d02c4b6e293605a33f15e1d6f76f888",
+      "path": "tests/unit/core/review-tax.test.ts"
+    },
+    {
+      "oid": "c6dda141df967baa12b1b93b2cd4141be8f53db8",
+      "path": "tests/unit/core/source-classify.test.ts"
+    },
+    {
+      "oid": "ab4fc156049738eb6053ec1841dc35d23ea6d072",
+      "path": "tests/unit/core/templates.test.ts"
+    },
+    {
+      "oid": "561bc04e83f00fde97587ca50ea7f95d8d6a7876",
+      "path": "tests/unit/core/text.test.ts"
+    },
+    {
+      "oid": "5a9965b5f275c31a0b303a0c02fc73b181766ec0",
+      "path": "tests/unit/core/ui-helpers.test.ts"
+    },
+    {
+      "oid": "7c9cd2c15f6440981098c010e76c2e7abccc87d3",
+      "path": "tests/unit/core/upload.test.ts"
+    },
+    {
+      "oid": "9d246e3b646f911d27b92701086caf2de8f66c9d",
+      "path": "tests/unit/core/validate.test.ts"
+    },
+    {
+      "oid": "1f563648e48ed7d250ea31484772b9deb224bebb",
+      "path": "tests/unit/excelServiceCellValues.test.ts"
+    },
+    {
+      "oid": "fce82c35930f40ebd3f6707f98afe5d208bb4222",
+      "path": "tests/unit/rewaa/platform-run.test.ts"
+    },
+    {
+      "oid": "9d246e391a7f70c10efea3987c3dc0f0567d423b",
+      "path": "tests/unit/rewaa/run-recipes.test.ts"
+    },
+    {
+      "oid": "7d9486a302954ba3681961795c0c3f6ff0502b53",
+      "path": "utils/core/backdoor.ts"
+    },
+    {
+      "oid": "974f279c036c0ca7a273c6ab935baacc7921b34c",
+      "path": "utils/core/behavior.ts"
+    },
+    {
+      "oid": "66e8ecb026a67a0644797a92edf12dad3ed650f1",
+      "path": "utils/core/classify.ts"
+    },
+    {
+      "oid": "5bdf4fae12bcd446858e36ebb30397f57bf68faf",
+      "path": "utils/core/learning.ts"
+    },
+    {
+      "oid": "73369554f15529afe8989f367333f65762d6d033",
+      "path": "utils/core/mapping.ts"
+    },
+    {
+      "oid": "c1a1a1b6cbbce61d1f23f9c2f8a5f737e9f140b9",
+      "path": "utils/core/numbers.ts"
+    },
+    {
+      "oid": "3346cdfff32e746207b97c71cc2782d9562b9113",
+      "path": "utils/core/output.ts"
+    },
+    {
+      "oid": "dfeb9b13dfd3c11a1697adf9d77148f384f41e9e",
+      "path": "utils/core/plural.ts"
+    },
+    {
+      "oid": "007f802b9c45b92079f6d5fd936ed7ebe3adbbb2",
+      "path": "utils/core/reader.ts"
+    },
+    {
+      "oid": "345dbbfa54757d41facc17ee13fb3e0942fc5b18",
+      "path": "utils/core/recipes.ts"
+    },
+    {
+      "oid": "75211d6b4a89ef9557e4fd55875cb1d135a485af",
+      "path": "utils/core/review.ts"
+    },
+    {
+      "oid": "d0d03a8462651003813133e3f6337b43804200a4",
+      "path": "utils/core/source.ts"
+    },
+    {
+      "oid": "342ade18e39f6115d11a7a4b8f5e5e1ab4f9498a",
+      "path": "utils/core/tax.ts"
+    },
+    {
+      "oid": "2bd5191956af45e1bdbd8111dc1160652a10077c",
+      "path": "utils/core/templates.ts"
+    },
+    {
+      "oid": "3c3b6c5f29724bf0260347550337f95d95522e53",
+      "path": "utils/core/text.ts"
+    },
+    {
+      "oid": "86835459073a447eb56a34b6ec192693b1f19c17",
+      "path": "utils/core/upload.ts"
+    },
+    {
+      "oid": "16e3da3c2a68c978afcca7b4d3d8ee3f48054b14",
+      "path": "utils/core/validate.ts"
+    },
+    {
+      "oid": "85584dd78dfcf87ffc2176c05d0eb0fba502b5d1",
+      "path": "vite.config.ts"
     }
   ],
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 1,
-    "low": 2,
-    "medium": 2
+    "info": 0,
+    "low": 3,
+    "medium": 3
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "05cdb426386cda66949a2cada08a82ce14c9c6f3",
+  "reviewed_at_commit": "b4aa1d3fbdf51af894eeb416513fcdf7083cab5d",
   "schema": "apexyard.evidence.attestation/2",
-  "scope": "756bd27...HEAD",
+  "scope": "f2480139a713ac42531ba4d015de4951e899d4f2...HEAD",
   "verdict": "COMMENT"
 }

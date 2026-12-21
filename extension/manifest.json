@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Rewaa Helper",
+  "version": "0.7.0",
+  "description": "Prepare client product files for Rewaa and upload them to the merchant's account from the Zoho task.",
+  "action": {
+    "default_title": "Open Rewaa Helper",
+    "default_icon": { "128": "icon.png" }
+  },
+  "icons": { "128": "icon.png" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["tabs", "scripting", "storage"],
+  "host_permissions": [
+    "https://crm.zoho.com/*",
+    "https://platform.rewaatech.com/*",
+    "https://admin.platform.rewaatech.com/*",
+    "https://cognito-idp.ap-south-1.amazonaws.com/*",
+    "https://*.amazonaws.com/*"
+  ]
+}
