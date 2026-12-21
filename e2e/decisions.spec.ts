@@ -132,3 +132,33 @@ test('unnamed products carry the SKU, cut-off codes and words in barcodes are sh
   await page.getByTestId('to-mapping').click();
   await expect(page.getByTestId('map-select-0')).toBeVisible();
 });
+
+test('moving between sheets in phase 3 keeps the other sheets\' open decisions counted', async ({ app, page }) => {
+  test.setTimeout(120_000);
+  const wb = XLSX.utils.book_new();
+  for (const name of ['Drinks', 'Food']) {
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ['Product Name', 'SKU', 'Retail Price', 'Category', 'Enable Stock Management'],
+      [`${name} A`, `${name}-1`, 5, name, 'x'],
+      [`${name} B`, `${name}-2`, 7, name, 'x'],
+    ]), name);
+  }
+  await app.goto();
+  await app.openToolMatching(/Auto Import/);
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'two-sheets.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })),
+  });
+  await expect(page.getByTestId('auto-import')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('step-c').click();
+  await page.getByTestId('to-phase-3').click();
+  await expect(page.getByTestId('kpi-pending')).toContainText('2');
+  await expect(page.getByTestId('phase-4')).toContainText('2 decisions left');
+  await page.getByTestId('sheet-picker').selectOption('1');
+  await expect(page.getByTestId('kpi-pending')).toContainText('2');
+  // Both sheets: before, the first sheet's results were dropped on the switch.
+  await expect(page.getByTestId('phase-4')).toContainText('4 decisions left');
+  await page.getByTestId('sheet-picker').selectOption('0');
+  await expect(page.getByTestId('phase-4')).toContainText('4 decisions left');
+});

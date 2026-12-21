@@ -330,8 +330,16 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     [classification],
   );
   const fieldIndex = useMemo(() => product?.fields ?? {}, [product]);
-  // A new mapping or grouping makes the saved check results stale.
-  useEffect(() => { setRuns({}); }, [fieldIndex, variableRows]);
+  // A new mapping or grouping makes this sheet's saved check results stale.
+  // Moving to another sheet keeps every sheet's results (and so its open decisions).
+  const runInputs = useRef<number | null>(null);
+  useEffect(() => {
+    const same = runInputs.current === activeSheet;
+    runInputs.current = activeSheet;
+    if (same) setRuns((prev) => { if (!(activeSheet in prev)) return prev; const next = { ...prev }; delete next[activeSheet]; return next; });
+    // Only a change of this sheet's inputs counts; activeSheet is read, not watched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldIndex, variableRows]);
 
   // --- Behavior log ---------------------------------------------------------
   /** Time in the phase being left; the furthest phase reached. */
