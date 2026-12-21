@@ -97,6 +97,8 @@ export const RULES = {
   'barcode-equals-sku': { severity: 'confirm', en: 'Barcode equals a SKU — suffixed', ar: 'باركود يساوي SKU — أضيفت لاحقة' },
   'number-format': { severity: 'auto', en: 'Number format fixed', ar: 'تنسيق رقم أُصلح' },
   'number-invalid': { severity: 'block', en: 'Not a number', ar: 'ليس رقماً' },
+  'price-range': { severity: 'block', en: 'A price range ("10-20") — this is a variable product: enter each option with its own price', ar: 'مدى سعر (مثل "10-20") — هذا منتج متعدد: أدخل كل خيار بسعره' },
+  'price-from': { severity: 'confirm', en: 'A starting price ("from 10") — the number is taken as the price', ar: 'سعر "يبدأ من" (مثل "من 10") — أخذنا الرقم كسعر' },
   'number-with-unit': { severity: 'block', en: 'A number with a unit ("5 pcs") — the cell must hold the number only', ar: 'رقم معه وحدة (مثل "5 حبة") — لازم الخلية فيها الرقم بس' },
   'number-negative': { severity: 'auto', en: 'Negative value set to 0', ar: 'قيمة سالبة صارت 0' },
   'boolean-normalized': { severity: 'auto', en: 'Yes/no value normalized', ar: 'قيمة نعم/لا وُحّدت' },
@@ -168,11 +170,22 @@ export function hasInvalidIdChars(id: string): boolean {
 }
 
 /**
- * A SKU or a barcode may also hold a dot or a slash (`A.123`, `12/5`): the
- * platform accepts them (the user's rule) — except in a variable product's SKU
- * (see `variableSafeSku`).
+ * A SKU or a barcode may also hold a dot or a slash (`A.123`, `12/5`) and
+ * brackets, a colon or a plus (`A(2)`, `12[`, `X:5`, `A+B`): the platform
+ * accepts them (the user's rules) — except a dot or slash in a variable
+ * product's SKU (see `variableSafeSku`).
  */
-const SKU_ALLOWED = /^[a-zA-Z0-9\-_|./\u0600-\u06FF\s]*$/;
+const SKU_ALLOWED = /^[a-zA-Z0-9\-_|./()[\]{}:+\u0600-\u06FF\s]*$/;
+/** Without the brackets, colon and plus: a code holding them may be a scanner slip (`[6281036002389]`). */
+const SKU_PLAIN = /^[a-zA-Z0-9\-_|./\u0600-\u06FF\s]*$/;
+
+const PRICE_FIELDS = new Set(['retail_price', 'cost', 'buy_price']);
+const NUM = '[\\d٠-٩][\\d٠-٩.,٫٬]*';
+const UNIT = '(?:\\s*[A-Za-z\\u0621-\\u064A.]+)?';
+/** "10-20", "من 10 الى 20 ريال": a range — a variable product (the user's rule). */
+const PRICE_RANGE = new RegExp(`^(?:من\\s*|from\\s+)?${NUM}${UNIT}\\s*(?:-|–|—|~|to|الى|إلى|ل)\\s*${NUM}${UNIT}$`, 'i');
+/** "من 10", "يبدأ من 10 ريال", "starting from 10": the number is the price, by decision. */
+const PRICE_FROM = new RegExp(`^(?:(?:ي|ت)?(?:بدأ|بدا|بتدي)\\s+(?:من\\s+)?|ابتداء[ًا]?\\s+من\\s+|من\\s+|(?:starting|starts)\\s+(?:from|at)\\s+|from\\s+)(${NUM})${UNIT}$`, 'i');
 
 export function hasInvalidSkuChars(id: string): boolean {
   return !SKU_ALLOWED.test(id);
@@ -495,8 +508,12 @@ export async function validateRows(
           // A barcode with Arabic in it is still checked with the old set: `منتج/1` is
           // words in the barcode column (it blocks), not a code with a slash.
           const arabicBarcode = isBarcode && /[؀-ۿ]/.test(strVal);
-          if (isSku || (isBarcode && !arabicBarcode) ? hasInvalidSkuChars(strVal) : hasInvalidIdChars(strVal)) {
-            const repair = repairIdentifierDetail(strVal);
+          const skuLike = isSku || (isBarcode && !arabicBarcode);
+          // Brackets, a colon or a plus are accepted (the user's rule) — unless the value is
+          // a clear code around them (`[6281036002389]`): then it is recovered as before.
+          const slip = skuLike && !hasInvalidSkuChars(strVal) && !SKU_PLAIN.test(strVal) ? repairIdentifierDetail(strVal) : null;
+          if (skuLike ? hasInvalidSkuChars(strVal) || slip?.value : hasInvalidIdChars(strVal)) {
+            const repair = slip ?? repairIdentifierDetail(strVal);
             const fixed = repair?.value;
             if (opts.repairs && isBarcode && !fixed && isBarcodeText(strVal, getVal('name'))) {
               fail(cIdx, 'barcode-text', `[${header}]: Words, not a barcode — check the column mapping`);
@@ -547,6 +564,20 @@ export async function validateRows(
           // and keeps blocking.
           const sci = num === null && /^[-+]?\d+(\.\d+)?[eE][-+]?\d+$/.test(strVal.trim()) ? Number(strVal.trim()) : null;
           if (sci !== null && Number.isFinite(sci) && Math.abs(sci) < 1e9) num = Math.abs(sci) < 0.005 ? 0 : sci;
+          if (num === null && PRICE_FIELDS.has(field.key)) {
+            const t = strVal.trim();
+            const from = PRICE_FROM.exec(t);
+            const n = from ? parseLocaleNumber(from[1]) : null;
+            if (opts.repairs && n !== null && n >= 0) {
+              row[cIdx] = n;
+              act(r, cIdx, 'price-from', `Took Starting Price (${field.label})`);
+              continue;
+            }
+            if (!from && PRICE_RANGE.test(t)) {
+              fail(cIdx, 'price-range', `[${header}]: A price range — a variable product`);
+              continue;
+            }
+          }
           if (num === null) {
             // "5 حبة": flagged on its own and still blocks (the user's rule) — the
             // unit may mean a pack, so the number alone is not taken.

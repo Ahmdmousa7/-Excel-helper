@@ -151,7 +151,7 @@ export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
  * A generated SKU is not here: it is information only (the user's rule) — see `GENERATED_INFO`.
  */
 export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
-  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing', 'sku-variable-chars', 'category-promoted',
+  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing', 'sku-variable-chars', 'category-promoted', 'price-from',
   'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
 ]);
 

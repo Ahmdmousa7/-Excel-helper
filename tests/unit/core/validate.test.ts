@@ -158,6 +158,14 @@ describe('identifiers', () => {
     expect(performance.now() - t0).toBeLessThan(500);
   });
 
+  it('brackets, a colon or a plus are accepted in a SKU or barcode; a clear code around them is still recovered', async () => {
+    const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [['A', 'A(2)', 'X:5'], ['B', 'B[1]{2}', 'A+B'], ['C', 'C1', '[6281036002389]']], { repairs: true });
+    expect(r.col('SKU')).toEqual(['A(2)', 'B[1]{2}', 'C1']);
+    expect(r.col('Barcode')).toEqual(['X:5', 'A+B', '6281036002389']);
+    expect(r.rules).toEqual(['id-repaired']);
+    expect((await run({ Name: 'name', SKU: 'sku' }, [['A', 'A*2']])).rules).toEqual(['id-invalid-chars']);
+  });
+
   it('a dot or slash in a barcode is accepted as it is (the platform takes them)', async () => {
     const r = await run({ Name: 'name', SKU: 'sku', Barcode: 'barcode' }, [['A', 'A1', 'AB/12'], ['B', 'B1', '9.5']]);
     expect(r.col('Barcode')).toEqual(['AB/12', '9.5']);
@@ -282,6 +290,18 @@ describe('numbers', () => {
     const r = await run({ Name: 'name', Price: 'retail_price' }, [['A', '1,234'], ['B', '12,5'], ['C', '١٥'], ['D', 9]]);
     expect(r.col('Price')).toEqual([1234, 12.5, 15, 9]);
     expect(r.actions.map((a) => a.length)).toEqual([1, 1, 1, 0]);
+  });
+
+  it('a price range is a variable product and blocks; a starting price ("من 10") is taken by decision', async () => {
+    const r = await run({ Name: 'name', Price: 'retail_price', Cost: 'cost', Qty: 'qty' }, [
+      ['A', '10-20', '', ''], ['B', 'من 10 الى 20 ريال', '', ''], ['C', 'من 10', 'يبدأ من ٧٫٥ ريال', ''], ['D', 'starting from 12 SAR', '', ''], ['E', '', '', 'من 5'],
+    ], { repairs: true });
+    expect(r.rules).toEqual(['price-range', 'price-range', 'price-from', 'price-from', 'price-from', 'number-invalid']);
+    expect(r.col('Price').slice(2, 4)).toEqual([10, 12]);
+    expect(r.col('Cost')[2]).toBe(7.5);
+    expect(r.errors[0].msg).toContain('variable product');
+    // The old Files Validation tool (no repairs) applies nothing.
+    expect((await run({ Name: 'name', Price: 'retail_price' }, [['C', 'من 10']], { repairs: false })).rules).toEqual(['number-invalid']);
   });
 
   it('not a number is an error; a negative becomes 0', async () => {
