@@ -1,6 +1,6 @@
 
 import { isBridgeMode } from './utils/zohoBridge';
-import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import { FileData, LogEntry } from './types';
 import { ApiKeyStatus } from './types/ai.types';
 // excelService is imported dynamically in the handlers below (TD-004): it pulls
@@ -9,6 +9,8 @@ import { ApiKeyStatus } from './types/ai.types';
 import { getStoredApiKeys, setStoredApiKeys } from './services/apiKeyStorage';
 // verifyGeminiKey is imported dynamically where used (TD-004): it lives in
 // geminiService, which pulls @google/genai (~52 KB gzipped).
+import { BETA_TOOLS } from './utils/core/betaLock';
+import { isBetaUnlocked, relockBeta } from './services/betaLockStore';
 import { TRANSLATIONS, Language } from './utils/translations';
 import LogViewer from './components/LogViewer';
 import { useVoiceControl } from './hooks/useVoiceControl';
@@ -31,6 +33,7 @@ const OcrTab = lazy(() => import('./components/OcrTab'));
 const GoogleSheetsTab = lazy(() => import('./components/GoogleSheetsTab'));
 const FileValidationTab = lazy(() => import('./components/FileValidationTab'));
 const AutoImportTab = lazy(() => import('./components/AutoImportTab'));
+const BetaLockDialog = lazy(() => import('./components/BetaLockDialog'));
 const LearningTab = lazy(() => import('./components/LearningTab'));
 const BehaviorTab = lazy(() => import('./components/BehaviorTab'));
 const VariableBalanceTabV2 = lazy(() => import('./components/VariableBalanceTabV2'));
@@ -57,7 +60,7 @@ import {
   Image as ImageIcon, Scissors, FileImage, Zap, QrCode, FileText, RefreshCw, AlertTriangle, 
   Package, Globe, ScanText, ChevronRight, Hexagon, Palette, ChevronLeft, Info, HelpCircle, RotateCcw,
   Languages, PanelBottomOpen, PanelBottomClose, Terminal, Store, Network, Link as LinkIcon, ArrowRight, UserPlus, Home, Mic, MicOff, ShieldCheck, ArrowDownRight, Search, Bot, Building2, Lightbulb,
-  Eraser, GitCompare, Filter, Combine, SplitSquareHorizontal, Loader2, Wand2, Brain, Activity
+  Eraser, GitCompare, Filter, Combine, SplitSquareHorizontal, Loader2, Wand2, Brain, Activity, Lock
 } from 'lucide-react';
 
 declare let google: any;
@@ -136,6 +139,14 @@ const TabLoadingFallback: React.FC = () => (
 const App: React.FC = () => {
   // Default to Home (-1); opened by the Account Setup userscript (#zoho-bridge) → straight to OCR (12)
   const [activeTab, setActiveTab] = useState<number>(() => (isBridgeMode() ? 12 : -1));
+  // Beta lock on the Rewaa Helper tools (utils/core/betaLock.ts): a tool behind
+  // it opens only after the PIN; until then the PIN window asks for it.
+  const [betaUnlocked, setBetaUnlocked] = useState(isBetaUnlocked);
+  const [betaPending, setBetaPending] = useState<number | null>(null);
+  const openTab = useCallback((id: number) => {
+    if (BETA_TOOLS.has(id) && !betaUnlocked) setBetaPending(id);
+    else setActiveTab(id);
+  }, [betaUnlocked]);
   const [fileData, setFileData] = useState<FileData | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [showLogs, setShowLogs] = useState<boolean>(false);
@@ -397,7 +408,7 @@ const App: React.FC = () => {
   };
 
   const tabs = [
-    { id: -1, title: t.tabs.home, icon: <Home size={18} />, description: t.toolInfo.home.desc, instructions: t.toolInfo.home.instr, component: <HomeTab onNavigate={setActiveTab} recentFiles={recentFiles} onLoadGSheet={handleGSheetLoad} fileData={fileData} /> },
+    { id: -1, title: t.tabs.home, icon: <Home size={18} />, description: t.toolInfo.home.desc, instructions: t.toolInfo.home.instr, component: <HomeTab onNavigate={openTab} recentFiles={recentFiles} onLoadGSheet={handleGSheetLoad} fileData={fileData} /> },
     { id: 40, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 41, title: language === 'ar' ? 'ما تعلّمته الأداة' : 'What the tool learned', icon: <Brain size={18} />, description: language === 'ar' ? 'قواعد الرفض اللي تعلّمتها الأداة، أسماء الأعمدة، ونسبة الرفض — مع تصدير واستيراد.' : 'The rejection rules the tool learned, column names and the rejection rate — with export and import.', instructions: language === 'ar' ? 'شغّل أو أوقف القواعد، علّم الأداة الرسائل الجديدة، وشارك القواعد بملف.' : 'Turn rules on or off, teach the new messages, share the rules as a file.', component: <LearningTab language={language} addLog={addLog} /> },
     { id: 42, title: language === 'ar' ? 'مراقبة سلوك الأداة' : 'Behavior monitor', icon: <Activity size={18} />, description: language === 'ar' ? 'كيف تصرّفت الأداة في كل ملف: وين وقفت، القواعد وقراراتك، والأخطاء — أرقام بس، بدون بيانات عملاء.' : 'How the tool behaved on each file: where it stopped, the rules and your decisions, errors — numbers only, no client data.', instructions: language === 'ar' ? 'تتسجّل تلقائياً من الاستيراد التلقائي. صدّر السجل وأرسله للتحليل.' : 'Recorded automatically from Auto Import. Export the log and send it for analysis.', component: <BehaviorTab language={language} addLog={addLog} /> },
@@ -450,7 +461,19 @@ const App: React.FC = () => {
     }).filter(group => group.items.length > 0);
   }, [searchQuery, language]); // Re-run when search or language changes
 
-  const activeTabObj = tabs.find(t => t.id === activeTab);
+  // A locked beta tool is never rendered, whatever set the tab.
+  const activeTabObj = BETA_TOOLS.has(activeTab) && !betaUnlocked ? undefined : tabs.find(t => t.id === activeTab);
+  const betaExtra = (title: string) => title !== 'Rewaa Helper' ? null : (
+    <span className="flex items-center gap-1.5">
+      <span className="text-[10px] font-bold rounded-full px-2 py-px bg-amber-50 text-amber-700 border border-amber-300" data-testid="beta-badge">{language === 'ar' ? 'تجريبي' : 'Beta'}</span>
+      {betaUnlocked && (
+        <button type="button" data-testid="beta-relock" onClick={() => { relockBeta(); setBetaUnlocked(false); if (BETA_TOOLS.has(activeTab)) setActiveTab(-1); }}
+          className="text-[10px] font-semibold rounded-md px-1.5 py-px border border-slate-300 opacity-80 hover:opacity-100 flex items-center gap-1">
+          <Lock size={10} /> {language === 'ar' ? 'قفل' : 'Lock'}
+        </button>
+      )}
+    </span>
+  );
   const isExcelTool = [0, 2, 4, 5, 13, 14, 16, 22, 23, 30, 31, 32, 33, 34, 40].includes(activeTab);
 
   return (
@@ -467,7 +490,9 @@ const App: React.FC = () => {
         filteredMenuGroups={filteredMenuGroups}
         tabs={tabs}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={openTab}
+        lockedIds={betaUnlocked ? undefined : BETA_TOOLS}
+        groupExtra={betaExtra}
         showThemeMenu={showThemeMenu}
         setShowThemeMenu={setShowThemeMenu}
         THEMES={THEMES}
@@ -544,6 +569,17 @@ const App: React.FC = () => {
            t={t}
          />
       </div>
+
+      {/* Beta PIN (prototype design/beta-lock-prototype.html) */}
+      {betaPending !== null && (
+        <Suspense fallback={null}>
+          <BetaLockDialog
+            language={language === 'ar' ? 'ar' : 'en'}
+            onUnlocked={() => { setBetaUnlocked(true); setActiveTab(betaPending); setBetaPending(null); setMobileNavOpen(false); }}
+            onCancel={() => setBetaPending(null)}
+          />
+        </Suspense>
+      )}
 
       {/* API Key Modal */}
       {showKeyModal && (

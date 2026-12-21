@@ -31,7 +31,8 @@
     "evidence": "node scripts/evidence.mjs",
     "evidence:check": "node scripts/evidence.mjs --check",
     "verify:evidence": "node scripts/verify-evidence.mjs",
-    "test:evidence": "bash scripts/tests/test-evidence.sh"
+    "test:evidence": "bash scripts/tests/test-evidence.sh",
+    "set-beta-pin": "node scripts/set-beta-pin.mjs"
   },
   "dependencies": {
     "@e965/xlsx": "0.20.3",
