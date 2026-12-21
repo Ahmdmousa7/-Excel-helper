@@ -468,7 +468,7 @@ const App: React.FC = () => {
       <span className="text-[10px] font-bold rounded-full px-2 py-px bg-amber-50 text-amber-700 border border-amber-300" data-testid="beta-badge">{language === 'ar' ? 'تجريبي' : 'Beta'}</span>
       {betaUnlocked && (
         <button type="button" data-testid="beta-relock" onClick={() => { relockBeta(); setBetaUnlocked(false); if (BETA_TOOLS.has(activeTab)) setActiveTab(-1); }}
-          className="text-[10px] font-semibold rounded-md px-1.5 py-px border border-slate-300 opacity-80 hover:opacity-100 flex items-center gap-1">
+          className="text-[10px] font-semibold rounded-md px-2 min-h-[24px] border border-slate-300 opacity-80 hover:opacity-100 flex items-center gap-1">
           <Lock size={10} /> {language === 'ar' ? 'قفل' : 'Lock'}
         </button>
       )}

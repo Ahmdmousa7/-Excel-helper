@@ -33,10 +33,16 @@ const BetaLockDialog: React.FC<Props> = ({ language, onUnlocked, onCancel }) => 
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const input = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const { fails, at } = readFails();
   const wait = waitMs(fails, at, now);
 
-  useEffect(() => { input.current?.focus(); }, []);
+  // Focus moves into the window and comes back to what opened it when it closes.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    input.current?.focus();
+    return () => before?.focus?.();
+  }, []);
   // Count the lockout down while it lasts.
   useEffect(() => {
     if (!wait) return;
@@ -44,7 +50,16 @@ const BetaLockDialog: React.FC<Props> = ({ language, onUnlocked, onCancel }) => 
     return () => window.clearInterval(id);
   }, [wait]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onCancel(); return; }
+      // Tab stays inside the window.
+      if (e.key !== 'Tab' || !form.current) return;
+      const items = [...form.current.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])')];
+      if (!items.length) return;
+      const first = items[0]; const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel]);
@@ -63,7 +78,7 @@ const BetaLockDialog: React.FC<Props> = ({ language, onUnlocked, onCancel }) => 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" dir={language === 'ar' ? 'rtl' : 'ltr'}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <form role="dialog" aria-modal="true" aria-labelledby="beta-lock-title" data-testid="beta-lock"
+      <form ref={form} role="dialog" aria-modal="true" aria-labelledby="beta-lock-title" data-testid="beta-lock"
         className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-7 text-center"
         onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Lock className="mx-auto text-amber-500" size={30} />

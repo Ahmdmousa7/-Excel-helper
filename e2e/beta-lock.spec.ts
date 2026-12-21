@@ -30,6 +30,10 @@ test('the three Rewaa Helper tools are locked; a wrong PIN, Escape and Cancel ke
   await expect(page.getByTestId('beta-error')).toContainText(/Wrong PIN|غير صحيح/);
   await expect(page.getByTestId('beta-pin')).toHaveValue('');
 
+  // Tab stays inside the window.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="beta-lock"]'))).toBe(true);
+
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('beta-lock')).toHaveCount(0);
   await expect(page.getByTestId('auto-import')).toHaveCount(0);
