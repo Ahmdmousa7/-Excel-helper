@@ -1,33 +1,14 @@
 {
-  "attestation_id": "sha256:272eeb2bf03258ead8f0d409db8327622e40a8b4dcf90054d9502adce12a1893",
+  "attestation_id": "sha256:70dc5cffaaf20ded3276ec1bc1ee3701696ae8a4ec937da82eef2bea046a1955",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 2,
+    "low": 0,
     "medium": 0
   },
-  "findings": [
-    {
-      "category": "performance",
-      "detail": "`publicClientId()` issues two sequential network requests, each with a 10 s `AbortSignal.timeout`. Because it is evaluated first in the `||` chain, a user on a captive-portal/proxied/offline network waits up to ~20 s on the 'login' step before the local `detectPlatformClientId()` (a `chrome.tabs.query` + `localStorage` read, effectively instant) is even attempted, and up to ~20 s before `NeedClientId` surfaces the 'paste the id' prompt. The ordering is right in the common case — the public page works without an open platform tab, the tab scan does not — so this is a latency-on-failure issue, not a correctness one. It would rise to medium if the connect flow had no visible progress state during that window; `go('login')` does render one.",
-      "file": "services/rewaa/connect.ts",
-      "line": 67,
-      "severity": "low",
-      "suggested_fix": null,
-      "summary": "Public-page lookup runs before the fast local fallback, up to 20 s on a blocked network"
-    },
-    {
-      "category": "testing",
-      "detail": "The test asserts `account-ready` is visible and `account-error` is absent. Nothing asserts the id actually came from the public page — that is enforced only as a side effect of `expect(body.ClientId).toBe(w.publicClientId || 'e2e-client')` on line 144: a mismatch throws inside the Cognito route handler, so `json(route, …)` never runs, the request hangs, and the test fails as a 30 s `account-ready` timeout rather than a readable assertion failure. If that line is ever relaxed (or the handler gains a try/catch), the test would pass with the id coming from any source, which is exactly what it is meant to pin down. The diagnosis cost is also real: a genuine regression here reports as 'account-ready not visible after 30 s', not 'ClientId was e2e-client, expected e2eclientpublicpageid0000'.",
-      "file": "e2e/extension/upload.ext.spec.ts",
-      "line": 823,
-      "severity": "low",
-      "suggested_fix": null,
-      "summary": "New e2e test proves auto-detection only indirectly, via a hang in the route handler"
-    }
-  ],
+  "findings": [],
   "schema": "apexyard.evidence.findings/1",
-  "total": 2
+  "total": 0
 }

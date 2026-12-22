@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:272eeb2bf03258ead8f0d409db8327622e40a8b4dcf90054d9502adce12a1893` |
-| Reviewed scope | `39b60734234d9e862fc1bbfc1ea34c5fa18263ff...HEAD` |
-| Reviewed at commit | `08e6a3ea4cb1` |
+| Attestation id | `sha256:70dc5cffaaf20ded3276ec1bc1ee3701696ae8a4ec937da82eef2bea046a1955` |
+| Reviewed scope | `976288c794e21b2ea6a8b0b86d66758956c8322b...HEAD` |
+| Reviewed at commit | `3f5c307d673c` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **APPROVED** |
-| Files reviewed | 4 |
+| Files reviewed | 1 |
 
 ## What this is, and what it is not
 
@@ -30,10 +30,10 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 | critical | 0 |
 | high | 0 |
 | medium | 0 |
-| low | 2 |
+| low | 0 |
 | info | 0 |
 
-This PR removes the manual "paste the Cognito client id" step by reading the platform's public Cognito app-client id at run time: a new `publicClientId()` in `services/rewaa/platform.ts` fetches the public login page, locates `main.<hash>.js`, and extracts the `clientId` sitting next to the `ap-south-1_*` user pool, returning '' on any miss. `connectAccount` tries it before the existing open-tab detection and persists the result. The change is well-scoped and well-covered: a new unit suite exercises the happy path, missing page/bundle/pattern, ambiguous multi-pool bundles, and network failure, and the extension e2e spec serves a fake public page so the auto-detected id is the one Cognito must receive. No handbook violations — the Cognito app client id is a public identifier (security-baseline § rule 2, "What's NOT a violation"), the fetch is correctly placed in `services/`, uses `credentials: 'omit'`, and the host permission is already in the manifest. Two low-severity notes only.
+This PR is a single-line version bump in the Chrome extension manifest, from 0.7.0 to 0.8.0, shipping alongside the 0.8.0 extension work (account-first flow, simple upload, automatic client-id read). The manifest's shape is otherwise untouched: manifest_version, permissions, and host_permissions are byte-identical to the previous revision. Nothing in the diff introduces a defect, a new dependency, a technical decision requiring an AgDR, or a handbook violation.
 
 ## Quality gates
 
