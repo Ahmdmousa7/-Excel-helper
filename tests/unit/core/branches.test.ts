@@ -135,6 +135,17 @@ describe('buildOutputs — branches', () => {
     expect(file.marks?.[0]?.[ci]).toBe('gen');
   });
 
+  it('Quick and one-column files take the main branch quantity, not the leftmost column', () => {
+    const h2 = ['الاسم', 'SKU', 'السعر', 'التكلفة', 'كمية العليا', 'كمية الرئيسي'];
+    const f2 = { name: [0], sku: [1], retail_price: [2], cost: [3], qty: [4, 5] };
+    const r2: unknown[][] = [['شاي', 'T-1', 5, 2, 4, 10]];
+    const g2 = classifyProducts(r2, f2, h2).groups;
+    const bc = branchCols(f2, { 4: 1, 5: 0 }, same)!;
+    const file = buildOutputs({ headers: h2, fields: f2, rows: r2, groups: g2, simpleTemplate: 'quick', branches: codes, branchCols: bc }).files[0];
+    expect(file.rows[0]).toContain(10);
+    expect(file.rows[0]).not.toContain(4);
+  });
+
   it('one branch: the file is as before', () => {
     const file = buildOutputs({ headers: h, fields: { ...f, qty: [4], retail_price: [2] }, rows, groups, simpleTemplate: 'full', branches: ['MAIN'] }).files[0];
     expect(file.headers).toContain('Retail Price');

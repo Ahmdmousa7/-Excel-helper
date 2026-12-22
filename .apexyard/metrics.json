@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
+  "attestation_id": "sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58",
   "bundle": {
     "available": true,
     "budgets_ok": 6,
@@ -21,14 +21,14 @@
         "raw_bytes": 499941
       },
       {
-        "file": "ProjectSummaryTab-ke5QUSdI.js",
-        "gzip_bytes": 144831,
+        "file": "ProjectSummaryTab-BTCqJJCM.js",
+        "gzip_bytes": 144828,
         "raw_bytes": 444476
       },
       {
-        "file": "AutoImportTab-DjZmidrQ.js",
-        "gzip_bytes": 83675,
-        "raw_bytes": 269819
+        "file": "AutoImportTab-h5Fu633v.js",
+        "gzip_bytes": 89572,
+        "raw_bytes": 290068
       },
       {
         "file": "geminiService-DD6ngwcF.js",
@@ -36,8 +36,8 @@
         "raw_bytes": 283325
       },
       {
-        "file": "index.es-Oj_3tZGw.js",
-        "gzip_bytes": 51665,
+        "file": "index.es-CAceaAjI.js",
+        "gzip_bytes": 51666,
         "raw_bytes": 151183
       },
       {
@@ -51,14 +51,14 @@
         "raw_bytes": 141455
       },
       {
-        "file": "HomeTab-BISyKVM7.js",
+        "file": "HomeTab-DhIRO1yV.js",
         "gzip_bytes": 43343,
         "raw_bytes": 135947
       },
       {
-        "file": "index-BOQDA-qp.js",
-        "gzip_bytes": 37017,
-        "raw_bytes": 117246
+        "file": "index-DZdj_D2T.js",
+        "gzip_bytes": 37023,
+        "raw_bytes": 117249
       },
       {
         "file": "jszip.min-CiouRDUD.js",
@@ -97,17 +97,17 @@
       },
       {
         "budget_kb": 1560,
-        "gzip_kb": 1460.2,
+        "gzip_kb": 1466.5,
         "metric": "Total JavaScript (all chunks)",
         "over": false,
         "used_pct": 94
       },
       {
         "budget_kb": 1580,
-        "gzip_kb": 1475.2,
+        "gzip_kb": 1481.6,
         "metric": "Total shipped assets",
         "over": false,
-        "used_pct": 93
+        "used_pct": 94
       }
     ],
     "passed": true
@@ -115,7 +115,7 @@
   "eslint": {
     "available": true,
     "errors": 0,
-    "files_with_findings": 50,
+    "files_with_findings": 51,
     "passed": true,
     "top_rules": [
       {
@@ -131,7 +131,7 @@
       {
         "errors": 0,
         "rule": "jsx-a11y/label-has-associated-control",
-        "warnings": 64
+        "warnings": 65
       },
       {
         "errors": 0,
@@ -159,7 +159,7 @@
         "warnings": 1
       }
     ],
-    "warnings": 567
+    "warnings": 568
   },
   "playwright": {
     "available": true,
@@ -181,18 +181,18 @@
   "vitest": {
     "available": true,
     "coverage": {
-      "branches_pct": 88.09,
-      "functions_pct": 98.77,
-      "lines_pct": 99.18,
-      "statements_pct": 99.18
+      "branches_pct": 88.15,
+      "functions_pct": 98.81,
+      "lines_pct": 99.16,
+      "statements_pct": 99.16
     },
     "passed": true,
     "tests": {
       "failed": 0,
-      "passed": 1493,
+      "passed": 1512,
       "skipped": 0,
-      "suites": 341,
-      "total": 1493
+      "suites": 347,
+      "total": 1512
     }
   }
 }

@@ -177,7 +177,14 @@ export function buildOutputs(input: OutputInput): Outputs {
   const at = (r: number, c: number): [Cell, CellMark | undefined] => [cellOf(rows[r]?.[c]), input.marks?.get(`${r}:${c}`)];
   const cellFor = (c: BranchColumn) => branchCell(c, take, at, input.branchCols);
 
-  const col = (f: string) => fields[f]?.[0];
+  // One-column templates (Quick, composite) and the main branch read the main branch's own
+  // quantity / price column, not the leftmost one; a price falls back to the first branch's.
+  const bc = input.branchCols;
+  const col = (f: string): number | undefined => {
+    if (bc && f === 'qty') return bc.qty[0];
+    if (bc?.retail_price && f === 'retail_price') return bc.retail_price[0] ?? bc.retail_price.find((x) => x !== undefined);
+    return fields[f]?.[0];
+  };
   const raw = (r: number, f: string): unknown => {
     const c = col(f);
     return c === undefined ? undefined : rows[r]?.[c];

@@ -199,9 +199,9 @@ const AccountStep: React.FC<Props> = (p) => {
 
       {c && s && (
         <>
-          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700" data-testid="account-ready">{t.ready} — {c.task.accountName || c.task.name}</div>
+          <div role="status" className="flex items-center gap-2 text-sm font-semibold text-emerald-700" data-testid="account-ready">{t.ready} — {c.task.accountName || c.task.name}</div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className={card}><div className="text-xl font-bold" data-testid="account-k-branches">{s.codes.length}</div><div className="text-xs text-slate-500">{t.kBranches}</div></div>
+            <div className={card}><div className="text-xl font-bold" data-testid="account-k-branches">{Math.max(1, s.codes.length)}</div><div className="text-xs text-slate-500">{t.kBranches}</div></div>
             <div className={card}><div className="text-base font-bold" dir="ltr" style={{ textAlign: p.lang === 'ar' ? 'right' : 'left' }}>{vat || '—'}</div><div className="text-xs text-slate-500">{vat ? t.kVat : t.kVatNone}</div></div>
             <div className={card}><div className="text-xl font-bold">{fmt(c.variants.length)}</div><div className="text-xs text-slate-500">{t.kProducts}</div></div>
             <div className={card}><div className="text-xl font-bold">{c.categories === null ? '—' : fmt(c.categories)}</div><div className="text-xs text-slate-500">{t.kCats}</div></div>

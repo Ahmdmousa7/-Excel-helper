@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4` |
-| Reviewed scope | `12a035b2d551c77e20d70296557e9af6f1caae0e...HEAD` |
-| Reviewed at commit | `9f710c5e50ad` |
+| Attestation id | `sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58` |
+| Reviewed scope | `3982dc615f220060bc64c0be198b62ff1c0e866e...HEAD` |
+| Reviewed at commit | `825c1620c001` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **COMMENT** |
-| Files reviewed | 9 |
+| Files reviewed | 13 |
 
 ## What this is, and what it is not
 
@@ -30,18 +30,18 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 | critical | 0 |
 | high | 0 |
 | medium | 1 |
-| low | 2 |
-| info | 1 |
+| low | 4 |
+| info | 0 |
 
-This PR fixes three real problems found on a live Rewaa composite task: the Arabic header "إجمالي الشراء بدون الضريبة" is now a cost synonym (plus a content-based demotion so an amounts column no longer wins the tax field), composite ingredient checks now consider products on the file's other sheets, and a new `ingredient-near-match` confirm rule proposes a product SKU when an ingredient code differs only by a stray symbol. The implementation is clean and well-scoped: no layering or security-baseline violations, correct effect dependencies and cleanup, `unknown` rather than `any` at the new prop boundaries, and no O(n²) over user-sized data. Typecheck is clean and the 160 tests across the five affected unit suites pass locally. One medium issue stands out: the sibling SKUs are read from the raw, un-reviewed sheet rows, so a SKU that phase 3 repairs on the sibling sheet is matched in its pre-repair form and a genuinely broken ingredient reference goes from a visible 'missing' warning to silence.
+Adds Auto Import phase 1 (read the merchant's Rewaa account first) and full multi-branch support: a new `utils/core/branches.ts` that assigns each sheet column to a branch, per-branch `<code> Quantity` / `<code> Retail Price` template columns in `buildOutputs`, and an import request whose `locationArray` / `allSelect` / `allSamePrice` follow the branch setup. Reviewed at head `825c162`. The single-branch and website paths are provably unchanged (`branchCols()` returns `undefined`, `perBranch` is false, `locations` is undefined → the old request body), `fieldColumn` was correctly extended so phase 7 still finds the main branch's price/quantity columns, and the unit + e2e coverage for the new behaviour is good. No blocking-handbook violations and nothing high or critical; findings below are one medium papercut and four low-severity cleanups.
 
 ## Quality gates
 
 | Gate | Result | Detail |
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
-| ESLint | pass | 0 error(s), 567 warning(s) |
-| Vitest | pass | 1493/1493 passed, lines 99.18% |
+| ESLint | pass | 0 error(s), 568 warning(s) |
+| Vitest | pass | 1512/1512 passed, lines 99.16% |
 | Playwright | pass | 219/220 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
@@ -52,9 +52,9 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 229 source files, 58711 lines
+- 232 source files, 59595 lines
 - Layering violations: **0**
-- Files over 800 lines: **12**
+- Files over 800 lines: **13**
 - Probable duplicate implementations: **1**
 
 <details><summary>Largest files</summary>
@@ -68,8 +68,8 @@ reports zero failures for a tool that never executed.
 | `utils/translations.ts` | 1018 |
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
-| `components/UploadStep.tsx` | 903 |
-| `components/AutoImportTab.tsx` | 848 |
+| `components/AutoImportTab.tsx` | 945 |
+| `components/UploadStep.tsx` | 917 |
 | `components/ZidTab.tsx` | 845 |
 
 </details>
