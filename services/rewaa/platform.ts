@@ -253,7 +253,8 @@ export class Platform {
     // merchants land correctly in every branch, so real location ids are not needed.
     // Prices per branch (the file has `<branch> Retail Price` …): the request Rewaa's MIMS
     // import tool sends — every location, `allSelect` / `allSamePrice` off.
-    const samePrice = locations?.samePrices !== false;
+    // The composite template keeps one price column: its request always says "same prices".
+    const samePrice = kind === 'composite' || locations?.samePrices !== false;
     const locationArray = samePrice ? [1] : Array.from({ length: Math.max(1, locations?.count ?? 1) }, (_, i) => i + 1);
     const started = await this.api<{ importStarted?: boolean }>('POST', '/api/inventory-service/products/import?isConfirmed=true', {
       fileName: name, fileType: kind, locationArray, type: kind, allSelect: samePrice, allSamePrice: samePrice,

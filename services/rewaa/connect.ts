@@ -25,8 +25,8 @@ export interface Conn {
   /** Branch names, same order (to match a column named after a branch). */
   branchNames: string[];
   locations: Location[];
-  /** Categories in the account. */
-  categories: number;
+  /** Categories in the account (null: could not be read). */
+  categories: number | null;
   products: AccountProduct[];
   variants: Variant[];
 }
@@ -69,7 +69,7 @@ export async function connectAccount(tab: ZohoTaskTab, opts: { dry: boolean; tex
     go('settings');
     const [platformVat, cfg, locations, cats] = await Promise.all([
       platform.vatNumber(), platform.taxConfig(), platform.locations().catch(() => [] as Location[]),
-      platform.categories().catch(() => [] as unknown[]),
+      platform.categories().catch(() => null),
     ]);
     // The template names a branch by its code (Rewaa's MIMS import tool uses the stock location's code).
     const active = locations.filter((l) => l.isActive !== false);
@@ -79,7 +79,7 @@ export async function connectAccount(tab: ZohoTaskTab, opts: { dry: boolean; tex
     const variants = await platform.allVariants();
     const products: AccountProduct[] = variants.map((v) => ({ id: v.id, sku: v.sku ?? '', name: [v.productName, v.name && v.name !== v.productName ? v.name : ''].filter(Boolean).join(' | '), barcode: v.barcode, price: v.retailPrice ?? null, taxType: v.taxType, altNames: [v.productName ?? '', v.name ?? ''].filter(Boolean) }));
     opts.onStep('products', 'done');
-    return { task, zoho, platform, platformVat, taxCode: String(cfg.value.tax?.code ?? ''), branches, branchNames, locations, categories: cats.length, products, variants };
+    return { task, zoho, platform, platformVat, taxCode: String(cfg.value.tax?.code ?? ''), branches, branchNames, locations, categories: cats ? cats.length : null, products, variants };
   } catch (e) {
     opts.onStep(step, 'error');
     throw e;

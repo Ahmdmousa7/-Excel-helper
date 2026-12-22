@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { autoBranches, branchCols, doubled, guessBranch, locationCodes, unassigned, type BranchSetup } from '../../../utils/core/branches';
 import { mapColumns, setColumnField, toFieldIndex } from '../../../utils/core/mapping';
-import { buildOutputs } from '../../../utils/core/output';
+import { buildOutputs, fieldColumn } from '../../../utils/core/output';
 import { classifyProducts } from '../../../utils/core/classify';
 
 // Synthetic data only.
@@ -112,6 +112,9 @@ describe('buildOutputs — branches', () => {
     expect(at(file, 'OLAYA Retail Price')).toBe(6);
     expect(at(file, 'JEDDAH Retail Price')).toBe(5);
     expect(file.below[0].length).toBe(file.headers.length);
+    // Phase 7 finds the main branch's price and quantity columns.
+    expect(file.headers[fieldColumn(file, 'retail_price')!]).toBe('MAIN Retail Price');
+    expect(file.headers[fieldColumn(file, 'qty')!]).toBe('MAIN Quantity');
   });
 
   it('one branch: the file is as before', () => {

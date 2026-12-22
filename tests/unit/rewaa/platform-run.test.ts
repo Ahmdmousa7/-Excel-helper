@@ -270,4 +270,10 @@ describe('importFile — branches', () => {
     await new Platform('tok', fetchImpl, noSleep).importFile(new Uint8Array([1]), 'simple', 1, 7, undefined, { count: 3, samePrices: false });
     expect(bodies[0]).toMatchObject({ locationArray: [1, 2, 3], allSelect: false, allSamePrice: false });
   });
+
+  it('a composite file keeps one price column: same prices', async () => {
+    bodies.length = 0;
+    await new Platform('tok', fetchImpl, noSleep).importFile(new Uint8Array([1]), 'composite', 1, 7, undefined, { count: 3, samePrices: false });
+    expect(bodies[0]).toMatchObject({ locationArray: [1], allSelect: true, allSamePrice: true });
+  });
 });

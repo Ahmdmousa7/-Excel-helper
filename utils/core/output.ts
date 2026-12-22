@@ -449,7 +449,13 @@ export function fieldColumn(f: Pick<OutputFile, 'template' | 'headers'>, field: 
     if (i >= 0) return i;
   }
   const i = f.headers.findIndex((h) => FULL_FIELDS[h] === field);
-  return i < 0 ? undefined : i;
+  if (i >= 0) return i;
+  // Per-branch columns (`HQ Retail Price`, `HQ Quantity`): the first one is the main branch's.
+  const j = f.headers.findIndex((h) => {
+    const m = /^(?!Pack\d )(.+) (Retail Price|Wholesale Price|Buy Price|Tax Code|Quantity)$/.exec(h);
+    return !!m && FULL_FIELDS[m[2] === 'Quantity' ? 'DEF Quantity' : m[2]] === field;
+  });
+  return j < 0 ? undefined : j;
 }
 
 // --- Checks across the files ------------------------------------------------------

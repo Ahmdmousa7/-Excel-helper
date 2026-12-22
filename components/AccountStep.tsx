@@ -203,7 +203,7 @@ const AccountStep: React.FC<Props> = (p) => {
             <div className={card}><div className="text-xl font-bold" data-testid="account-k-branches">{s.codes.length}</div><div className="text-xs text-slate-500">{t.kBranches}</div></div>
             <div className={card}><div className="text-base font-bold" dir="ltr" style={{ textAlign: p.lang === 'ar' ? 'right' : 'left' }}>{vat || '—'}</div><div className="text-xs text-slate-500">{vat ? t.kVat : t.kVatNone}</div></div>
             <div className={card}><div className="text-xl font-bold">{fmt(c.variants.length)}</div><div className="text-xs text-slate-500">{t.kProducts}</div></div>
-            <div className={card}><div className="text-xl font-bold">{fmt(c.categories)}</div><div className="text-xs text-slate-500">{t.kCats}</div></div>
+            <div className={card}><div className="text-xl font-bold">{c.categories === null ? '—' : fmt(c.categories)}</div><div className="text-xs text-slate-500">{t.kCats}</div></div>
           </div>
           <div className="grid md:grid-cols-2 gap-4">
             <div className={card} data-testid="account-branches">
