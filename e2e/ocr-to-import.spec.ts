@@ -94,6 +94,15 @@ test.describe('OCR → Auto Import', () => {
     await expect(page.getByTestId('ocr-origin')).toBeVisible();
   });
 
+  test('prices not cross-checked: still sendable, but the hint says so', async ({ app, page }) => {
+    test.setTimeout(120_000);
+    await interceptModel(page, 'not a price list');
+    await extract(app, page);
+    await expect(page.getByTestId('ocr-send-to-import')).toBeEnabled();
+    await expect(page.getByTestId('ocr-send-hint')).toContainText('not cross-checked');
+    await expect(page.getByTestId('ocr-send-hint')).toContainText('menu-1.png');
+  });
+
   test('with no Gemini key, OCR asks for one and cannot start', async ({ shell, page }) => {
     // Not shell.goto(): it stores a placeholder key. A new user, as in e2e/modal.spec.ts.
     await page.addInitScript(() => { localStorage.removeItem('gemini_api_key'); });

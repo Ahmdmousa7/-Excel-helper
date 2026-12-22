@@ -520,6 +520,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
       setRawHeaders([]);
       setRewaaRun(null);
       setZipError(null);
+      setHandoffError(null);
       setSecondReads({});
       setReviewReady(false);
       setUncheckedFiles([]);
@@ -1118,7 +1119,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
                       <div className="mt-3 flex flex-wrap gap-2">
                           {onSendToImport && (
                               <button onClick={() => void sendToImport()} disabled={!canHandoff || handoffBusy} data-testid="ocr-send-to-import" aria-describedby="ocr-send-hint"
-                                className={`${canHandoff ? 'bg-indigo-600 hover:bg-indigo-700 shadow-sm' : 'bg-slate-300 text-slate-600 cursor-not-allowed'} ${canHandoff ? 'text-white' : ''} px-5 py-2 rounded text-sm font-bold flex items-center gap-2 disabled:opacity-80`}>
+                                className={`${!canHandoff ? 'bg-slate-300 text-slate-600 cursor-not-allowed' : crossChecked ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm' : 'bg-white text-indigo-700 border border-indigo-300 hover:bg-indigo-50'} px-5 py-2 rounded text-sm font-bold flex items-center gap-2 disabled:opacity-80`}>
                                   <ArrowRight size={16} className="rtl:rotate-180"/> {t.ocr.rewaa.sendToImport}
                               </button>
                           )}
@@ -1139,7 +1140,9 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
                   )}
                   {onSendToImport && rewaaRun.outcome !== 'build-failed' && (
                       <p id="ocr-send-hint" role="status" aria-live="polite" className="mt-2 text-xs text-slate-600" data-testid="ocr-send-hint">
-                          {canHandoff ? t.ocr.rewaa.sendToImportHint : `🔒 ${t.ocr.rewaa.sendToImportLocked.replace('{n}', String(review.open))}`}
+                          {!canHandoff ? `🔒 ${t.ocr.rewaa.sendToImportLocked.replace('{n}', String(review.open))}`
+                            : crossChecked ? t.ocr.rewaa.sendToImportHint
+                            : `⚠ ${t.ocr.rewaa.sendToImportUnchecked.replace('{files}', uncheckedFiles.join(', '))}`}
                       </p>
                   )}
                   {handoffError && <p role="alert" className="mt-2 text-sm text-red-700" data-testid="ocr-send-error">{t.ocr.rewaa.sendToImportFailed.replace('{msg}', handoffError)}</p>}
