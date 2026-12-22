@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922` |
-| Reviewed scope | `2084fa9b7644680c768a2068674c8fc9f0355177...HEAD` |
-| Reviewed at commit | `863a1c8b6031` |
+| Attestation id | `sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4` |
+| Reviewed scope | `12a035b2d551c77e20d70296557e9af6f1caae0e...HEAD` |
+| Reviewed at commit | `9f710c5e50ad` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **COMMENT** |
-| Files reviewed | 13 |
+| Files reviewed | 9 |
 
 ## What this is, and what it is not
 
@@ -29,11 +29,11 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 |---|---:|
 | critical | 0 |
 | high | 0 |
-| medium | 2 |
-| low | 3 |
-| info | 2 |
+| medium | 1 |
+| low | 2 |
+| info | 1 |
 
-Adds a 6-digit PIN 'beta lock' in front of three Rewaa Helper tools (Auto Import 40, What the tool learned 41, Behavior monitor 42): a PBKDF2-SHA256 hash shipped in utils/core/betaLockConfig.ts, a set-beta-pin script that writes only the hash, a modal PIN dialog, sidebar lock affordances, a relock button, and unit + e2e coverage. The design is honest about being a curtain rather than access control, layering is clean (components → services → utils), and the gate is enforced at both navigation (openTab) and render (activeTabObj) so a locked tool cannot be reached by setting the tab directly. No blocking-handbook violations and no high/critical defects. The findings are two real keyboard/screen-reader defects in the PIN dialog's lockout path plus smaller nits.
+This PR fixes three real problems found on a live Rewaa composite task: the Arabic header "إجمالي الشراء بدون الضريبة" is now a cost synonym (plus a content-based demotion so an amounts column no longer wins the tax field), composite ingredient checks now consider products on the file's other sheets, and a new `ingredient-near-match` confirm rule proposes a product SKU when an ingredient code differs only by a stray symbol. The implementation is clean and well-scoped: no layering or security-baseline violations, correct effect dependencies and cleanup, `unknown` rather than `any` at the new prop boundaries, and no O(n²) over user-sized data. Typecheck is clean and the 160 tests across the five affected unit suites pass locally. One medium issue stands out: the sibling SKUs are read from the raw, un-reviewed sheet rows, so a SKU that phase 3 repairs on the sibling sheet is matched in its pre-repair form and a genuinely broken ingredient reference goes from a visible 'missing' warning to silence.
 
 ## Quality gates
 
@@ -41,8 +41,8 @@ Adds a 6-digit PIN 'beta lock' in front of three Rewaa Helper tools (Auto Import
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
 | ESLint | pass | 0 error(s), 567 warning(s) |
-| Vitest | pass | 1487/1487 passed, lines 99.17% |
-| Playwright | **FAIL** | 217/220 passed |
+| Vitest | pass | 1493/1493 passed, lines 99.18% |
+| Playwright | pass | 219/220 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
 | Accessibility | pass | 21 violation node(s) |
@@ -52,7 +52,7 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 228 source files, 58555 lines
+- 229 source files, 58711 lines
 - Layering violations: **0**
 - Files over 800 lines: **12**
 - Probable duplicate implementations: **1**
@@ -69,8 +69,8 @@ reports zero failures for a tool that never executed.
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
 | `components/UploadStep.tsx` | 903 |
+| `components/AutoImportTab.tsx` | 848 |
 | `components/ZidTab.tsx` | 845 |
-| `components/ProjectSummaryTab.tsx` | 841 |
 
 </details>
 

@@ -1,78 +1,51 @@
 {
-  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
+  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 2,
-    "low": 3,
-    "medium": 2
+    "info": 1,
+    "low": 2,
+    "medium": 1
   },
   "findings": [
     {
-      "category": "accessibility",
-      "detail": "On the failing submit, `input.current?.focus()` runs synchronously before React re-renders, so focus lands on the PIN input; the very next render sets `disabled={!!wait}` on it, and the browser blurs a disabled element, leaving `document.activeElement === document.body`. The Tab guard in the keydown effect only calls `preventDefault()` when `document.activeElement` is the first or last item in the form, so from `body` it does nothing and Tab moves into the page behind the dialog. A keyboard or screen-reader user who hits the 5-try lockout is dropped out of an `aria-modal=\"true\"` dialog they cannot see a way back into, and the sidebar behind it is still reachable. Escalates to high if the lockout were reachable without five deliberate wrong entries.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 75,
+      "category": "architecture",
+      "detail": "`siblings` is built from `s.rows` (the sheet as read from the workbook) while the same-sheet half of the check uses `result.rows` — the post-repair rows from `validateRows`. Product SKU columns are repaired (`id-repaired`, `id-repaired-trimmed`: scientific notation, Arabic-Indic digits, trimming), but ingredient SKU columns are not, because `toValidationMapping` only forwards keys in `FIELDS` and `ingredientN_sku` is not one. Concrete failure: a raw-materials sheet whose SKU Excel mangled to `1.23457E+12` uploads with the repaired SKU `1234570000000`, while the composite sheet's ingredient cell still reads `1.23457E+12`. `nearIngredients` (utils/core/review.ts:121) adds the raw `1.23457E+12` to `known`, so no finding is raised and no near-match fires; `buildOutputs` (utils/core/output.ts:280) likewise adds it to `known`, so it is dropped from `missingIngredients`. The composite file then references an ingredient SKU that does not exist on the account and Rewaa rejects the import — with no warning from the tool. Before this PR that same ingredient was listed in `missingIngredients`, so the PR turns a surfaced problem into a silent one for this class of SKU. Narrow trigger (only siblings whose SKUs need repair), which is why this is medium rather than high; it would be high if ingredient columns were repaired too, since then every repaired sibling SKU would mismatch.",
+      "file": "components/AutoImportTab.tsx",
+      "line": 289,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "Focus escapes the modal after the fifth wrong PIN"
+      "summary": "Sibling SKUs come from un-reviewed rows, so repaired SKUs are matched pre-repair"
     },
     {
-      "category": "accessibility",
-      "detail": "The error container is permanently `role=\"alert\"` (an assertive live region) and, during a lockout, its text is `t.wait(Math.ceil(wait / 1000))` — which changes every second because the interval effect calls `setNow(Date.now())` at 1 Hz. An assertive region interrupts the screen reader on every change, so the user is cut off ~60 times in a row and cannot hear anything else, including the Cancel button they would use to leave. This is the same path as the finding above, so the two compound.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 102,
-      "severity": "medium",
-      "suggested_fix": null,
-      "summary": "role=\"alert\" countdown re-announces once per second for 60s"
-    },
-    {
-      "category": "accessibility",
-      "detail": "The real `<input>` is `absolute inset-0 opacity-0` and the six boxes are `aria-hidden` decoration whose border only turns indigo for positions already filled (`i < pin.length`). With an empty PIN, a sighted keyboard user who Tabs back to the field gets no indication at all that it is focused — the same outcome the handbook's `outline: none` rule guards against. Impact is limited because the dialog auto-focuses the input on mount, so the common path is unaffected.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 93,
+      "category": "code-smell",
+      "detail": "The new guard demotes a `tax`-scored column only when `p.taxMark < 0.3`, but `readTaxMark` classifies the bare numerals `0` and `15` as `'no'` and `'yes'` (utils/core/tax.ts:39-40). An amounts column where 30% or more of the filled values happen to be exactly `0` (free/sample materials) or `15` scores `taxMark >= 0.3` and keeps its tax match. The demotion is load-bearing here — without it `إجمالي الشراء شامل الضريبة` maps to `tax` (it is not a cost synonym, and `الضريبة` is a tax synonym matched by the ends-with rule at ~0.68), which is exactly what the new test at composite-sheets.test.ts:19 asserts against. The downstream effect is mild (`taxMarks` would read amounts as marks, and both `0` and `15` resolve to `S` for a registered merchant), which is why this is low rather than medium.",
+      "file": "utils/core/mapping.ts",
+      "line": 275,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "Transparent PIN input has no visible focus indicator"
-    },
-    {
-      "category": "react",
-      "detail": "`submit` awaits `checkPin(pin)` (210,000 PBKDF2 iterations — tens of milliseconds) and then calls `setBusy(false)` / `onUnlocked()` with no cancellation guard. If the user presses Escape or clicks the backdrop during that window with a correct PIN, `onCancel()` sets `betaPending` to null and unmounts the dialog, but the pending promise still runs `rememberUnlock(remember); onUnlocked();`. `onUnlocked` was created in a render where `betaPending` was the tool id, so `setActiveTab(betaPending)` navigates to the beta tool the user just cancelled out of — and persists the unlock. Narrow window, but the handbook's rule 3 (no state updates after unmount) covers exactly this shape.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 70,
-      "severity": "low",
-      "suggested_fix": null,
-      "summary": "submit() resolves after unmount and can open the tab the user cancelled"
+      "summary": "taxMark demotion is escaped by cost columns holding 0 or 15"
     },
     {
       "category": "testing",
-      "detail": "The test is titled \"a wrong PIN, Escape and Cancel keep them closed\" but the body only presses Escape (line 37) — the Cancel button is never clicked. Cancel is a distinct code path (`onClick={onCancel}` on a `type=\"button\"` inside a `<form>`; a regression that changed it to `type=\"submit\"` would submit the form instead of closing and this suite would stay green). A test name that overstates coverage is the kind of thing a future reader trusts without rechecking.",
-      "file": "e2e/beta-lock.spec.ts",
-      "line": 16,
+      "detail": "The expectation is `[...NEEDS_DECISION].filter((r) => r !== 'boolean-x' && r !== 'ingredient-near-match')`, which is character-for-character how `BLOCKS_WHEN_REJECTED` is defined at utils/core/review.ts:306. The test therefore holds for any future edit to that filter — adding a fourth exclusion by mistake would keep it green. It documents nothing about which rules are intended to block. (The pre-existing version had the same shape; this PR extends it rather than introducing it.)",
+      "file": "tests/unit/core/review-tax.test.ts",
+      "line": 247,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "Test name claims Cancel is covered; only Escape is exercised"
+      "summary": "Assertion restates the production expression, so it cannot fail"
     },
     {
       "category": "architecture",
-      "detail": "The PR picks a PIN scheme (PBKDF2-SHA256 / 210k / 32 bytes), a build-time hash-injection mechanism (scripts/set-beta-pin.mjs writing a tracked source file), and a persistence model (hash-as-token in localStorage vs sessionStorage). The repo already records decisions under docs/decisions/AgDR-NNNN-*.md. I am not requesting changes: it adds no dependency, introduces no new top-level directory or framework, is reversible inside this PR, and protects nothing privileged — so it sits under the material threshold and the checklist says not to flag it. Noting it only because the choices are the kind a future reader will want the reasoning for, and commit 780a6ff already contains most of that prose.",
-      "file": "utils/core/betaLock.ts",
-      "line": 1,
+      "detail": "Adding sibling SKUs to `known` means an ingredient living on the raw-materials sheet is no longer reported in `missingIngredients`. That is correct only if the sibling sheet is actually imported into Rewaa before the composite file — the composite import resolves ingredient SKUs against the account, not against the workbook. Nothing in the diff orders the per-sheet uploads or tells the user about the dependency. This is an observation, not a request: the behaviour is deliberate and documented in the commit body, and `siblings` is restricted to sheets the user marked `included`.",
+      "file": "utils/core/output.ts",
+      "line": 277,
       "severity": "info",
       "suggested_fix": null,
-      "summary": "No AgDR recorded for the gate design; below the material threshold"
-    },
-    {
-      "category": "security",
-      "detail": "Recording the verification rather than asking for a change. The salt, iteration count and hash all ship in the bundle and the unlock marker stored in localStorage is that same public hash, so the gate is bypassable by anyone with devtools, and a 6-digit keyspace against 210k-iteration PBKDF2 is recoverable offline on commodity GPU hardware. The security-baseline handbook's rule 3 (authorization is server-side) is not violated here: the file header states the limitation explicitly, nothing behind the lock holds credentials, and the one privileged path behind tool 40 (product upload via services/rewaa/platform.ts) is still gated by the user's own authenticated Rewaa session on the server — the PIN is not what authorizes it. No finding requested.",
-      "file": "utils/core/betaLock.ts",
-      "line": 2,
-      "severity": "info",
-      "suggested_fix": null,
-      "summary": "Client-side PIN is bypassable and offline-brute-forceable — correctly scoped"
+      "summary": "Sibling SKUs suppress missingIngredients but carry no upload-order guarantee"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 7
+  "total": 4
 }

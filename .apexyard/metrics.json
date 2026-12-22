@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
+  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
   "bundle": {
     "available": true,
     "budgets_ok": 6,
@@ -21,14 +21,14 @@
         "raw_bytes": 499941
       },
       {
-        "file": "ProjectSummaryTab-uQF1nO3t.js",
-        "gzip_bytes": 144829,
+        "file": "ProjectSummaryTab-ke5QUSdI.js",
+        "gzip_bytes": 144831,
         "raw_bytes": 444476
       },
       {
-        "file": "AutoImportTab-CMguY_Tg.js",
-        "gzip_bytes": 84277,
-        "raw_bytes": 271602
+        "file": "AutoImportTab-DjZmidrQ.js",
+        "gzip_bytes": 83675,
+        "raw_bytes": 269819
       },
       {
         "file": "geminiService-DD6ngwcF.js",
@@ -36,7 +36,7 @@
         "raw_bytes": 283325
       },
       {
-        "file": "index.es-C-h2kr4p.js",
+        "file": "index.es-Oj_3tZGw.js",
         "gzip_bytes": 51665,
         "raw_bytes": 151183
       },
@@ -51,14 +51,14 @@
         "raw_bytes": 141455
       },
       {
-        "file": "HomeTab-VkYEPmk9.js",
-        "gzip_bytes": 43345,
+        "file": "HomeTab-BISyKVM7.js",
+        "gzip_bytes": 43343,
         "raw_bytes": 135947
       },
       {
-        "file": "index-CHuHhch_.js",
-        "gzip_bytes": 37034,
-        "raw_bytes": 117284
+        "file": "index-BOQDA-qp.js",
+        "gzip_bytes": 37017,
+        "raw_bytes": 117246
       },
       {
         "file": "jszip.min-CiouRDUD.js",
@@ -97,14 +97,14 @@
       },
       {
         "budget_kb": 1560,
-        "gzip_kb": 1459.4,
+        "gzip_kb": 1460.2,
         "metric": "Total JavaScript (all chunks)",
         "over": false,
         "used_pct": 94
       },
       {
         "budget_kb": 1580,
-        "gzip_kb": 1474.4,
+        "gzip_kb": 1475.2,
         "metric": "Total shipped assets",
         "over": false,
         "used_pct": 93
@@ -163,14 +163,11 @@
   },
   "playwright": {
     "available": true,
-    "failed_count": 2,
-    "failures": [
-      "ai-tools.spec.ts > Web Scraper — kelah.yallaqrcodes.com menu > MENU DATA unreachable → falls back to the page text, and says so",
-      "ai-tools.spec.ts > Web Scraper — kelah.yallaqrcodes.com menu > MENU DATA: items with sizes arrive as variant rows with their real prices; Jina is not needed"
-    ],
+    "failed_count": 0,
+    "failures": [],
     "flaky_count": 0,
-    "passed": false,
-    "passed_count": 217,
+    "passed": true,
+    "passed_count": 219,
     "skipped_count": 1,
     "total": 220
   },
@@ -184,18 +181,18 @@
   "vitest": {
     "available": true,
     "coverage": {
-      "branches_pct": 88.11,
-      "functions_pct": 98.76,
-      "lines_pct": 99.17,
-      "statements_pct": 99.17
+      "branches_pct": 88.09,
+      "functions_pct": 98.77,
+      "lines_pct": 99.18,
+      "statements_pct": 99.18
     },
     "passed": true,
     "tests": {
       "failed": 0,
-      "passed": 1487,
+      "passed": 1493,
       "skipped": 0,
-      "suites": 338,
-      "total": 1487
+      "suites": 341,
+      "total": 1493
     }
   }
 }

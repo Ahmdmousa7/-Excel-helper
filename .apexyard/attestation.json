@@ -1,70 +1,54 @@
 {
-  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
+  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
   "files": [
     {
-      "oid": "aeaace71f05da170516cb8e8a0d0417c7f1e3739",
-      "path": "App.tsx"
+      "oid": "9714e1f7df180251e5940fa8c40fbd71281ba414",
+      "path": "components/AutoImportTab.tsx"
     },
     {
-      "oid": "38c9b108a9e15ddf7acf1a6355fadd6819772555",
-      "path": "components/BetaLockDialog.tsx"
+      "oid": "abde9aa33c1b12fc1fc53dbdf8d8e98c0537ada5",
+      "path": "components/OutputStep.tsx"
     },
     {
-      "oid": "9b3702028ceeb804616bd360d8dd9b7c47133e86",
-      "path": "components/Sidebar.tsx"
+      "oid": "ef74ca8149e29a58c70622b492f81a8c5ada6762",
+      "path": "components/ReviewStep.tsx"
     },
     {
-      "oid": "95b0c853cea3fae938f95b3a6f1fbceac82219d6",
-      "path": "e2e/beta-lock.spec.ts"
+      "oid": "0474589afa4c34a0bb8a70ebd5256137ab75a444",
+      "path": "tests/unit/core/composite-sheets.test.ts"
     },
     {
-      "oid": "eef8af0b33f70bd89e2cab1ed077282a76f1146e",
-      "path": "e2e/extension/upload.ext.spec.ts"
+      "oid": "636a1a5ceb4ba6616745ef12de593b09fbb13867",
+      "path": "tests/unit/core/review-tax.test.ts"
     },
     {
-      "oid": "4e4b69440df949da832d4c4e44ef690262c7ed66",
-      "path": "e2e/fixtures.ts"
+      "oid": "a14aa8a8269f3474cc60e7880867c6feca2ae09f",
+      "path": "utils/core/mapping.ts"
     },
     {
-      "oid": "7fdf4873b33ae7b9173adaec7277646e1b4b9ba2",
-      "path": "package.json"
+      "oid": "8669508b0412d4f7862be024367e55f459b8db96",
+      "path": "utils/core/output.ts"
     },
     {
-      "oid": "37432ba173788daa69038f6e31a4679c9a0f9290",
-      "path": "scripts/set-beta-pin.mjs"
+      "oid": "1f938910d06d2aaec33cd13b94f14f50936cec78",
+      "path": "utils/core/review.ts"
     },
     {
-      "oid": "f2378b4c18215cb2519c7d12570da06b07181df0",
-      "path": "services/betaLockStore.ts"
-    },
-    {
-      "oid": "2a77ceb8da3fbdb1e0cc5a74f7847798a9047682",
-      "path": "services/rewaa/platform.ts"
-    },
-    {
-      "oid": "b8f35cca9e203ec19f52aa2d9e5337f28d5d22b9",
-      "path": "tests/unit/core/betaLock.test.ts"
-    },
-    {
-      "oid": "9536d3a7bbeafe759c570ecc3546fe726a49a68f",
-      "path": "utils/core/betaLock.ts"
-    },
-    {
-      "oid": "cb325bf8952beb06509984d806156cba78319e73",
-      "path": "utils/core/betaLockConfig.ts"
+      "oid": "fa9b3133d332e08a7eab06543b09862320dac7a0",
+      "path": "utils/core/validate.ts"
     }
   ],
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 2,
-    "low": 3,
-    "medium": 2
+    "info": 1,
+    "low": 2,
+    "medium": 1
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "863a1c8b603124f39bba80691fa91f89b7275152",
+  "reviewed_at_commit": "9f710c5e50ad28c18247a66f1a2440c588d7c2f3",
   "schema": "apexyard.evidence.attestation/2",
-  "scope": "2084fa9b7644680c768a2068674c8fc9f0355177...HEAD",
+  "scope": "12a035b2d551c77e20d70296557e9af6f1caae0e...HEAD",
   "verdict": "COMMENT"
 }
