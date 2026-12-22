@@ -45,6 +45,10 @@ interface Props {
   vatSources?: VatSources;
   /** Branch names from the platform settings page (extension, phase 5). */
   branches?: readonly string[];
+  /** Products of the file's other sheets (SKU, name), for the composite ingredient check. */
+  siblings?: readonly { sku: unknown; name: unknown }[];
+  /** The siblings' SKUs (the same list), for the checks when phase 3 was skipped. */
+  knownSkus?: readonly unknown[];
   lang: 'ar' | 'en';
   addLog: (msg: string, type?: LogEntry['type']) => void;
   onBack: () => void;
@@ -190,13 +194,13 @@ const OutputStep: React.FC<Props> = (p) => {
   useEffect(() => {
     if (p.run) return;
     let alive = true;
-    runChecks({ rows: p.rows, headers: p.headers, fields: p.fields, variableRows: p.variableRows }, edits)
+    runChecks({ rows: p.rows, headers: p.headers, fields: p.fields, variableRows: p.variableRows, knownSkus: p.knownSkus }, edits)
       .then((r) => { if (alive) setOwnRun(r); })
       .catch((e: Error) => p.addLog(`Checks: ${e.message}`, 'error'));
     return () => { alive = false; };
     // addLog is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.run, p.rows, p.headers, p.fields, p.variableRows, edits]);
+  }, [p.run, p.rows, p.headers, p.fields, p.variableRows, p.knownSkus, edits]);
   const run = p.run ?? ownRun;
 
   const built = useMemo(() => {
@@ -210,7 +214,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols, edits), explicitOos: p.tax.explicitOos, lang: p.lang });
     const out = buildOutputs({
       headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
-      simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
+      simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName, siblings: p.siblings,
     });
     // The platform's import API takes the Full template only (a Quick file is rejected as
     // "does not match the Rewaa import template" — tested on a live account), so the files
@@ -218,7 +222,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const upload = out.files.some((f) => f.template.startsWith('quick'))
       ? buildOutputs({
         headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
-        simpleTemplate: 'full', lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName,
+        simpleTemplate: 'full', lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName, siblings: p.siblings,
       }).files
       : out.files;
     const groups = groupFindings(run);

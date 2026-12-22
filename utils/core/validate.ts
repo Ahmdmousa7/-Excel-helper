@@ -98,6 +98,7 @@ export const RULES = {
   'number-format': { severity: 'auto', en: 'Number format fixed', ar: 'تنسيق رقم أُصلح' },
   'number-invalid': { severity: 'block', en: 'Not a number', ar: 'ليس رقماً' },
   'price-range': { severity: 'block', en: 'A price range ("10-20") — this is a variable product: enter each option with its own price', ar: 'مدى سعر (مثل "10-20") — هذا منتج متعدد: أدخل كل خيار بسعره' },
+  'ingredient-near-match': { severity: 'confirm', en: 'Ingredient code not in the file — it is a product code with an extra symbol; the product code is used', ar: 'رمز المكوّن مو موجود في الملف — هو رمز منتج موجود بس فيه رمز زايد؛ استخدمنا رمز المنتج' },
   'price-from': { severity: 'confirm', en: 'A starting price ("from 10") — the number is taken as the price', ar: 'سعر "يبدأ من" (مثل "من 10") — أخذنا الرقم كسعر' },
   'number-with-unit': { severity: 'block', en: 'A number with a unit ("5 pcs") — the cell must hold the number only', ar: 'رقم معه وحدة (مثل "5 حبة") — لازم الخلية فيها الرقم بس' },
   'number-negative': { severity: 'auto', en: 'Negative value set to 0', ar: 'قيمة سالبة صارت 0' },

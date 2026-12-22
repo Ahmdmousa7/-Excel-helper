@@ -53,6 +53,8 @@ interface Props {
   sourceRows: number[];
   fields: Record<string, number[]>;
   variableRows: ReadonlySet<number>;
+  /** SKUs of the file's other sheets, for the composite ingredient check. */
+  knownSkus?: readonly unknown[];
   review: ReviewState;
   onReview: (next: ReviewState) => void;
   tax: TaxState;
@@ -193,13 +195,13 @@ const ReviewStep: React.FC<Props> = (p) => {
   // Re-check whenever the sheet, the mapping or an edit changes.
   useEffect(() => {
     let alive = true;
-    runChecks({ rows: p.rows, headers: p.headers, fields: p.fields, variableRows: p.variableRows }, edits)
+    runChecks({ rows: p.rows, headers: p.headers, fields: p.fields, variableRows: p.variableRows, knownSkus: p.knownSkus }, edits)
       .then((r) => { if (alive) { setRun(r); p.onRun?.(r); } })
       .catch((e: Error) => p.addLog(`Checks: ${e.message}`, 'error'));
     return () => { alive = false; };
     // addLog is a fresh function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.rows, p.headers, p.fields, p.variableRows, edits]);
+  }, [p.rows, p.headers, p.fields, p.variableRows, p.knownSkus, edits]);
 
   // --- Phase 7: fixes learned from earlier uploads, put in the edits once ------------
   const learning = useLearning();

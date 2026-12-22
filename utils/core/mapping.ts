@@ -18,6 +18,7 @@
  * (headers only, counted locally; no client data is in this file).
  */
 import { parseLocaleNumber } from './numbers';
+import { readTaxMark } from './tax';
 
 // --- Fields ------------------------------------------------------------------
 
@@ -85,7 +86,9 @@ const SYNONYMS: Record<BaseField, readonly string[]> = {
   retail_price: ['retail price', 'price', 'selling price', 'sale price', 'regular price', 'def retail price', 'سعر البيع', 'سعر البيع بالتجزئة', 'السعر', 'سعر', 'السعر ريال', 'سعر البيع شامل الضريبة'],
   wholesale_price: ['wholesale price', 'def wholesale price', 'سعر الجملة'],
   online_price: ['online price', 'def online price', 'السعر الالكتروني'],
-  cost: ['cost', 'unit cost', 'cost price', 'التكلفة', 'تكلفة المنتج للحبة', 'سعر التكلفة', 'التكلفه', 'سعر التكلفة غير شامل الضريبة للوحدة الواحدة', 'تكلفة المنتج للوحدة'],
+  cost: ['cost', 'unit cost', 'cost price', 'التكلفة', 'تكلفة المنتج للحبة', 'سعر التكلفة', 'التكلفه', 'سعر التكلفة غير شامل الضريبة للوحدة الواحدة', 'تكلفة المنتج للوحدة',
+    // Rewaa's client composite template, raw-materials sheet (the value is the cost of one unit).
+    'إجمالي الشراء بدون الضريبة', 'إجمالي الشراء غير شامل الضريبة'],
   buy_price: ['buy price', 'purchase price', 'def buy price', 'سعر الشراء', 'سعر شراء', 'سعر الشراء للحبة', 'سعر الشراء التكلفة'],
   qty: ['quantity', 'qty', 'def quantity', 'stock', 'quantity on hand', 'opening balance', 'الكمية', 'كمية المخزون', 'الكمية المتوفرة', 'الكمية للفرع 1', 'الكمية المتوفرة بالفرع الاول', 'المخزون', 'الرصيد', 'الكمية حسب الوحدة المستخدمة', 'العدد'],
   reorder_point: ['re order point', 'reorder point', 'minimum quantity', 'min quantity', 'الحد الادني للكمية', 'الحد الادنى للكمية', 'نقطة اعادة الطلب'],
@@ -213,6 +216,8 @@ export interface ColumnProfile {
   barcodeLike: number;
   url: number;
   taxCode: number;
+  /** Share of values a tax column could hold (`S`, `15%`, `نعم`, `معفى` …). */
+  taxMark: number;
   yesNo: number;
   arabic: number;
   latin: number;
@@ -236,6 +241,7 @@ export function profileColumn(values: readonly unknown[], sampleSize = 300): Col
     barcodeLike: share((v) => /^\d{8,14}$/.test(v)),
     url: share((v) => /^https?:\/\//i.test(v)),
     taxCode: share((v) => /^(s|vatex-sa-oos|z|e)$/i.test(v)),
+    taxMark: share((v) => readTaxMark(v) !== 'invalid'),
     yesNo: share((v) => YES_NO.has(v.toLowerCase())),
     arabic: share((v) => /[\u0600-\u06FF]/.test(v)),
     latin: share((v) => /[a-z]{2,}/i.test(v) && !/[\u0600-\u06FF]/.test(v)),
@@ -264,6 +270,8 @@ function contentAdjust(field: TargetField, base: number, p: ColumnProfile): [num
   }
   if (f === 'image_urls' && p.url >= 0.7) return [Math.min(1, base + 0.1), 'urls'];
   if (f === 'tax' && p.taxCode >= 0.7) return [Math.min(1, base + 0.1), 'tax-codes'];
+  // "إجمالي الشراء بدون الضريبة" ends with "الضريبة" but holds amounts, not tax marks.
+  if (f === 'tax' && p.filled >= 3 && p.taxMark < 0.3) return [base * 0.5, null];
   if (BOOL_FIELDS.has(f) || /_(sellable|purchasable)$/.test(f)) {
     if (p.yesNo >= 0.8) return [Math.min(1, base + 0.05), 'yes-no'];
     if (p.yesNo < 0.3) return [base * 0.6, null];

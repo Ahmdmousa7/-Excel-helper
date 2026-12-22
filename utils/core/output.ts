@@ -133,6 +133,11 @@ export interface OutputInput {
    */
   branches?: readonly string[];
   baseName?: string;
+  /**
+   * Products of the file's other sheets. A composite sheet's ingredients are
+   * usually the raw-materials sheet next to it, so they are not "missing".
+   */
+  siblings?: readonly { sku: unknown; name: unknown }[];
 }
 
 export interface Outputs {
@@ -268,6 +273,13 @@ export function buildOutputs(input: OutputInput): Outputs {
         for (const c of [skuCol, ...packCols]) if (c >= 0 && line[c] !== null) known.add(identifierKey(String(line[c])));
         if (skuCol >= 0 && line[skuCol] !== null && line[nameCol] !== null) byName.set(normName(String(line[nameCol])), String(line[skuCol]));
       });
+    }
+    for (const s of input.siblings ?? []) {
+      const sku = cellOf(s.sku);
+      if (sku === null) continue;
+      known.add(identifierKey(String(sku)));
+      const name = cellOf(s.name);
+      if (name !== null && !byName.has(normName(String(name)))) byName.set(normName(String(name)), String(sku));
     }
     for (const r of compositeRows) {
       const sku = cellOf(raw(r, 'sku'));

@@ -278,6 +278,16 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     // No SKU column: an empty one is added so the checks generate every SKU.
     return { ...kept, ...withSkuColumn(current.headers, kept.rows, fields) };
   }, [current]);
+  // Products of the file's other sheets: a composite sheet's ingredients are
+  // usually the raw-materials sheet next to it (phase 4's ingredient check).
+  const siblings = useMemo(() => sheets.flatMap((s, i) => {
+    if (i === activeSheet || !s.included) return [];
+    const f = toFieldIndex(s.mapping);
+    const skuCol = f.sku?.[0]; const nameCol = f.name?.[0];
+    if (skuCol === undefined) return [];
+    return s.rows.map((r) => ({ sku: r[skuCol], name: nameCol === undefined ? null : r[nameCol] }));
+  }), [sheets, activeSheet]);
+  const siblingSkus = useMemo(() => siblings.map((s) => s.sku), [siblings]);
   // A new mapping keeps phase 3's work when the rows and columns stay the same
   // (edits are keyed by row and column); otherwise the work is wiped — after a
   // warning when there is any.
@@ -498,6 +508,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           skippedRows={product!.skippedRows.map((r) => r + 1)}
           fields={fieldIndex}
           variableRows={variableRows}
+          knownSkus={siblingSkus}
           review={reviews[activeSheet] ?? EMPTY_REVIEW}
           onReview={(next) => { setReviews((prev) => ({ ...prev, [activeSheet]: next })); setOutputs(null); }}
           tax={tax}
@@ -537,6 +548,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           tax={tax}
           vatSources={vatSources}
           branches={branches}
+          siblings={siblings}
+          knownSkus={siblingSkus}
           lang={lang}
           addLog={log}
           onBack={() => { setReviewTab('a'); setPhase(3); }}

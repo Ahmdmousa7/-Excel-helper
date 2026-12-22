@@ -14,6 +14,7 @@
  * other; decisions are applied AFTER, so undoing one fix never re-runs the rest.
  */
 import { identifierText } from './numbers';
+import { identifierKey } from '../identifiers';
 import { removeLineBreaks, variableSafeName } from './text';
 import { FIELDS, RULES, isNamelessName, repairIdentifier, validateRows, variableSafeSku, type Finding, type RuleId, type Severity, type ValidationResult } from './validate';
 
@@ -71,6 +72,8 @@ export interface CheckInput {
   variableRows?: ReadonlySet<number>;
   costIncVat?: boolean;
   retailIncVat?: boolean;
+  /** SKUs of the file's other sheets (a composite's raw materials), for the ingredient check. */
+  knownSkus?: readonly unknown[];
 }
 
 export interface CheckRun {
@@ -88,7 +91,48 @@ export async function runChecks(check: CheckInput, edits: ReviewEdits = NO_EDITS
     skipRows: new Set(edits.deleted),
     repairs: true,
   });
+  nearIngredients(result, check, new Set(edits.deleted));
   return { input, result };
+}
+
+/** A code with its symbols and spaces removed: `RM-.12` and `RM-12` meet. */
+const looseCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9\u0600-\u06FF]/g, '');
+
+/**
+ * An ingredient SKU that no product in the file has, but that is one product's
+ * SKU with an extra symbol (`RM-.12` → `RM-12`): the product's SKU is proposed,
+ * for the user's decision. Other unknown codes stay as they are (phase 4 lists them:
+ * the material may already be in the account).
+ */
+function nearIngredients(result: ValidationResult, check: CheckInput, deleted: ReadonlySet<number>): void {
+  const cols = Object.entries(check.fields).filter(([k]) => /^ingredient\d+_sku$/.test(k)).flatMap(([, c]) => c ?? []);
+  if (!cols.length) return;
+  const known = new Set<string>();
+  const loose = new Map<string, Set<string>>();
+  const add = (v: unknown) => {
+    const s = cellText(v).trim();
+    if (!s) return;
+    known.add(identifierKey(s));
+    const l = looseCode(s);
+    if (!l) return;
+    if (!loose.has(l)) loose.set(l, new Set());
+    loose.get(l)!.add(s);
+  };
+  for (const v of check.knownSkus ?? []) add(v);
+  for (const c of check.fields.sku ?? []) result.rows.forEach((row, r) => { if (!deleted.has(r)) add(row[c]); });
+  result.rows.forEach((row, r) => {
+    if (deleted.has(r)) return;
+    for (const c of cols) {
+      const v = cellText(row[c]).trim();
+      if (!v || known.has(identifierKey(v))) continue;
+      const near = loose.get(looseCode(v));
+      if (near?.size !== 1) continue;
+      const [sku] = near;
+      row[c] = sku;
+      result.actions[r]?.push(`Ingredient Code Matched (${sku})`);
+      result.findings.push({ rowIndex: r, colIndex: c, rule: 'ingredient-near-match' });
+    }
+  });
 }
 
 // --- Groups --------------------------------------------------------------------------
@@ -151,7 +195,7 @@ export const NO_DECISIONS: Decisions = { rules: {}, rows: {} };
  * A generated SKU is not here: it is information only (the user's rule) — see `GENERATED_INFO`.
  */
 export const NEEDS_DECISION: ReadonlySet<RuleId> = new Set<RuleId>([
-  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing', 'sku-variable-chars', 'category-promoted', 'price-from',
+  'name-placeholder', 'id-repaired', 'id-repaired-trimmed', 'barcode-cleared', 'pack-sku-missing', 'sku-variable-chars', 'category-promoted', 'price-from', 'ingredient-near-match',
   'sku-duplicate', 'barcode-duplicate', 'barcode-equals-sku', 'boolean-x',
 ]);
 
