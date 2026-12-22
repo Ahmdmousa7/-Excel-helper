@@ -9,7 +9,7 @@
 import type { FileKind, OutputFile } from '../../utils/core/output';
 import type { ImportRejection } from '../../utils/core/backdoor';
 import type { ExistingChoice, UploadPlan, UploadResult, UploadStep } from '../../utils/core/upload';
-import { Platform, TAX_OOS, TAX_S, type TaxCode, type Variant } from './platform';
+import { Platform, TAX_OOS, TAX_S, type TaxCode, type Variant, type ImportLocations } from './platform';
 import { arProducts, arRows, arExisting } from '../../utils/core/plural';
 
 export type StepState = 'wait' | 'run' | 'done' | 'warn' | 'error' | 'skip';
@@ -39,6 +39,8 @@ export interface RunInput {
   platformVat: string;
   bytesOf: (f: OutputFile) => Uint8Array;
   onEvent: (e: RunEvent) => void;
+  /** The merchant's branches (count, same prices or not) — the import request follows them. */
+  locations?: ImportLocations;
   now?: () => Date;
 }
 
@@ -128,7 +130,7 @@ export async function runUpload(input: RunInput): Promise<RunOutput> {
       } else if (s.file) {
         const merchantId = await api.merchantId();
         const res = await api.importFile(input.bytesOf(s.file), s.kind as FileKind, s.file.rows.length, merchantId,
-          (p) => onEvent({ step: s.kind, state: 'run', done: p.processed, total: p.expected }));
+          (p) => onEvent({ step: s.kind, state: 'run', done: p.processed, total: p.expected }), input.locations);
         sent[s.kind as FileKind] = s.file.rows.length;
         for (const r of res.rejected) rejected.push({ ...r, kind: s.kind as FileKind });
         onEvent({ step: s.kind, state: res.rejected.length ? 'warn' : 'done', done: s.file.rows.length - res.rejected.length, total: s.file.rows.length, rejected: res.rejected.length });

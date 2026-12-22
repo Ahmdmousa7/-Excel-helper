@@ -420,10 +420,11 @@ export function mapColumns(headers: readonly unknown[], rows: readonly (readonly
  * The user picks a field for a column. Any other column holding that field
  * loses it, so a field still belongs to at most one column.
  */
-export function setColumnField(mapping: readonly ColumnMapping[], index: number, field: TargetField | null): ColumnMapping[] {
+export function setColumnField(mapping: readonly ColumnMapping[], index: number, field: TargetField | null, multi: ReadonlySet<TargetField> = new Set()): ColumnMapping[] {
   return mapping.map((m) => {
     if (m.index === index) return { ...m, field, confidence: field ? 1 : 0, reasons: field ? ['manual'] : ['manual'] };
-    if (field && m.field === field) return { ...m, field: null, confidence: 0, reasons: ['manual'] };
+    // A multi-branch merchant: several quantity (and price) columns, one per branch.
+    if (field && m.field === field && !multi.has(field)) return { ...m, field: null, confidence: 0, reasons: ['manual'] };
     return m;
   });
 }

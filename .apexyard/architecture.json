@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
+  "attestation_id": "sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58",
   "available": true,
   "by_directory": {
     "(root)": {
@@ -7,12 +7,12 @@
       "loc": 997
     },
     "components": {
-      "files": 47,
-      "loc": 22966
+      "files": 48,
+      "loc": 23339
     },
     "e2e": {
       "files": 43,
-      "loc": 7304
+      "loc": 7419
     },
     "hooks": {
       "files": 2,
@@ -20,19 +20,19 @@
     },
     "services": {
       "files": 21,
-      "loc": 3499
+      "loc": 3523
     },
     "tests": {
-      "files": 59,
-      "loc": 11976
+      "files": 60,
+      "loc": 12164
     },
     "types": {
       "files": 1,
       "loc": 116
     },
     "utils": {
-      "files": 47,
-      "loc": 11684
+      "files": 48,
+      "loc": 11868
     }
   },
   "layering": {
@@ -42,7 +42,7 @@
   },
   "method": "regex import scan over .ts/.tsx; misses dynamically built paths",
   "oversized": {
-    "count": 12,
+    "count": 13,
     "files": [
       {
         "file": "components/CompositeTab.tsx",
@@ -73,12 +73,12 @@
         "loc": 964
       },
       {
-        "file": "components/UploadStep.tsx",
-        "loc": 903
+        "file": "components/AutoImportTab.tsx",
+        "loc": 945
       },
       {
-        "file": "components/AutoImportTab.tsx",
-        "loc": 848
+        "file": "components/UploadStep.tsx",
+        "loc": 917
       },
       {
         "file": "components/ZidTab.tsx",
@@ -87,6 +87,10 @@
       {
         "file": "components/ProjectSummaryTab.tsx",
         "loc": 841
+      },
+      {
+        "file": "e2e/extension/upload.ext.spec.ts",
+        "loc": 839
       },
       {
         "file": "components/FileValidationTab.tsx",
@@ -104,6 +108,6 @@
     }
   ],
   "schema": "apexyard.evidence.architecture/1",
-  "source_files": 229,
-  "total_loc": 58711
+  "source_files": 232,
+  "total_loc": 59595
 }

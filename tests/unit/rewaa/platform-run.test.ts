@@ -244,3 +244,36 @@ describe('dryRunUpload', () => {
     ]);
   });
 });
+
+describe('importFile — branches', () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (url.includes('requestImageUploadURL')) return json('https://s3.test/put');
+    if (url.startsWith('https://s3.test')) return new Response('', { status: 200 });
+    if (url.includes('/products/import/progress')) return json({ processedRows: 1, importResultUrl: 'https://result.test/r.csv' });
+    if (url.includes('/products/import')) { bodies.push(JSON.parse(String(init?.body))); return json({ importStarted: true }); }
+    if (url.startsWith('https://result.test')) return new Response('', { status: 200 });
+    return json({});
+  }) as typeof fetch;
+  const noSleep = async () => {};
+
+  it('same prices (default): location 1, allSelect + allSamePrice on', async () => {
+    bodies.length = 0;
+    await new Platform('tok', fetchImpl, noSleep).importFile(new Uint8Array([1]), 'simple', 1, 7);
+    expect(bodies[0]).toMatchObject({ locationArray: [1], allSelect: true, allSamePrice: true });
+  });
+
+  it('prices per branch: every location, allSelect + allSamePrice off (as MIMS sends)', async () => {
+    bodies.length = 0;
+    await new Platform('tok', fetchImpl, noSleep).importFile(new Uint8Array([1]), 'simple', 1, 7, undefined, { count: 3, samePrices: false });
+    expect(bodies[0]).toMatchObject({ locationArray: [1, 2, 3], allSelect: false, allSamePrice: false });
+  });
+
+  it('a composite file keeps one price column: same prices', async () => {
+    bodies.length = 0;
+    await new Platform('tok', fetchImpl, noSleep).importFile(new Uint8Array([1]), 'composite', 1, 7, undefined, { count: 3, samePrices: false });
+    expect(bodies[0]).toMatchObject({ locationArray: [1], allSelect: true, allSamePrice: true });
+  });
+});

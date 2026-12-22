@@ -1,51 +1,60 @@
 {
-  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
+  "attestation_id": "sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 1,
-    "low": 2,
+    "info": 0,
+    "low": 4,
     "medium": 1
   },
   "findings": [
     {
-      "category": "architecture",
-      "detail": "`siblings` is built from `s.rows` (the sheet as read from the workbook) while the same-sheet half of the check uses `result.rows` — the post-repair rows from `validateRows`. Product SKU columns are repaired (`id-repaired`, `id-repaired-trimmed`: scientific notation, Arabic-Indic digits, trimming), but ingredient SKU columns are not, because `toValidationMapping` only forwards keys in `FIELDS` and `ingredientN_sku` is not one. Concrete failure: a raw-materials sheet whose SKU Excel mangled to `1.23457E+12` uploads with the repaired SKU `1234570000000`, while the composite sheet's ingredient cell still reads `1.23457E+12`. `nearIngredients` (utils/core/review.ts:121) adds the raw `1.23457E+12` to `known`, so no finding is raised and no near-match fires; `buildOutputs` (utils/core/output.ts:280) likewise adds it to `known`, so it is dropped from `missingIngredients`. The composite file then references an ingredient SKU that does not exist on the account and Rewaa rejects the import — with no warning from the tool. Before this PR that same ingredient was listed in `missingIngredients`, so the PR turns a surfaced problem into a silent one for this class of SKU. Narrow trigger (only siblings whose SKUs need repair), which is why this is medium rather than high; it would be high if ingredient columns were repaired too, since then every repaired sibling SKU would mismatch.",
+      "category": "react",
+      "detail": "`onConn` unconditionally does `setSetup({ codes: [...c.branches], samePrices: true })`. Re-reading the account is a normal action (the AccountStep button is literally labelled \"Read again\" / \"أعد القراءة\", e.g. after the merchant adds products). If the user had unchecked \"same prices\", or had added/removed a branch code by hand, that choice is reset with no warning. Because `setupKey` (line 375) is built from `codes` + `samePrices`, the reset changes the key, which makes the effect at line 376 re-run `autoBranches` over every sheet: `colBranch` is rebuilt from guesses, so all manually-picked column→branch assignments from phase 2 are lost, and the extra `retail_price` columns are demoted to `field: null`. The user is then bounced back to phase 2 by `branchIssues` with their work gone.",
       "file": "components/AutoImportTab.tsx",
-      "line": 289,
+      "line": 233,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "Sibling SKUs come from un-reviewed rows, so repaired SKUs are matched pre-repair"
+      "summary": "\"Read again\" in phase 1 silently discards the price choice and every branch column mapping"
     },
     {
       "category": "code-smell",
-      "detail": "The new guard demotes a `tax`-scored column only when `p.taxMark < 0.3`, but `readTaxMark` classifies the bare numerals `0` and `15` as `'no'` and `'yes'` (utils/core/tax.ts:39-40). An amounts column where 30% or more of the filled values happen to be exactly `0` (free/sample materials) or `15` scores `taxMark >= 0.3` and keeps its tax match. The demotion is load-bearing here — without it `إجمالي الشراء شامل الضريبة` maps to `tax` (it is not a cost synonym, and `الضريبة` is a tax synonym matched by the ends-with rule at ~0.68), which is exactly what the new test at composite-sheets.test.ts:19 asserts against. The downstream effect is mild (`taxMarks` would read amounts as marks, and both `0` and `15` resolve to `S` for a registered merchant), which is why this is low rather than medium.",
-      "file": "utils/core/mapping.ts",
-      "line": 275,
+      "detail": "`void p.conn.zoho.mention(...).then(setMention)` has no `.catch`. If the Zoho mention lookup fails (tab closed between phase 1 and phase 5, transient Zoho error), the rejection is unhandled: nothing is logged, nothing is shown, and the Zoho note is later composed with an empty `mention` while `flagWhy` still says the owner will be mentioned. The pre-existing line 291 has the same shape, so this is consistent rather than new in kind — but the new call site is the one the user hits on the normal phase-1 path, so it is now the common one.",
+      "file": "components/UploadStep.tsx",
+      "line": 249,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "taxMark demotion is escaped by cost columns holding 0 or 15"
+      "summary": "Unhandled rejection when adopting the phase-1 connection"
     },
     {
-      "category": "testing",
-      "detail": "The expectation is `[...NEEDS_DECISION].filter((r) => r !== 'boolean-x' && r !== 'ingredient-near-match')`, which is character-for-character how `BLOCKS_WHEN_REJECTED` is defined at utils/core/review.ts:306. The test therefore holds for any future edit to that filter — adding a fourth exclusion by mistake would keep it green. It documents nothing about which rules are intended to block. (The pre-existing version had the same shape; this PR extends it rather than introducing it.)",
-      "file": "tests/unit/core/review-tax.test.ts",
-      "line": 247,
+      "category": "code-smell",
+      "detail": "When prices go back to \"same\", the surplus price columns are cleared with `{ ...m, field: null, confidence: 0, reasons: ['header-close'] }`. `reasons` drives the \"why\" column in phase 2's mapping table, so an unmapped column will explain itself as \"close header match\" — the reason it *was* mapped, not the reason it now is not. `setColumnField` handles the identical case (a column losing its field) with `reasons: ['manual']`, so the two paths disagree on what the user is shown for the same outcome.",
+      "file": "utils/core/branches.ts",
+      "line": 94,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "Assertion restates the production expression, so it cannot fail"
+      "summary": "A column cleared by `autoBranches` is labelled `header-close`, not `manual`"
     },
     {
-      "category": "architecture",
-      "detail": "Adding sibling SKUs to `known` means an ingredient living on the raw-materials sheet is no longer reported in `missingIngredients`. That is correct only if the sibling sheet is actually imported into Rewaa before the composite file — the composite import resolves ingredient SKUs against the account, not against the workbook. Nothing in the diff orders the per-sheet uploads or tells the user about the dependency. This is an observation, not a request: the behaviour is deliberate and documented in the commit body, and `siblings` is restricted to sheets the user marked `included`.",
+      "category": "correctness",
+      "detail": "`buildOutputs` compacts its branch list with `filter(Boolean)`, but `BranchCols.qty` / `.retail_price` are positional arrays indexed against the *uncompacted* `setup.codes`, and `branchCell` reads them as `bc.qty[c.branch]` where `c.branch` is an index into the compacted list. Any falsy entry in `input.branches` shifts every later branch by one, so branch N's quantity/price column would be written into branch N+1's column — silently, with plausible-looking numbers. Today this cannot fire (`locationCodes` skips empty codes and AccountStep's add button requires `newCode.trim()`), which is why this is low rather than high; it is a landmine for whoever next adds a branch-code source. The same compaction is also why `samePrices === false` with a would-be-empty code could flip `perBranch` off.",
       "file": "utils/core/output.ts",
-      "line": 277,
-      "severity": "info",
+      "line": 171,
+      "severity": "low",
       "suggested_fix": null,
-      "summary": "Sibling SKUs suppress missingIngredients but carry no upload-order guarantee"
+      "summary": "`branches.filter(Boolean)` can desync branch indices from the `branchCols` arrays"
+    },
+    {
+      "category": "typescript",
+      "detail": "`setColBranch` opens with `const next = { ...current!.colBranch };`, where `current = sheets[activeSheet]`. The assertion is what makes it compile; nothing guarantees it at runtime. It happens to be safe today because every call site is rendered under a `current`-guarded branch, but the function is declared above the `if (!fileData || sheets.length === 0)` early return, so the compiler is no longer checking the one thing that keeps it safe. Spreading `undefined` would throw on the next sheet-switch race.",
+      "file": "components/AutoImportTab.tsx",
+      "line": 395,
+      "severity": "low",
+      "suggested_fix": null,
+      "summary": "`current!` non-null assertion on an index access that can be undefined"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 4
+  "total": 5
 }

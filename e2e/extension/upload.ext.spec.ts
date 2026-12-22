@@ -36,6 +36,9 @@ interface World {
   details: Map<number, Detail>;
   posted: Record<string, unknown>[];
   categories: { id: number; name: string }[];
+  /** Every import request, and the file it imported. */
+  importBodies: Record<string, unknown>[];
+  importFiles: Buffer[];
 }
 
 const test = base.extend<{ ctx: BrowserContext; extId: string; world: World }>({
@@ -47,7 +50,7 @@ const test = base.extend<{ ctx: BrowserContext; extId: string; world: World }>({
         { id: 2, productId: 2, sku: 'OLD-1', productName: 'قديم', retailPrice: 3, taxType: 'S', createdAt: '2020-01-01T00:00:00Z' },
       ],
       vat: '300000000000003', taxId: 1, notes: [], imports: [], bulk: [], lastFile: null, taskVat: '', deleted: [],
-      details: new Map(), posted: [], categories: [{ id: 1, name: 'مشروبات ساخنة | Hot drinks' }],
+      details: new Map(), posted: [], categories: [{ id: 1, name: 'مشروبات ساخنة | Hot drinks' }], importBodies: [], importFiles: [],
     });
   },
   ctx: async ({ world }, use) => {
@@ -169,6 +172,7 @@ async function fakePlatform(ctx: BrowserContext, w: World) {
     if (p === '/api/inventory-service/products/import') {
       const b = req.postDataJSON();
       w.imports.push(b.type);
+      w.importBodies.push(b); w.importFiles.push(w.lastFile!);
       // Like the live platform: a Quick file is rejected as a whole.
       const first = XLSX.read(w.lastFile!, { type: 'buffer' });
       if (JSON.stringify(XLSX.utils.sheet_to_json(first.Sheets[first.SheetNames[0]], { header: 1 }).slice(0, 3)).includes('الرمز التعريفي')) {
@@ -720,4 +724,115 @@ test('phase 7: screenshots (Arabic)', async ({ ctx, extId }) => {
   await app.openToolMatching(/ما تعلّمته الأداة/);
   await expect(next.getByTestId('learning-page')).toBeVisible();
   await next.screenshot({ path: path.join(dir, 'real7-c.png'), fullPage: true });
+});
+
+// ===== Phase 1: the account first, then the file (a merchant with two branches) =====
+
+function branchWorkbook(): Buffer {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['اسم المنتج', 'SKU', 'سعر البيع', 'التكلفة', 'التصنيف', 'الكمية', 'سعر فرع العليا'],
+    ['شاي', 'P-1', 5, 2, 'مشروبات', 10, 6],
+    ['حليب', 'P-2', 7, 3, 'مشروبات', 4, 8],
+  ]), 'Products');
+  return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+}
+
+test('phase 1: account first — branches, which branch, prices per branch, the import request', async ({ ctx, extId, world }) => {
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  const app = new AppShell(page);
+  await app.goto(`chrome-extension://${extId}/index.html`);
+  await app.openToolMatching(/Auto Import/);
+
+  // Phase 1 before any file: read the account (the client id is asked once).
+  await expect(page.getByTestId('account-step')).toBeVisible();
+  await page.getByTestId('account-connect').click();
+  await expect(page.getByTestId('account-error')).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel('Platform login client id').fill('e2e-client');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByTestId('account-ready')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('account-k-branches')).toHaveText('2');
+  await expect(page.getByTestId('account-same-prices')).toBeChecked();
+  await page.getByTestId('account-same-prices').uncheck();
+  await expect(page.getByTestId('account-upload-file')).toBeVisible();
+
+  // The file: one quantity column (whose branch?) and a price column named after a branch.
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'branches.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: branchWorkbook() });
+  await expect(page.getByTestId('auto-import')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('phase-1')).toContainText('2 branches');
+  await expect(page.getByTestId('phase-3')).toBeDisabled();
+  await page.getByTestId('step-b').click();
+  await expect(page.getByTestId('map-branch-6')).toHaveValue('1'); // "سعر فرع العليا" → فرع العليا
+  // The main price column, then the quantity column: asked one by one.
+  await expect(page.getByTestId('branch-ask')).toContainText('سعر البيع');
+  await page.getByTestId('branch-pick-0').click();
+  await expect(page.getByTestId('branch-ask')).toContainText('الكمية');
+  await expect(page.getByTestId('phase-3')).toBeDisabled();
+  await page.getByTestId('branch-pick-1').click();
+  await expect(page.getByTestId('branch-ask')).toHaveCount(0);
+
+  // Phases 4 and 5: the upload uses the account read in phase 1.
+  await page.getByTestId('phase-4').click();
+  await expect(page.getByTestId('output-step')).toBeVisible();
+  await page.getByTestId('output-tab-c').click();
+  await page.getByTestId('to-phase-5').click();
+  await expect(page.getByTestId('upload-step')).toBeVisible();
+  await expect(page.getByTestId('conn-products')).toHaveAttribute('data-state', 'done');
+  await page.getByTestId('to-plan').click();
+  await page.getByTestId('dry-run').uncheck();
+  await page.getByTestId('delete-no').click();
+  await page.getByTestId('open-confirm').click();
+  await page.getByTestId('start-upload').click();
+  await expect(page.getByTestId('zoho-note')).toBeVisible({ timeout: 60_000 });
+
+  // Prices per branch: every location, allSelect / allSamePrice off (as Rewaa's MIMS sends).
+  expect(world.importBodies[0]).toMatchObject({ type: 'simple', locationArray: [1, 2], allSelect: false, allSamePrice: false });
+  const file = XLSX.read(world.importFiles[0], { type: 'buffer' });
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(file.Sheets[file.SheetNames[0]], { header: 1, defval: null });
+  const h = aoa[0] as string[];
+  const row = aoa.slice(2).find((r) => r[h.indexOf('Product SKU')] === 'P-1')!;
+  const v = (x: string) => row[h.indexOf(x)];
+  expect(h).not.toContain('Retail Price');
+  expect(h.filter((x) => x === 'Cost')).toHaveLength(1);
+  expect(v('HQ Retail Price')).toBe(5);
+  expect(v('فرع العليا Retail Price')).toBe(6);
+  expect(v('HQ Quantity')).toBeNull();
+  expect(v('فرع العليا Quantity')).toBe(10);
+  expect(v('Cost')).toBe(2);
+});
+
+test('phase 1: screenshots (Arabic)', async ({ ctx, extId }) => {
+  test.skip(!process.env.SHOTS, 'only with SHOTS=<dir>');
+  const dir = process.env.SHOTS!;
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem('app_lang', 'ar'));
+  const app = new AppShell(page);
+  await app.goto(`chrome-extension://${extId}/index.html`);
+  await app.openToolMatching(/تجهيز ملف منتجات/);
+  await page.setViewportSize({ width: 1400, height: 1100 });
+  await page.screenshot({ path: path.join(dir, 'real-acct-a.png'), fullPage: true });
+  await page.getByTestId('account-connect').click();
+  await expect(page.getByTestId('account-error')).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel('معرّف تسجيل الدخول للمنصة (Client ID)').fill('e2e-client');
+  await page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByTestId('account-ready')).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: path.join(dir, 'real-acct-b.png'), fullPage: true });
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'مطعم الفروع.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: branchWorkbook() });
+  await expect(page.getByTestId('auto-import')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('step-b').click();
+  await expect(page.getByTestId('branch-ask')).toBeVisible();
+  await page.getByTestId('phase-stepper').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(dir, 'real-acct-c.png'), fullPage: true });
+  await page.getByTestId('phase-1').click();
+  await page.getByTestId('account-same-prices').uncheck();
+  await page.getByTestId('phase-2').click();
+  await page.getByTestId('step-b').click();
+  await page.getByTestId('branch-pick-0').click();
+  await page.getByTestId('branch-pick-1').click();
+  await page.getByTestId('phase-stepper').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(dir, 'real-acct-d.png'), fullPage: true });
 });
