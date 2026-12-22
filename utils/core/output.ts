@@ -25,6 +25,7 @@ import type { ProductGroup } from './classify';
 import { PER_BRANCH_PRICES, type BranchCols } from './branches';
 import { QUICK_SIMPLE_AR_HEADERS, QUICK_SIMPLE_EN_HEADERS, type TemplateId } from './templates';
 import { hasHyphen, hasLineBreak, variableSafeName } from './text';
+import { isNamelessName } from './validate';
 
 type FieldIndex = Readonly<Record<string, readonly number[] | undefined>>;
 export type CellMark = 'fix' | 'gen';
@@ -197,7 +198,12 @@ export function buildOutputs(input: OutputInput): Outputs {
   const renamed = new Map(groups.filter((g) => g.kind === 'simple' && g.rename).map((g) => [g.rows[0], g.rename!]));
   /** A field's value and mark; tax comes from the decision. */
   const take = (r: number, f: string): [Cell, CellMark | undefined] => {
-    if (f === 'name' && renamed.has(r)) return [renamed.get(r)!, 'gen'];
+    if (f === 'name' && renamed.has(r)) {
+      // A name the user fixed in phase 3 wins; the tool's "منتج بدون اسم – SKU" does not.
+      const own = cellOf(raw(r, 'name'));
+      if (markOf(r, 'name') === 'fix' && own !== null && !isNamelessName(own)) return [own, 'fix'];
+      return [renamed.get(r)!, 'gen'];
+    }
     if (f === 'tax') {
       const code = input.taxCodes?.[r];
       return code ? [code, 'gen'] : [cellOf(raw(r, 'tax')), markOf(r, 'tax')];

@@ -210,8 +210,10 @@ export function classifyProducts(rows: readonly (readonly unknown[])[], fields: 
  */
 function splitToSimple(g: ProductGroup, i: number, nameOfRow: (r: number) => string, why: string): ProductGroup[] {
   const own = g.rows.map((r) => nameOfRow(r).trim());
+  const times = new Map<string, number>();
+  for (const o of own) times.set(norm(o), (times.get(norm(o)) ?? 0) + 1);
   return g.rows.map((r, k) => {
-    const shared = !own[k] || own.some((o, j) => j !== k && norm(o) === norm(own[k]));
+    const shared = !own[k] || times.get(norm(own[k]))! > 1;
     const values = (g.values?.[k] ?? []).filter(Boolean).join(' / ');
     const name = shared && values ? `${g.name} - ${values}` : own[k] || g.name;
     return { kind: 'simple', name, rows: [r], why, from: i, ...(name !== own[k] ? { rename: name } : {}) };

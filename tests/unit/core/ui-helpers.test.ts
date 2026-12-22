@@ -109,5 +109,9 @@ describe('applyDecisions — variable as simple', () => {
     const ni = files[0].headers.indexOf('Product Name');
     expect(files[0].rows.map((x) => x[ni])).toEqual(['قميص - أحمر', 'قميص - أزرق']);
     expect(files[0].marks.map((x) => x[ni])).toEqual(['gen', 'gen']);
+    // A name the user fixed in phase 3 is kept.
+    const edited = [['قميص أحمر مخصص', 'S-1', 50, 'اللون', 'أحمر'], r[1]];
+    const kept = buildOutputs({ headers: h, fields, rows: edited, groups: out.groups, simpleTemplate: 'full', marks: new Map([['0:0', 'fix' as const]]) }).files[0];
+    expect(kept.rows.map((x) => x[ni])).toEqual(['قميص أحمر مخصص', 'قميص - أزرق']);
   });
 });
