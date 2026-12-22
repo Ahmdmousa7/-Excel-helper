@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58",
+  "attestation_id": "sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d",
   "available": true,
   "by_directory": {
     "(root)": {
@@ -8,11 +8,11 @@
     },
     "components": {
       "files": 48,
-      "loc": 23339
+      "loc": 23410
     },
     "e2e": {
       "files": 43,
-      "loc": 7419
+      "loc": 7440
     },
     "hooks": {
       "files": 2,
@@ -24,7 +24,7 @@
     },
     "tests": {
       "files": 60,
-      "loc": 12164
+      "loc": 12236
     },
     "types": {
       "files": 1,
@@ -32,7 +32,7 @@
     },
     "utils": {
       "files": 48,
-      "loc": 11868
+      "loc": 11904
     }
   },
   "layering": {
@@ -65,16 +65,16 @@
         "loc": 1018
       },
       {
+        "file": "components/AutoImportTab.tsx",
+        "loc": 1016
+      },
+      {
         "file": "components/TranslateTab.tsx",
         "loc": 987
       },
       {
         "file": "components/SupportChat.tsx",
         "loc": 964
-      },
-      {
-        "file": "components/AutoImportTab.tsx",
-        "loc": 945
       },
       {
         "file": "components/UploadStep.tsx",
@@ -109,5 +109,5 @@
   ],
   "schema": "apexyard.evidence.architecture/1",
   "source_files": 232,
-  "total_loc": 59595
+  "total_loc": 59795
 }

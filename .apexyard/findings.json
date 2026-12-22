@@ -1,60 +1,33 @@
 {
-  "attestation_id": "sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58",
+  "attestation_id": "sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 4,
-    "medium": 1
+    "low": 0,
+    "medium": 2
   },
   "findings": [
     {
-      "category": "react",
-      "detail": "`onConn` unconditionally does `setSetup({ codes: [...c.branches], samePrices: true })`. Re-reading the account is a normal action (the AccountStep button is literally labelled \"Read again\" / \"أعد القراءة\", e.g. after the merchant adds products). If the user had unchecked \"same prices\", or had added/removed a branch code by hand, that choice is reset with no warning. Because `setupKey` (line 375) is built from `codes` + `samePrices`, the reset changes the key, which makes the effect at line 376 re-run `autoBranches` over every sheet: `colBranch` is rebuilt from guesses, so all manually-picked column→branch assignments from phase 2 are lost, and the extra `retail_price` columns are demoted to `field: null`. The user is then bounced back to phase 2 by `branchIssues` with their work gone.",
-      "file": "components/AutoImportTab.tsx",
-      "line": 233,
+      "category": "correctness",
+      "detail": "`splitToSimple` disambiguates a row only from `g.values`, but a Salla-style group built in step 2 (classify.ts:99) is created with `options: []` / `values: []` and never has values pushed for its خيار rows — so `g.values[k]` is always `undefined` and the rename is never computed for that shape. The repo's own fixture for this shape (tests/unit/core/source-classify.test.ts:100) has option rows named `أسود` / `أبيض` under parent `تيشيرت`. Making that group simple produces two products literally named \"أسود\" and \"أبيض\" with no reference to تيشيرت — while the variable path for the same group writes `تيشيرت | أسود`, because output.ts#variantOptions (output.ts:359) already handles exactly this case (\"A Salla option row: the row's own name is the value\"). If two option rows repeat the parent's name instead, the same gap yields two simple products with identical names, which is precisely what the rename exists to prevent. The new test at tests/unit/core/ui-helpers.test.ts:93 covers only the blank-name Salla shape, so the named-option shape is untested. Raise to high if Salla exports are a primary input for this tool.",
+      "file": "utils/core/classify.ts",
+      "line": 218,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "\"Read again\" in phase 1 silently discards the price choice and every branch column mapping"
-    },
-    {
-      "category": "code-smell",
-      "detail": "`void p.conn.zoho.mention(...).then(setMention)` has no `.catch`. If the Zoho mention lookup fails (tab closed between phase 1 and phase 5, transient Zoho error), the rejection is unhandled: nothing is logged, nothing is shown, and the Zoho note is later composed with an empty `mention` while `flagWhy` still says the owner will be mentioned. The pre-existing line 291 has the same shape, so this is consistent rather than new in kind — but the new call site is the one the user hits on the normal phase-1 path, so it is now the common one.",
-      "file": "components/UploadStep.tsx",
-      "line": 249,
-      "severity": "low",
-      "suggested_fix": null,
-      "summary": "Unhandled rejection when adopting the phase-1 connection"
-    },
-    {
-      "category": "code-smell",
-      "detail": "When prices go back to \"same\", the surplus price columns are cleared with `{ ...m, field: null, confidence: 0, reasons: ['header-close'] }`. `reasons` drives the \"why\" column in phase 2's mapping table, so an unmapped column will explain itself as \"close header match\" — the reason it *was* mapped, not the reason it now is not. `setColumnField` handles the identical case (a column losing its field) with `reasons: ['manual']`, so the two paths disagree on what the user is shown for the same outcome.",
-      "file": "utils/core/branches.ts",
-      "line": 94,
-      "severity": "low",
-      "suggested_fix": null,
-      "summary": "A column cleared by `autoBranches` is labelled `header-close`, not `manual`"
+      "summary": "Splitting a Salla parent/option group drops the parent name"
     },
     {
       "category": "correctness",
-      "detail": "`buildOutputs` compacts its branch list with `filter(Boolean)`, but `BranchCols.qty` / `.retail_price` are positional arrays indexed against the *uncompacted* `setup.codes`, and `branchCell` reads them as `bc.qty[c.branch]` where `c.branch` is an index into the compacted list. Any falsy entry in `input.branches` shifts every later branch by one, so branch N's quantity/price column would be written into branch N+1's column — silently, with plausible-looking numbers. Today this cannot fire (`locationCodes` skips empty codes and AccountStep's add button requires `newCode.trim()`), which is why this is low rather than high; it is a landmine for whoever next adds a branch-code source. The same compaction is also why `samePrices === false` with a would-be-empty code could flip `perBranch` off.",
+      "detail": "The comment says \"A name the user fixed in phase 3 wins\", but `markOf(r, 'name') === 'fix'` is not a user-edit signal. `cellMarks` (review.ts:369-378) sets `'fix'` for user edits AND for every accepted non-GENERATED finding, and `name-line-break` has severity `'auto'` with `decisionFor` defaulting to `'accept'` (review.ts:228). So a row whose name merely contained a line break is marked `'fix'` with no user involvement, and `take` then writes the repaired raw name instead of the generated `<product> - <option>`. Because `norm` collapses whitespace (classify.ts:57), `\"قميص\\nقطن\"` and `\"قميص قطن\"` are counted as the same shared name — when both such rows carry line breaks, both are auto-repaired, both take this branch, and the simple upload file ends up with two products named `قميص قطن`: the exact duplicate the rename was added to avoid. The `isNamelessName` guard only covers the `name-placeholder` repair, not `name-line-break` or `name-hyphen-variable`.",
       "file": "utils/core/output.ts",
-      "line": 171,
-      "severity": "low",
+      "line": 204,
+      "severity": "medium",
       "suggested_fix": null,
-      "summary": "`branches.filter(Boolean)` can desync branch indices from the `branchCols` arrays"
-    },
-    {
-      "category": "typescript",
-      "detail": "`setColBranch` opens with `const next = { ...current!.colBranch };`, where `current = sheets[activeSheet]`. The assertion is what makes it compile; nothing guarantees it at runtime. It happens to be safe today because every call site is rendered under a `current`-guarded branch, but the function is declared above the `if (!fileData || sheets.length === 0)` early return, so the compiler is no longer checking the one thing that keeps it safe. Spreading `undefined` would throw on the next sheet-switch race.",
-      "file": "components/AutoImportTab.tsx",
-      "line": 395,
-      "severity": "low",
-      "suggested_fix": null,
-      "summary": "`current!` non-null assertion on an index access that can be undefined"
+      "summary": "An automatic name repair, not just a user edit, overrides the split name"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 5
+  "total": 2
 }
