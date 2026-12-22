@@ -381,7 +381,7 @@ const App: React.FC = () => {
       const { readExcelFile } = await import('./services/excelService');
       const data = await readExcelFile(file);
       setLoadError(null);
-      setFileData(data);
+      setFileData(data); setOcrOrigin(null);
       addToRecentFiles(file.name, 'local');
       addLog(`${t.system.fileLoaded}. ${t.system.sheets}: ${data.sheets.join(', ')}`, 'success');
     } catch (error: any) {
@@ -411,7 +411,7 @@ const App: React.FC = () => {
     try {
         const { fetchGoogleSheet } = await import('./services/excelService');
         const data = await fetchGoogleSheet(finalUrl);
-        setFileData(data);
+        setFileData(data); setOcrOrigin(null);
         addToRecentFiles(data.name, 'gsheet', finalUrl);
         setGsheetUrl(''); 
         addLog(`${t.system.fileLoaded}: ${data.name}`, 'success');
@@ -446,7 +446,7 @@ const App: React.FC = () => {
     { id: 6, title: t.tabs.mergeImg, icon: <ImageIcon size={18} />, description: t.toolInfo.mergeImg.desc, instructions: t.toolInfo.mergeImg.instr, component: <MergeImagesTab addLog={addLog} onReset={handleReset} /> },
     { id: 9, title: t.tabs.compressor, icon: <Zap size={18} />, description: t.toolInfo.compressor.desc, instructions: t.toolInfo.compressor.instr, component: <ImageCompressorTab addLog={addLog} onReset={handleReset} /> },
     { id: 10, title: t.tabs.qr, icon: <QrCode size={18} />, description: t.toolInfo.qr.desc, instructions: t.toolInfo.qr.instr, component: <QrCodeTab addLog={addLog} onReset={handleReset} /> },
-    { id: 19, title: t.tabs.gsheets, icon: <LinkIcon size={18} />, description: t.toolInfo.gsheets.desc, instructions: t.toolInfo.gsheets.instr, component: <GoogleSheetsTab addLog={addLog} onFileDataLoaded={(d) => { setFileData(d); addLog('Imported from Google Sheets', 'success'); }} /> },
+    { id: 19, title: t.tabs.gsheets, icon: <LinkIcon size={18} />, description: t.toolInfo.gsheets.desc, instructions: t.toolInfo.gsheets.instr, component: <GoogleSheetsTab addLog={addLog} onFileDataLoaded={(d) => { setFileData(d); setOcrOrigin(null); addLog('Imported from Google Sheets', 'success'); }} /> },
     { id: 26, title: t.tabs.projectSummary, icon: <FileText size={18} />, description: t.toolInfo.projectSummary.desc, instructions: t.toolInfo.projectSummary.instr, component: <ProjectSummaryTab language={language} /> },
     { id: 30, title: "Remove Blanks", icon: <Eraser size={18} />, description: "Clean empty columns from dataset", instructions: "Select a start row to drop empty columns.", component: <CleanTool fileData={fileData} addLog={addLog} /> },
     { id: 31, title: "Compare Files", icon: <GitCompare size={18} />, description: "Find matches and differences", instructions: "Map columns to compare two sheets.", component: <CompareTool fileData={fileData} addLog={addLog} geminiKey={geminiKey} language={language} /> },

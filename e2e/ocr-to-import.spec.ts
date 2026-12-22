@@ -68,7 +68,7 @@ test.describe('OCR → Auto Import', () => {
     const banner = page.getByTestId('ocr-origin');
     await expect(banner).toBeVisible();
     await expect(banner).toContainText('Extracted by OCR');
-    await expect(banner).toContainText('4 products');
+    await expect(banner).toContainText('3 products'); // Hummus, Falafel, Orange Juice (2 sizes)
     await expect(page.getByTestId('phase-stepper')).toBeVisible();
     await expect(page.getByTestId('sheet-card-0')).toContainText('Rewaa Simple Products');
     await expect(page.getByTestId('sheet-card-1')).toContainText('Rewaa Variable Products');

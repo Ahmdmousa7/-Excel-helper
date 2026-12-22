@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
 import { writeWorkbookBuffer } from '../../services/excelService';
 import {
-  buildRewaaExport, handoffSheets, sheetsToWorkbook, SHEETS, type Row, type SourceInfo,
+  buildRewaaExport, handoffSheets, productCount, sheetsToWorkbook, SHEETS, type Row, type SourceInfo,
 } from '../../utils/ocrRewaaExport';
 import { detectSource } from '../../utils/core/source';
 import { readProductSheet } from '../../utils/core/reader';
@@ -39,6 +39,10 @@ describe('OCR → Auto Import handoff', () => {
   it('hands over only the two Rewaa template sheets — no Generic copies, no audit', () => {
     const wb = handoffWorkbook(ROWS);
     expect(wb.SheetNames).toEqual([SHEETS.rewaaSimple, SHEETS.rewaaVariable]);
+  });
+
+  it('counts products, not rows: two juice sizes are one product', () => {
+    expect(productCount(ROWS)).toBe(3);
   });
 
   it('a run with only simple products hands over one sheet', () => {

@@ -15,7 +15,7 @@ import {
 } from '../utils/templateMapping';
 import {
   prepareRewaaBatch, fillRandomSkus, resolveDuplicateNames, buildRewaaExport, sheetsToWorkbook,
-  buildBundle, exportBaseName, autoExportDecision, handoffSheets, type SourceInfo, type Row,
+  buildBundle, exportBaseName, autoExportDecision, handoffSheets, productCount, type SourceInfo, type Row,
 } from '../utils/ocrRewaaExport';
 import JSZip from 'jszip';
 import {
@@ -831,7 +831,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
           const name = `${exportBaseName(rewaaRun.sources.map((s) => s.name), rewaaRun.completedAt)}.xlsx`;
           const data = await readExcelFile(new File([writeWorkbookBuffer(wb)], name, { type: XLSX_MIME }));
           addLog(`Sent ${name} (${masterData.length} rows) to Auto Import.`, 'success');
-          onSendToImport(data, masterData.length);
+          onSendToImport(data, productCount(masterData));
       } catch (e: unknown) {
           const msg = e instanceof Error ? e.message : String(e);
           setHandoffError(msg); // shown on the card: the logs footer is closed by default
