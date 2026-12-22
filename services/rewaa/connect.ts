@@ -8,7 +8,7 @@ import { findBackdoorLink, linkInfo } from '../../utils/core/backdoor';
 import { arStamp } from '../../utils/core/upload';
 import { adminToken, getPlatformClientId, setPlatformClientId, detectPlatformClientId, type ZohoTaskTab } from './chromeBridge';
 import { Zoho, tabTransport, type ZohoTask } from './zoho';
-import { loginWithLink, adminBacklink, Platform, type Variant, type Location } from './platform';
+import { loginWithLink, publicClientId, adminBacklink, Platform, type Variant, type Location } from './platform';
 import { locationCodes } from '../../utils/core/branches';
 
 export type ConnStep = 'task' | 'link' | 'login' | 'settings' | 'products';
@@ -63,7 +63,8 @@ export async function connectAccount(tab: ZohoTaskTab, opts: { dry: boolean; tex
     }
     go('login');
     let cid = await getPlatformClientId();
-    if (!cid) { cid = await detectPlatformClientId(); if (cid) await setPlatformClientId(cid); }
+    // Not set yet: the platform's public login page, else an open logged-in platform tab.
+    if (!cid) { cid = (await publicClientId()) || (await detectPlatformClientId()); if (cid) await setPlatformClientId(cid); }
     if (!cid) throw new NeedClientId();
     const platform = await loginWithLink(link, task.email, cid);
     go('settings');
