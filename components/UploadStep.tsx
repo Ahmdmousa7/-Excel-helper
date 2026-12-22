@@ -26,6 +26,7 @@ import { isNamelessName } from '../utils/core/validate';
 import { isExtension, zohoTaskTabs, setPlatformClientId, type ZohoTaskTab } from '../services/rewaa/chromeBridge';
 import { MAX_NOTE_ATTACHMENTS, type ZohoFile } from '../services/rewaa/zoho';
 import { connectAccount, NeedClientId, type Conn, type ConnStep, type Dot } from '../services/rewaa/connect';
+import type { ImportLocations } from '../services/rewaa/platform';
 import { runUpload, dryRunUpload, addedRows, type RunEvent, type RunOutput, type StepState, type Rejected } from '../services/rewaa/runUpload';
 import { parseLocaleNumber } from '../utils/core/numbers';
 import { summaryJpeg } from '../services/summaryImage';
@@ -59,6 +60,10 @@ interface Props {
   onResult?: (r: UploadResult, groups: readonly RejectGroup[]) => void;
   onBack: () => void;
   onFixTax: () => void;
+  /** The account read in phase 1 — used instead of connecting here. */
+  conn?: Conn | null;
+  /** A multi-branch merchant: the import request follows the branches (count, same prices). */
+  locations?: ImportLocations;
 }
 
 
@@ -235,6 +240,14 @@ const UploadStep: React.FC<Props> = (p) => {
   const backupName = useRef('');
 
   useEffect(() => { p.onBusy(busy); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Phase 1 already read the account: start connected (the connect button reads it again if needed).
+  useEffect(() => {
+    if (!p.conn || p.conn === conn) return;
+    setConn(p.conn);
+    setCopyVat(!isValidVatNumber(p.conn.task.vat) && isValidVatNumber(p.conn.platformVat));
+    setDots({ task: 'done', link: 'done', login: 'done', settings: 'done', products: 'done' });
+    if (p.conn.task.ownerId) void p.conn.zoho.mention(p.conn.task.ownerId, p.conn.task.ownerName).then(setMention);
+  }, [p.conn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadTasks = async () => {
     try {
@@ -313,7 +326,7 @@ const UploadStep: React.FC<Props> = (p) => {
       setRunPlan(plan.steps);
       const res = await (dry ? dryRunUpload : runUpload)({
         platform: conn.platform, plan, existing: choices.existing, before: conn.variants.length, vat,
-        platformVat: isValidVatNumber(conn.platformVat) ? conn.platformVat : '', bytesOf: workbookBytes,
+        platformVat: isValidVatNumber(conn.platformVat) ? conn.platformVat : '', bytesOf: workbookBytes, locations: p.locations,
         onEvent: (e) => setEvents((prev) => ({ ...prev, [e.step]: { ...prev[e.step], ...e } })),
       });
       if (p.outputs?.skipped) res.result.skippedRows = p.outputs.skipped;
@@ -495,7 +508,7 @@ const UploadStep: React.FC<Props> = (p) => {
       const addedNow: RunOutput['added'] = [];
       for (const [kind, f] of byKind) {
         f.products = f.rows.length;
-        const r = await conn.platform.importFile(workbookBytes(f), kind, f.rows.length, merchantId);
+        const r = await conn.platform.importFile(workbookBytes(f), kind, f.rows.length, merchantId, undefined, p.locations);
         still.push(...r.rejected.map((x) => ({ ...x, kind })));
         // The rows of this kind that were not re-uploaded are still rejected.
         // (Skipped rows count as not re-uploaded.)

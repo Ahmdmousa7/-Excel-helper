@@ -22,6 +22,7 @@ import { identifierKey } from '../identifiers';
 import { COMPOSITE_UPLOAD_HEADERS, COMPOSITE_UPLOAD_SPEC_ROW, SIMPLE_UPLOAD_HEADERS, SIMPLE_UPLOAD_SPEC_ROW, UPLOAD_SHEET_NAME } from '../rewaaUploadTemplates';
 import { REWAA_VARIABLE_HEADERS } from '../ocrRewaaExport';
 import type { ProductGroup } from './classify';
+import { PER_BRANCH_PRICES, type BranchCols } from './branches';
 import { QUICK_SIMPLE_AR_HEADERS, QUICK_SIMPLE_EN_HEADERS, type TemplateId } from './templates';
 import { hasHyphen, hasLineBreak, variableSafeName } from './text';
 
@@ -48,6 +49,8 @@ const FULL_FIELDS: Readonly<Record<string, string>> = {
   'Enable stock management': 'stock_mgmt', 'Weighted': 'weighted', 'Tracked by batch': 'batch', 'Tracked by serial': 'serial',
   'Retail Price': 'retail_price', 'Wholesale Price': 'wholesale_price', 'Online Price': 'online_price', 'Cost': 'cost',
   'Buy Price': 'buy_price', 'Tax Code': 'tax', 'DEF Quantity': 'qty',
+  // Per branch when the prices differ (see utils/core/branches.ts).
+  'DEF Retail Price': 'retail_price', 'DEF Wholesale Price': 'wholesale_price', 'DEF Buy Price': 'buy_price', 'DEF Tax Code': 'tax',
   'Variant SKU': 'sku', 'Variant BARCODE': 'barcode', 'Variant DESCRIPTION': 'description',
   ...Object.fromEntries([1, 2, 3].flatMap((n) => [
     [`Pack${n} Label`, `pack${n}_label`], [`Pack${n} Size`, `pack${n}_size`], [`Pack${n} SKU`, `pack${n}_sku`],
@@ -138,6 +141,10 @@ export interface OutputInput {
    * usually the raw-materials sheet next to it, so they are not "missing".
    */
   siblings?: readonly { sku: unknown; name: unknown }[];
+  /** False: each branch has its own prices (`<branch> Retail Price` …). Default true. */
+  samePrices?: boolean;
+  /** A multi-branch merchant: the sheet column of each branch's quantity (and price). */
+  branchCols?: BranchCols;
 }
 
 export interface Outputs {
@@ -163,6 +170,12 @@ export function buildOutputs(input: OutputInput): Outputs {
   const base = safeFileBase(input.baseName ?? 'Rewaa');
   const branches = input.branches?.filter(Boolean).length ? input.branches.filter(Boolean) : ['DEF'];
   const alive = (r: number) => rows[r] !== null && rows[r] !== undefined;
+  // Rewaa's template: `Retail Price` … become `<branch> Retail Price` … when each branch has its prices.
+  const perBranch = input.samePrices === false && branches.length > 1;
+  const tpl = (h: readonly string[]) => (perBranch ? h.map((x) => ((PER_BRANCH_PRICES as readonly string[]).includes(x) ? `DEF ${x}` : x)) : [...h]);
+  /** One sheet cell (a branch's own column). */
+  const at = (r: number, c: number): [Cell, CellMark | undefined] => [cellOf(rows[r]?.[c]), input.marks?.get(`${r}:${c}`)];
+  const cellFor = (c: BranchColumn) => branchCell(c, take, at, input.branchCols);
 
   const col = (f: string) => fields[f]?.[0];
   const raw = (r: number, f: string): unknown => {
@@ -206,10 +219,10 @@ export function buildOutputs(input: OutputInput): Outputs {
         missingIngredients: [], droppedSubcategories: false,
       });
     } else {
-      const cols = branchColumns(SIMPLE_UPLOAD_HEADERS, branches);
+      const cols = branchColumns(tpl(SIMPLE_UPLOAD_HEADERS), branches);
       const headers = cols.map((c) => c.header);
-      const spec = cols.map((c) => SIMPLE_UPLOAD_SPEC_ROW[SIMPLE_UPLOAD_HEADERS.indexOf(c.source as typeof SIMPLE_UPLOAD_HEADERS[number])] ?? '');
-      const out = rowsFor(simpleRows, cols.map((c) => branchCell(c, take)));
+      const spec = cols.map((c) => SIMPLE_UPLOAD_SPEC_ROW[SIMPLE_UPLOAD_HEADERS.indexOf(c.source.replace(PRICE_DEF, '') as typeof SIMPLE_UPLOAD_HEADERS[number])] ?? '');
+      const out = rowsFor(simpleRows, cols.map(cellFor));
       files.push({
         kind: 'simple', template: 'full-simple', fileName: `${base}_${NAMES[lang].simple}_Full.xlsx`, sheetName: UPLOAD_SHEET_NAME,
         headers, above: [], below: [spec], ...out, source: simpleRows, products: simpleRows.length, missingIngredients: [],
@@ -220,7 +233,7 @@ export function buildOutputs(input: OutputInput): Outputs {
 
   // --- Variable.
   if (variableGroups.length) {
-    const cols = branchColumns(REWAA_VARIABLE_HEADERS, branches);
+    const cols = branchColumns(tpl(REWAA_VARIABLE_HEADERS), branches);
     const headers = cols.map((c) => c.header);
     const rowsOut: Cell[][] = [];
     const marks: (CellMark | undefined)[][] = [];
@@ -245,7 +258,7 @@ export function buildOutputs(input: OutputInput): Outputs {
             if (opt[2]) v = cellOf(values[i]);
             else { v = cellOf(options[i]); m = v !== null && !optionFromColumn(i) ? 'gen' : undefined; }
           } else if (h === 'Variant Name') { v = variableSafeName([parent, ...values.filter((x) => !blank(x))].join(' | ')); m = 'gen'; }
-          else [v, m] = branchCell(c, take)(r);
+          else [v, m] = cellFor(c)(r);
           line.push(v);
           mk.push(m);
         }
@@ -389,10 +402,27 @@ export function branchColumns(template: readonly string[], branches: readonly st
  * A branch column's value: the main branch takes the client's; another branch
  * starts with no quantity and the main branch's pack prices.
  */
-function branchCell(c: BranchColumn, take: (r: number, f: string) => [Cell, CellMark | undefined]) {
+/** `DEF ` in front of a price column made per-branch. */
+const PRICE_DEF = /^DEF (?=(?:Retail Price|Wholesale Price|Buy Price|Tax Code)$)/;
+
+type CellPick = (r: number) => [Cell, CellMark | undefined];
+
+function branchCell(c: BranchColumn, take: (r: number, f: string) => [Cell, CellMark | undefined], at?: (r: number, c: number) => [Cell, CellMark | undefined], bc?: BranchCols): CellPick {
   const field = FULL_FIELDS[c.source];
+  // A multi-branch merchant: each branch's quantity is its own column; a branch with none starts at 0 (blank).
+  if (bc && at && field === 'qty') {
+    const own = bc.qty[c.branch];
+    return own === undefined ? () => [null, undefined] : (r) => at(r, own);
+  }
+  // Prices per branch: the branch's own column, else the main branch's price.
+  if (bc?.retail_price && at && field === 'retail_price') {
+    const own = bc.retail_price[c.branch];
+    if (own !== undefined) return (r) => at(r, own);
+    const main = bc.retail_price[0];
+    if (main !== undefined) return (r) => { const [v] = at(r, main); return [v, v === null ? undefined : 'gen']; };
+  }
   if (c.branch === 0 || !field) return fullCell(c.source, take);
-  if (field === 'qty') return (): [Cell, CellMark | undefined] => [null, undefined];
+  if (field === 'qty') return () => [null, undefined];
   return (r: number): [Cell, CellMark | undefined] => {
     const [v] = take(r, field);
     return [v, v === null ? undefined : 'gen'];

@@ -23,6 +23,7 @@ import {
 import { isNamelessName } from '../utils/core/validate';
 import { planTax, taxMarks, type VatSources } from '../utils/core/tax';
 import { buildOutputs, checkOutputs, safeFileBase, type OutputFile, type FullReason, type OutputCheck, type FileKind } from '../utils/core/output';
+import type { BranchCols } from '../utils/core/branches';
 import { downloadBytes, XLSX_MIME, ZIP_MIME } from '../services/download';
 import { workbookBytes } from '../services/outputWorkbook';
 import type { ReviewState, TaxState } from './ReviewStep';
@@ -49,6 +50,10 @@ interface Props {
   siblings?: readonly { sku: unknown; name: unknown }[];
   /** The siblings' SKUs (the same list), for the checks when phase 3 was skipped. */
   knownSkus?: readonly unknown[];
+  /** A multi-branch merchant (phase 1): each branch's quantity / price column. */
+  branchCols?: BranchCols;
+  /** False: each branch has its own prices. Default true. */
+  samePrices?: boolean;
   lang: 'ar' | 'en';
   addLog: (msg: string, type?: LogEntry['type']) => void;
   onBack: () => void;
@@ -203,6 +208,8 @@ const OutputStep: React.FC<Props> = (p) => {
   }, [p.run, p.rows, p.headers, p.fields, p.variableRows, p.knownSkus, edits]);
   const run = p.run ?? ownRun;
 
+  // Branches set in phase 1 are all written (their columns are chosen in phase 2); else the picker below.
+  const outBranches = useMemo(() => (p.branchCols ? [...branches] : branches.filter((b, i) => i === 0 || pickedBranches.includes(b))), [p.branchCols, branches, pickedBranches]);
   const built = useMemo(() => {
     if (!run) return null;
     const fin = finalRows(run, p.headers.length, decisions, edits);
@@ -214,7 +221,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const plan = planTax({ sources: p.vatSources ?? {}, decision: taxDecision, marks: taxMarks(p.rows, taxCols, edits), explicitOos: p.tax.explicitOos, lang: p.lang });
     const out = buildOutputs({
       headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
-      simpleTemplate, lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName, siblings: p.siblings,
+      simpleTemplate, lang: tplLang, branches: outBranches, baseName, siblings: p.siblings, branchCols: p.branchCols, samePrices: p.samePrices,
     });
     // The platform's import API takes the Full template only (a Quick file is rejected as
     // "does not match the Rewaa import template" — tested on a live account), so the files
@@ -222,7 +229,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const upload = out.files.some((f) => f.template.startsWith('quick'))
       ? buildOutputs({
         headers, fields, rows, groups: p.groups, taxCodes: plan.codes, marks,
-        simpleTemplate: 'full', lang: tplLang, branches: branches.filter((b, i) => i === 0 || pickedBranches.includes(b)), baseName, siblings: p.siblings,
+        simpleTemplate: 'full', lang: tplLang, branches: outBranches, baseName, siblings: p.siblings, branchCols: p.branchCols, samePrices: p.samePrices,
       }).files
       : out.files;
     const groups = groupFindings(run);
@@ -248,7 +255,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const nameCol = p.fields.name?.[0];
     if (nameCol !== undefined) sheet.rows.forEach((row, r) => { if (row && isNamelessName(row[nameCol])) namelessRows[String(row[nameCol])] = (p.sourceRows[r] ?? r) + 1; });
     return { ...out, upload, plan, checks, groups, nameless: countNameless(sheet), namelessRows, stats: { auto, accepted, rejected, generated } };
-  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName, p.siblings]);
+  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, outBranches, baseName, p.siblings, p.branchCols, p.samePrices]);
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {
@@ -381,7 +388,7 @@ const OutputStep: React.FC<Props> = (p) => {
                   const on = main || pickedBranches.includes(b);
                   return (
                     <tr key={b} className="border-t border-slate-100">
-                      <td className="p-2"><input type="checkbox" aria-label={b} checked={on} disabled={main}
+                      <td className="p-2"><input type="checkbox" aria-label={b} checked={on || !!p.branchCols} disabled={main || !!p.branchCols}
                         onChange={(e) => setPickedBranches((prev) => (e.target.checked ? [...prev, b] : prev.filter((x) => x !== b)))} /></td>
                       <td className="p-2 font-semibold">{main ? <>{t.mainBranch} <Chip>{b}</Chip></> : b}</td>
                       <td className="p-2 text-xs text-slate-600" dir="ltr" style={{ textAlign: p.lang === 'ar' ? 'right' : 'left' }}>{on ? `${b} Quantity` : '—'}</td>

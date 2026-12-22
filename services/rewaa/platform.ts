@@ -54,7 +54,10 @@ export interface ProductDetail {
 }
 
 export interface TaxCode { id: number | string; code?: string; rate?: number; name?: string }
-export interface Location { id: number | string; name?: string }
+export interface Location { id: number | string; name?: string; code?: string; isActive?: boolean }
+
+/** The merchant's branches for one import: how many, and whether prices are the same in all. */
+export interface ImportLocations { count: number; samePrices: boolean }
 
 export class PlatformError extends Error {
   constructor(message: string, readonly status = 0) { super(message); }
@@ -237,7 +240,7 @@ export class Platform {
    * Imports one Rewaa template file and waits for the result.
    * Returns the rejected rows from the platform's result file.
    */
-  async importFile(bytes: Uint8Array, kind: 'simple' | 'variable' | 'composite', expectRows: number, merchantId: string | number, onProgress?: (p: ImportProgress) => void): Promise<{ rejected: ImportRejection[]; resultRows: number }> {
+  async importFile(bytes: Uint8Array, kind: 'simple' | 'variable' | 'composite', expectRows: number, merchantId: string | number, onProgress?: (p: ImportProgress) => void, locations?: ImportLocations): Promise<{ rejected: ImportRejection[]; resultRows: number }> {
     const name = `import_products${Date.now()}.xlsx`;
     const url = await this.api<string>('POST', '/api/requestImageUploadURL', { type: XLSX_TYPE, name });
     if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new PlatformError('no upload URL');
@@ -248,8 +251,12 @@ export class Platform {
     // real branch, named from the merchant's locations (see utils/core/output.ts).
     // Confirmed by the maintainer (2026-12-21): userscript uploads to multi-branch
     // merchants land correctly in every branch, so real location ids are not needed.
+    // Prices per branch (the file has `<branch> Retail Price` …): the request Rewaa's MIMS
+    // import tool sends — every location, `allSelect` / `allSamePrice` off.
+    const samePrice = locations?.samePrices !== false;
+    const locationArray = samePrice ? [1] : Array.from({ length: Math.max(1, locations?.count ?? 1) }, (_, i) => i + 1);
     const started = await this.api<{ importStarted?: boolean }>('POST', '/api/inventory-service/products/import?isConfirmed=true', {
-      fileName: name, fileType: kind, locationArray: [1], type: kind, allSelect: true, allSamePrice: true,
+      fileName: name, fileType: kind, locationArray, type: kind, allSelect: samePrice, allSamePrice: samePrice,
       forUpdate: true, fromDate: '', toDate: '', search: '', channel: '', lang: 'ar', merchantId,
     });
     if (!started?.importStarted) throw new PlatformError('the import did not start');

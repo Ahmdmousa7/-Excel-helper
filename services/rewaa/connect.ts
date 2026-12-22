@@ -9,6 +9,7 @@ import { arStamp } from '../../utils/core/upload';
 import { adminToken, getPlatformClientId, setPlatformClientId, detectPlatformClientId, type ZohoTaskTab } from './chromeBridge';
 import { Zoho, tabTransport, type ZohoTask } from './zoho';
 import { loginWithLink, adminBacklink, Platform, type Variant, type Location } from './platform';
+import { locationCodes } from '../../utils/core/branches';
 
 export type ConnStep = 'task' | 'link' | 'login' | 'settings' | 'products';
 export type Dot = 'wait' | 'run' | 'done' | 'error';
@@ -19,8 +20,13 @@ export interface Conn {
   platform: Platform;
   platformVat: string;
   taxCode: string;
+  /** Branch codes (the import template's `<branch> Quantity`), the main branch first. */
   branches: string[];
+  /** Branch names, same order (to match a column named after a branch). */
+  branchNames: string[];
   locations: Location[];
+  /** Categories in the account. */
+  categories: number;
   products: AccountProduct[];
   variants: Variant[];
 }
@@ -34,7 +40,7 @@ export interface ConnectText {
   noLink: (problem: 'other-email' | 'expired' | 'capital-email' | 'none', dry: boolean) => string;
 }
 
-export async function connectAccount(tab: ZohoTaskTab, opts: { dry: boolean; text: ConnectText; onStep: (k: ConnStep, d: Dot) => void }): Promise<Conn> {
+export async function connectAccount(tab: ZohoTaskTab, opts: { dry: boolean; text: ConnectText; onStep: (k: ConnStep, d: Dot) => void; /** A login link the user pasted (used before the task's notes). */ link?: string }): Promise<Conn> {
   let step: ConnStep = 'task';
   const go = (k: ConnStep) => { opts.onStep(step, 'done'); step = k; opts.onStep(k, 'run'); };
   opts.onStep('task', 'run');
@@ -45,7 +51,7 @@ export async function connectAccount(tab: ZohoTaskTab, opts: { dry: boolean; tex
     go('link');
     const notes = await zoho.notes(task.id);
     const found = findBackdoorLink(notes, task.email);
-    let link = found.found?.link;
+    let link = opts.link?.trim() || found.found?.link;
     if (!link) {
       // A dry run changes nothing — not even the admin site's backdoor access.
       if (opts.dry) throw new Error(opts.text.noLink(found.problem, true));
@@ -61,13 +67,19 @@ export async function connectAccount(tab: ZohoTaskTab, opts: { dry: boolean; tex
     if (!cid) throw new NeedClientId();
     const platform = await loginWithLink(link, task.email, cid);
     go('settings');
-    const [platformVat, cfg, locations] = await Promise.all([platform.vatNumber(), platform.taxConfig(), platform.locations().catch(() => [] as Location[])]);
-    const branches = locations.map((l) => String(l.name ?? '').trim()).filter(Boolean);
+    const [platformVat, cfg, locations, cats] = await Promise.all([
+      platform.vatNumber(), platform.taxConfig(), platform.locations().catch(() => [] as Location[]),
+      platform.categories().catch(() => [] as unknown[]),
+    ]);
+    // The template names a branch by its code (Rewaa's MIMS import tool uses the stock location's code).
+    const active = locations.filter((l) => l.isActive !== false);
+    const branches = locationCodes(active);
+    const branchNames = branches.map((c) => String(active.find((l) => String(l.code ?? '').trim() === c || String(l.name ?? '').trim() === c)?.name ?? c));
     go('products');
     const variants = await platform.allVariants();
     const products: AccountProduct[] = variants.map((v) => ({ id: v.id, sku: v.sku ?? '', name: [v.productName, v.name && v.name !== v.productName ? v.name : ''].filter(Boolean).join(' | '), barcode: v.barcode, price: v.retailPrice ?? null, taxType: v.taxType, altNames: [v.productName ?? '', v.name ?? ''].filter(Boolean) }));
     opts.onStep('products', 'done');
-    return { task, zoho, platform, platformVat, taxCode: String(cfg.value.tax?.code ?? ''), branches, locations, products, variants };
+    return { task, zoho, platform, platformVat, taxCode: String(cfg.value.tax?.code ?? ''), branches, branchNames, locations, categories: cats.length, products, variants };
   } catch (e) {
     opts.onStep(step, 'error');
     throw e;

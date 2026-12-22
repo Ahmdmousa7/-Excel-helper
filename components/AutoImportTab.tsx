@@ -32,6 +32,11 @@ import type { VatSources } from '../utils/core/tax';
 import ReviewStep, { EMPTY_REVIEW, DEFAULT_TAX, type ReviewState, type TaxState } from './ReviewStep';
 import OutputStep, { type BuiltOutputs } from './OutputStep';
 import UploadStep, { type AccountInfo } from './UploadStep';
+import AccountStep from './AccountStep';
+import type { Conn } from '../services/rewaa/connect';
+import { autoBranches, branchCols, branchFields, doubled, isMultiBranch, unassigned, type BranchSetup } from '../utils/core/branches';
+import { isValidVatNumber } from '../utils/core/tax';
+import { clientKey } from '../utils/core/learning';
 import { withoutCodeDecisions, groupFindings, readiness, NO_DECISIONS, type CheckRun } from '../utils/core/review';
 import { detectRecipes, type RecipeFile } from '../utils/core/recipes';
 import RecipeStep from './RecipeStep';
@@ -67,6 +72,10 @@ interface SheetState {
   mapping: ColumnMapping[];
   autoMapping: ColumnMapping[];
   included: boolean;
+  /** A multi-branch merchant: sheet column → branch index (quantity, and price when prices differ). */
+  colBranch: Record<number, number>;
+  /** The branch setup `colBranch` was guessed for. */
+  branchKey: string;
 }
 
 /** localStorage, failing quietly (private mode, quota). */
@@ -96,7 +105,11 @@ const T = {
     simple: 'بسيط', packs: 'بسيط مع حزم', variable: 'متعدد', variants: 'متغير', composite: 'مركّب', uncertain: 'تحتاج قرارك',
     decide: 'الأداة مو متأكدة — اختر', variableGroups: 'المنتجات المتعددة', packsList: 'بسيط مع حزم', compositeList: 'المنتجات المركّبة',
     more: (n: number) => `+ ${n} أخرى`, next: 'التالي', back: 'رجوع', nextPhase: 'التالي: الفحص والإصلاح',
-    phases: [['الملف', 'رفع'], ['فهم الملف', 'الشيتات · الأعمدة · التقسيم'], ['الفحص والإصلاح', 'القواعد + الضريبة'], ['المراجعة', 'الملفات الناتجة'], ['الرفع', 'والنتيجة']],
+    branchesN: (n: number) => (n > 1 ? `${n} فروع` : 'فرع واحد'), noAccount: 'بدون حساب', branchPending: 'حدّد فرع كل عمود كمية',
+    branch: 'الفرع', pickBranch: 'اختر الفرع', allBranches: (n: number) => `كل الفروع (${n})`, allBranchesOne: 'موحّدة',
+    whichBranch: (c: string) => `عمود «${c}» لأي فرع؟`, whichBranchWhy: 'لازم تختار قبل ما تكمل. الفروع اللي ما لها عمود كميتها 0.',
+    branchTwice: (c: string) => `عمود «${c}» على نفس الفرع مع عمود ثاني — اختر فرع غيره.`,
+    phases: [['الحساب', ''], ['فهم الملف', 'الشيتات · الأعمدة · التقسيم'], ['الفحص والإصلاح', 'القواعد + الضريبة'], ['المراجعة', 'الملفات الناتجة'], ['الرفع', 'والنتيجة']],
     recipeBanner: 'الملف فيه وصفات (منتجات مصنّعة بمكوناتها).', recipeOpen: 'افتح مسار المنتجات المصنّعة',
     how: 'كيف قسّمت؟',
     howList: ['أعمدة مكونات → مركّب', 'صف منتج تحته صفوف خيار (سلة) → متعدد', 'عمود خيار فيه قيمة → متعدد', 'أعمدة حزمة → بسيط مع حزم', 'نفس الاسم + كلمة حجم أو حار/بارد → متعدد', 'غير كذا → بسيط'],
@@ -122,7 +135,11 @@ const T = {
     simple: 'Simple', packs: 'Simple with packs', variable: 'Variable', variants: 'variants', composite: 'Composite', uncertain: 'Need your decision',
     decide: 'The tool is not sure — choose', variableGroups: 'Variable products', packsList: 'Simple with packs', compositeList: 'Composite products',
     more: (n: number) => `+ ${n} more`, next: 'Next', back: 'Back', nextPhase: 'Next: check & fix',
-    phases: [['File', 'upload'], ['Understand', 'sheets · columns · grouping'], ['Check & fix', 'rules + tax'], ['Review', 'output files'], ['Upload', 'and result']],
+    branchesN: (n: number) => (n > 1 ? `${n} branches` : 'one branch'), noAccount: 'no account', branchPending: 'pick each quantity column’s branch',
+    branch: 'Branch', pickBranch: 'Pick the branch', allBranches: (n: number) => `all branches (${n})`, allBranchesOne: 'one for all',
+    whichBranch: (c: string) => `Which branch is column “${c}” for?`, whichBranchWhy: 'Pick one to go on. Branches with no column start at 0.',
+    branchTwice: (c: string) => `Column “${c}” is on the same branch as another column — pick another branch.`,
+    phases: [['Account', ''], ['Understand', 'sheets · columns · grouping'], ['Check & fix', 'rules + tax'], ['Review', 'output files'], ['Upload', 'and result']],
     recipeBanner: 'The file holds recipes (manufactured products with ingredients).', recipeOpen: 'Open the manufactured-products path',
     how: 'How were they grouped?',
     howList: ['Ingredient columns → composite', 'Product row with option rows below (Salla) → variable', 'An option column with a value → variable', 'Pack columns → simple with packs', 'Same name + size or hot/cold word → variable', 'Otherwise → simple'],
@@ -167,7 +184,7 @@ function buildSheet(workbook: unknown, name: string): SheetState {
   const mapping = saved ? mapColumns(sheet.headers, sheet.rows, { saved }) : autoMapping;
   return {
     name, source, headers: sheet.headers, rows: sheet.rows, headerRow: sheet.headerRow, firstRow: first, sourceRows: first ? sheet.sourceRows.map((r) => r + first) : sheet.sourceRows,
-    mapping, autoMapping, included: source.source !== 'not-products' && sheet.rows.length > 0,
+    mapping, autoMapping, included: source.source !== 'not-products' && sheet.rows.length > 0, colBranch: {}, branchKey: '',
   };
 }
 
@@ -191,7 +208,13 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const [step, setStep] = useState<'a' | 'b' | 'c'>('a');
   const [activeSheet, setActiveSheet] = useState(0);
   const [decisions, setDecisions] = useState<Map<string, GroupKind>>(new Map());
-  const [phase, setPhase] = useState<2 | 3 | 4 | 5>(2);
+  const [phase, setPhase] = useState<1 | 2 | 3 | 4 | 5>(2);
+  /** Phase 1: the merchant's account, read before the file (extension). Kept across files. */
+  const [conn, setConn] = useState<Conn | null>(null);
+  const connRef = useRef<Conn | null>(null);
+  connRef.current = conn;
+  /** The merchant's branches and whether prices are the same in all (default on). */
+  const [setup, setSetup] = useState<BranchSetup | null>(null);
   /** Phase 4's files as built now — phase 5 uploads them. */
   const [outputs, setOutputs] = useState<BuiltOutputs | null>(null);
   /** What phase 5 read from the account (VAT numbers, branches). */
@@ -204,7 +227,13 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     () => (account ? { ...vatProp, task: account.taskVat || vatProp?.task, platform: account.platformVat || vatProp?.platform } : vatProp),
     [account, vatProp],
   );
-  const branches = account?.branches.length ? account.branches : branchesProp;
+  const branches = setup?.codes.length ? setup.codes : account?.branches.length ? account.branches : branchesProp;
+  const onConn = (c: Conn) => {
+    setConn(c);
+    setSetup({ codes: [...c.branches], samePrices: true });
+    setAccount({ taskVat: isValidVatNumber(c.task.vat) ? c.task.vat : '', platformVat: isValidVatNumber(c.platformVat) ? c.platformVat : '', branches: c.branches, client: clientKey(c.task.email) });
+  };
+  const multiFields = useMemo(() => branchFields(setup), [setup]);
   /** Phase 3's latest check result, per sheet — phase 4 builds the files from it. */
   const [runs, setRuns] = useState<Record<number, CheckRun>>({});
   const [reviewTab, setReviewTab] = useState<'a' | 'c'>('a');
@@ -241,7 +270,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       setRuns({});
       setTax(DEFAULT_TAX);
       setOutputs(null);
-      setAccount(null);
+      // The account read in phase 1 stays for the next file.
+      if (!connRef.current) setAccount(null);
       setSeen5(false);
       const first = built.findIndex((s) => s.included);
       setActiveSheet(first >= 0 ? first : 0);
@@ -341,6 +371,30 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     [classification],
   );
   const fieldIndex = useMemo(() => product?.fields ?? {}, [product]);
+  // Each sheet's branch columns, guessed once per branch setup (names in the headers).
+  const setupKey = setup ? `${setup.codes.join('|')}#${setup.samePrices}` : '';
+  useEffect(() => {
+    if (!sheets.length || sheets.every((s) => s.branchKey === setupKey)) return;
+    setSheets((prev) => prev.map((s) => {
+      if (s.branchKey === setupKey) return s;
+      const g = setup ? autoBranches(s.mapping, setup, conn?.branchNames ?? []) : { mapping: s.mapping, colBranch: {} };
+      return { ...s, mapping: g.mapping, colBranch: g.colBranch, branchKey: setupKey };
+    }));
+    setOutputs(null);
+  }, [setupKey, sheets]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Branch columns still to settle, over the included sheets: phases 3–5 wait. */
+  const branchIssues = useMemo(() => sheets.reduce((n, s) => {
+    if (!s.included) return n;
+    const f = toFieldIndex(s.mapping);
+    return n + unassigned(f, s.colBranch, setup).length + doubled(f, s.colBranch, setup).length;
+  }, 0), [sheets, setup]);
+  const outBranchCols = useMemo(() => (current ? branchCols(fieldIndex, current.colBranch, setup) : undefined), [current, fieldIndex, setup]);
+  const setColBranch = (col: number, b: number | null) => {
+    const next = { ...current!.colBranch };
+    if (b === null) delete next[col]; else next[col] = b;
+    updateSheet(activeSheet, { colBranch: next });
+    setOutputs(null);
+  };
   // A new mapping or grouping makes this sheet's saved check results stale.
   // Moving to another sheet keeps every sheet's results (and so its open decisions).
   const runInputs = useRef<number | null>(null);
@@ -356,7 +410,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   /** Time in the phase being left; the furthest phase reached. */
   useEffect(() => {
     const run = behavior.current;
-    if (!run) return;
+    if (!run || phase === 1) return;
     const prev = entered.current;
     if (prev.phase !== phase) {
       flushPhase(run, prev);
@@ -425,10 +479,14 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     setSheets((prev) => prev.map((s, j) => (j === i ? { ...s, ...patch } : s)));
 
   if (!fileData || sheets.length === 0) {
+    // Phase 1 comes first: the account (extension), then the file.
     return (
-      <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500" data-testid="auto-import-empty">
-        <FileSpreadsheet className="mx-auto mb-3 text-slate-300" size={40} />
-        {t.noFile}
+      <div className="space-y-4">
+        <AccountStep lang={lang} addLog={addLog} conn={conn} onConn={onConn} setup={setup} onSetup={setSetup} hasFile={false} onNext={() => setPhase(2)} />
+        <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500" data-testid="auto-import-empty">
+          <FileSpreadsheet className="mx-auto mb-3 text-slate-300" size={40} />
+          {t.noFile}
+        </div>
       </div>
     );
   }
@@ -486,14 +544,14 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         {t.phases.map(([title, sub], i) => {
           const n = i + 1;
           // Phases 4 and 5 wait until every code decision in phase 3 is made.
-          const reachable = !busy && (n === 2 || n === 3 || (n === 4 && !pending3) || (n === 5 && outputs !== null && !pending3));
+          const reachable = !busy && (n === 1 || n === 2 || (!branchIssues && (n === 3 || (n === 4 && !pending3) || (n === 5 && outputs !== null && !pending3))));
           const on = n === phase;
-          const done = n === 1 || n < phase;
+          const done = (n === 1 && !!conn) || (n > 1 && n < phase);
           return (
-            <button key={n} disabled={!reachable} onClick={() => { if (reachable) { setReviewTab('a'); setPhase(n as 2 | 3 | 4 | 5); } }} data-testid={`phase-${n}`}
+            <button key={n} disabled={!reachable} onClick={() => { if (reachable) { setReviewTab('a'); setPhase(n as 1 | 2 | 3 | 4 | 5); } }} data-testid={`phase-${n}`}
               className={`text-start rounded-xl border px-3 py-2 ${on ? 'border-indigo-500 ring-2 ring-indigo-100 bg-white' : reachable || done ? 'border-slate-200 bg-white hover:bg-slate-50' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
               <div className="text-sm font-bold">{done && !on ? <span className="text-emerald-600">✓ </span> : null}{n}. {title}</div>
-              <div className="text-xs text-slate-500">{(n === 4 || n === 5) && pending3 ? `🔒 ${t.pendingShort(pending3)}` : sub}</div>
+              <div className="text-xs text-slate-500">{n === 1 ? (conn ? t.branchesN(setup?.codes.length ?? 1) : t.noAccount) : (n === 4 || n === 5) && pending3 ? `🔒 ${t.pendingShort(pending3)}` : n > 2 && branchIssues ? `🔒 ${t.branchPending}` : sub}</div>
             </button>
           );
         })}
@@ -549,6 +607,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           tax={tax}
           vatSources={vatSources}
           branches={branches}
+          branchCols={outBranchCols}
+          samePrices={setup?.samePrices ?? true}
           siblings={siblings}
           knownSkus={siblingSkus}
           lang={lang}
@@ -562,6 +622,10 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         </div>
       )}
 
+      {phase === 1 && (
+        <AccountStep lang={lang} addLog={log} conn={conn} onConn={onConn} setup={setup} onSetup={setSetup} hasFile onNext={() => { setPhase(2); setStep('b'); }} />
+      )}
+
       {/* Kept mounted once opened: the connection survives a trip back to phase 3 / 4. */}
       {(phase === 5 || seen5) && (
         <div hidden={phase !== 5}>
@@ -570,6 +634,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           addLog={log}
           outputs={outputs}
           onAccount={setAccount}
+          conn={conn}
+          locations={setup && setup.codes.length > 1 ? { count: setup.codes.length, samePrices: setup.samePrices } : undefined}
           onResult={onUploaded}
           onBusy={setBusy}
           onBack={() => setPhase(4)}
@@ -637,8 +703,25 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
         const ignored = withData.length - mapped.length;
         const fi = toFieldIndex(current.mapping);
         const isSaved = current.mapping.some((m) => m.reasons.includes('saved'));
+        const open = unassigned(fi, current.colBranch, setup);
+        const twice = doubled(fi, current.colBranch, setup);
+        const label = (c: number) => current.mapping[c]?.header || `(${c + 1})`;
         return (
           <div className="space-y-4">
+            {isMultiBranch(setup) && open.length > 0 && (
+              <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-sm" data-testid="branch-ask" role="alert">
+                <b className="text-amber-800">⚠ {t.whichBranch(label(open[0]))}</b> <span className="text-slate-600">— {t.whichBranchWhy}</span>
+                <div className="flex gap-2 flex-wrap mt-2">
+                  {setup.codes.map((c, b) => (
+                    <button key={c} onClick={() => setColBranch(open[0], b)} data-testid={`branch-pick-${b}`}
+                      className="border border-slate-200 bg-white rounded-lg px-3 py-1.5 hover:border-indigo-400">{conn?.branchNames[conn.branches.indexOf(c)] ?? c}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {isMultiBranch(setup) && twice.length > 0 && (
+              <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-800" data-testid="branch-twice" role="alert">⚠ {t.branchTwice(label(twice[0]))}</div>
+            )}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <Kpi n={`${mapped.length} / ${withData.length}`} l={t.mapped} />
               <Kpi n={high} l={t.high} tone="text-emerald-700" />
@@ -655,7 +738,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                   <thead>
                     <tr className="text-slate-500 bg-slate-50">
                       <th className="text-start p-2">{t.column}</th><th className="text-start p-2">{t.samples}</th>
-                      <th className="text-start p-2">{t.field}</th><th className="text-start p-2">{t.confidence}</th><th className="text-start p-2">{t.why}</th>
+                      <th className="text-start p-2">{t.field}</th>{isMultiBranch(setup) && <th className="text-start p-2">{t.branch}</th>}<th className="text-start p-2">{t.confidence}</th><th className="text-start p-2">{t.why}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -668,12 +751,24 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
                             onChange={(e) => {
                               const field = (e.target.value || null) as TargetField | null;
                               // Phase 7: the tool remembers this column name for the next files.
-                              changeMapping(setColumnField(current.mapping, m.index, field), () => { if (m.header) updateLearning((st) => recordAlias(st, m.header, field)); });
+                              changeMapping(setColumnField(current.mapping, m.index, field, multiFields), () => { if (m.header) updateLearning((st) => recordAlias(st, m.header, field)); });
                             }}>
                             <option value="">{t.ignore}</option>
                             {[...new Set([...(m.field ? [m.field] : []), ...PICKABLE_FIELDS])].map((f) => <option key={f} value={f}>{fieldLabel(f, lang)}</option>)}
                           </select>
                         </td>
+                        {isMultiBranch(setup) && (
+                          <td className="p-2">
+                            {m.field && multiFields.has(m.field) ? (
+                              <select aria-label={`${t.branch}: ${m.header || m.index + 1}`} data-testid={`map-branch-${m.index}`}
+                                className={`border rounded-md px-2 py-1 max-w-[180px] ${current.colBranch[m.index] === undefined ? 'border-amber-400 bg-amber-50 text-amber-800 font-semibold' : 'border-emerald-200 bg-emerald-50'}`}
+                                value={current.colBranch[m.index] ?? ''} onChange={(e) => setColBranch(m.index, e.target.value === '' ? null : Number(e.target.value))}>
+                                <option value="">{t.pickBranch}</option>
+                                {setup.codes.map((c, b) => <option key={c} value={b}>{conn?.branchNames[conn.branches.indexOf(c)] ?? c}</option>)}
+                              </select>
+                            ) : m.field === 'cost' || (m.field === 'retail_price' && setup.samePrices) ? <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">{m.field === 'cost' ? t.allBranchesOne : t.allBranches(setup.codes.length)}</span> : <span className="text-slate-300">—</span>}
+                          </td>
+                        )}
                         <td className="p-2">
                           {m.field ? (
                             <div className="flex items-center gap-2 text-xs font-bold">
@@ -813,7 +908,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
 
             <div className="flex justify-between">
               <button onClick={() => setStep('b')} className="border border-slate-200 bg-white px-4 py-2 rounded-lg flex items-center gap-2"><BackArrow size={16} /> {t.back}</button>
-              <button onClick={() => setPhase(3)} className="bg-indigo-600 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" data-testid="to-phase-3">
+              <button onClick={() => setPhase(3)} disabled={branchIssues > 0} title={branchIssues ? t.branchPending : undefined} className="bg-indigo-600 disabled:opacity-50 text-white font-semibold px-5 py-2 rounded-lg flex items-center gap-2" data-testid="to-phase-3">
                 <ShieldCheck size={16} /> {t.nextPhase} <Arrow size={16} />
               </button>
             </div>
