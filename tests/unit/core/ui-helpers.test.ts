@@ -95,6 +95,27 @@ describe('applyDecisions — variable as simple', () => {
     expect(out.counts.variable).toBe(0);
   });
 
+  it('Salla option rows with no name of their own are not renamed (phase 3 names them with the SKU)', () => {
+    const h = ['الاسم', 'SKU', 'النوع', 'القيمة', 'السعر'];
+    const r = [['تيشيرت', 'P-1', 'منتج', '', 50], ['', 'V-1', 'خيار', 'S', 50], ['', 'V-2', 'خيار', 'M', 55]];
+    const fields = toFieldIndex(mapColumns(h, r));
+    const sc = classifyProducts(r, fields);
+    expect(sc.counts.variable).toBe(1);
+    const out = applyDecisions(sc, new Map(), (i) => String(r[i][0]), { allSimple: true });
+    const split = out.groups.filter((g) => g.from !== undefined);
+    expect(split.map((g) => g.rename)).toEqual([undefined, undefined]);
+    expect(split.map((g) => g.name)).toEqual(['منتج بدون اسم', 'منتج بدون اسم']);
+  });
+
+  it('a blank-named row in an option-column file is not named " - <option>"', () => {
+    const h = ['الاسم', 'SKU', 'اسم الخيار 1', 'قيمة الخيار 1', 'السعر'];
+    const r = [['قميص', 'S-1', 'اللون', 'أحمر', 50], ['', 'S-2', 'اللون', 'أزرق', 50]];
+    const oc = classifyProducts(r, toFieldIndex(mapColumns(h, r)));
+    const out = applyDecisions(oc, new Map(), (i) => String(r[i][0]), { allSimple: true });
+    expect(out.groups.some((g) => (g.rename ?? g.name).startsWith(' -'))).toBe(false);
+    expect(out.groups.every((g) => g.rename === undefined)).toBe(true);
+  });
+
   it('rows sharing one name (option columns) get "<product> - <option>"', () => {
     const h = ['الاسم', 'SKU', 'السعر', 'اسم الخيار 1', 'قيمة الخيار 1'];
     const r = [['قميص', 'S-1', 50, 'اللون', 'أحمر'], ['قميص', 'S-2', 50, 'اللون', 'أزرق']];

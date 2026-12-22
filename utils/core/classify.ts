@@ -16,6 +16,7 @@
  * the rows sit in different categories (`لاتيه حار` under hot drinks,
  * `لاتيه بارد` under cold ones). The user decides those.
  */
+import { NAMELESS } from './validate';
 import { variableSafeName } from './text';
 
 export type GroupKind = 'simple' | 'packs' | 'variable' | 'composite';
@@ -205,18 +206,20 @@ export function classifyProducts(rows: readonly (readonly unknown[])[], fields: 
 
 /**
  * One simple product per row of a variable group. A row keeps its own name; when that
- * name is blank or the same as another row's (option columns, Salla option rows), it is
- * named `<product> - <option values>` so every simple product has its own name.
+ * name is the same as another row's (option columns) it is named `<product> - <option
+ * values>` so every simple product has its own name. A row with no name of its own
+ * (Salla option rows) is left to phase 3, which names it "منتج بدون اسم – SKU", so the
+ * nameless-products report matches the file.
  */
 function splitToSimple(g: ProductGroup, i: number, nameOfRow: (r: number) => string, why: string): ProductGroup[] {
   const own = g.rows.map((r) => nameOfRow(r).trim());
   const times = new Map<string, number>();
   for (const o of own) times.set(norm(o), (times.get(norm(o)) ?? 0) + 1);
   return g.rows.map((r, k) => {
-    const shared = !own[k] || times.get(norm(own[k]))! > 1;
+    if (!own[k]) return { kind: 'simple', name: NAMELESS, rows: [r], why, from: i };
     const values = (g.values?.[k] ?? []).filter(Boolean).join(' / ');
-    const name = shared && values ? `${g.name} - ${values}` : own[k] || g.name;
-    return { kind: 'simple', name, rows: [r], why, from: i, ...(name !== own[k] ? { rename: name } : {}) };
+    const rename = times.get(norm(own[k]))! > 1 && values && g.name.trim() ? `${g.name.trim()} - ${values}` : '';
+    return { kind: 'simple', name: rename || own[k], rows: [r], why, from: i, ...(rename ? { rename } : {}) };
   });
 }
 
@@ -239,11 +242,8 @@ export function applyDecisions(c: Classification, decisions: ReadonlyMap<number,
       groups.push(choice && g.uncertain ? { ...g, uncertain: undefined } : g);
       return;
     }
-    if (choice === 'simple') {
-      for (const r of g.rows) groups.push({ kind: 'simple', name: nameOfRow(r), rows: [r], why: 'قرارك: منتجات بسيطة', from: i });
-    } else {
-      groups.push({ ...g, kind: choice, uncertain: undefined, why: 'قرارك' });
-    }
+    // A variable group answered "simple" was split above; any other answer changes the kind.
+    groups.push({ ...g, kind: choice, uncertain: undefined, why: 'قرارك' });
   });
   const counts = { simple: 0, packs: 0, variable: 0, variants: 0, composite: 0, uncertain: 0 };
   for (const g of groups) {
