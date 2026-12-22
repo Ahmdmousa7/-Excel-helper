@@ -64,6 +64,8 @@ interface Props {
   conn?: Conn | null;
   /** A multi-branch merchant: the import request follows the branches (count, same prices). */
   locations?: ImportLocations;
+  /** The file came from the OCR tool: say so next to the dry run. */
+  fromOcr?: boolean;
 }
 
 
@@ -123,6 +125,7 @@ const T = {
     fullUpload: 'ينرفع بقالب Full — المنصة ما تقبل Quick من الـ API (الملف اللي تنزّله يبقى Quick).',
     dropsSub: '⚠ قالب Full فيه عمود تصنيف واحد — التصنيفات الفرعية ما تنرفع.',
     backupDone: (n: string) => `نسخة المنتجات قبل الحذف: ${n}`,
+    fromOcr: 'المصدر: OCR — ننصح بالتجربة أولاً لأي ملف مقروء من صور.',
     dry: 'تجربة فقط (Dry run)', dryWhy: 'يقرأ كل شي من Zoho والمنصة، وما يغيّر أي شي: لا ضريبة ولا حذف ولا رفع ولا تحديث ولا ملاحظة. النتيجة تقول وش كان بيصير.',
     dryBadge: 'تجربة', startDry: 'ابدأ التجربة', dryNoPost: 'تجربة — ما تنضاف', copy: 'نسخ النص',
     linkHelpDry: 'في التجربة ما نطلب رابط جديد من الأدمن. اضغط "Backdoor" في التاسك ثم أعد الربط.', needOutputs: 'افتح المرحلة 4 أول عشان تنبني الملفات.',
@@ -182,6 +185,7 @@ const T = {
     fullUpload: 'Uploaded as Full — the platform API does not take Quick (your download stays Quick).',
     dropsSub: '⚠ Full has one category column — subcategories are not uploaded.',
     backupDone: (n: string) => `Products copy before delete: ${n}`,
+    fromOcr: 'Source: OCR — run a dry run first for any file read from images.',
     dry: 'Dry run', dryWhy: 'Reads everything from Zoho and the platform and changes nothing: no tax, delete, upload, update or note. The result says what would have happened.',
     dryBadge: 'dry run', startDry: 'Start dry run', dryNoPost: 'Dry run — not added', copy: 'Copy text',
     linkHelpDry: 'A dry run does not ask the admin site for a new link. Press "Backdoor" on the task, then connect again.', needOutputs: 'Open phase 4 first so the files are built.',
@@ -739,7 +743,8 @@ const UploadStep: React.FC<Props> = (p) => {
 
           <label className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${dry ? 'border-sky-300 bg-sky-50' : 'border-slate-200 bg-white'}`} data-testid="dry-card">
             <input type="checkbox" className="mt-1" checked={dry} disabled={busy} onChange={(e) => setDry(e.target.checked)} data-testid="dry-run" />
-            <span><b>🧪 {t.dry}</b><br /><span className="text-slate-600">{t.dryWhy}</span></span>
+            <span><b>🧪 {t.dry}</b><br /><span className="text-slate-600">{t.dryWhy}</span>
+              {p.fromOcr && <><br /><span className="inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700" data-testid="upload-from-ocr">📷 {t.fromOcr}</span></>}</span>
           </label>
 
           {!plan.canStart && <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800" data-testid="plan-blockers">⛔ {plan.blockers.map((b) => t.blockers[b]).join(' · ')}

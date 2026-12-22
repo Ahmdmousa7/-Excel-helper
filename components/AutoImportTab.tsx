@@ -57,6 +57,10 @@ interface Props {
   vatSources?: VatSources;
   /** Branch names from the platform settings page (extension, phase 5). */
   branches?: readonly string[];
+  /** Set when the file came from the OCR tool's "Send to Auto Import" (prototype design/ocr-handoff-prototype.html). */
+  origin?: { kind: 'ocr'; products: number };
+  /** Back to the OCR tool, its results kept. */
+  onBackToOcr?: () => void;
 }
 
 interface SheetState {
@@ -87,6 +91,9 @@ const STORE: ProfileStore = {
 const T = {
   ar: {
     noFile: 'ارفع ملف المنتجات من الأعلى — والأداة تتعرف عليه وتربط أعمدته وتقسّم منتجاته.',
+    fromOcr: 'مستخرج من OCR',
+    fromOcrWhy: 'البيانات مقروءة من صور، فراجعها في خطوة الفحص قبل الرفع، خصوصاً الأسعار والأسماء.',
+    backToOcr: 'رجوع لـ OCR',
     tabA: 'أ. الشيتات والمصدر', tabB: 'ب. ربط الأعمدة', tabC: 'ج. تقسيم المنتجات',
     sheets: (n: number, k: number) => `${arPlural(n, { zero: 'ولا شيت', one: 'شيت واحد', two: 'شيتين', few: '{n} شيتات', many: '{n} شيت' })} — ${k} فيها منتجات.`,
     wipeTitle: (n: number) => `عندك ${arPlural(n, { zero: 'ولا تعديل', one: 'تعديل أو قرار واحد', two: 'تعديلين أو قرارين', few: '{n} تعديلات أو قرارات', many: '{n} تعديل أو قرار' })} في المرحلة 3`,
@@ -123,6 +130,9 @@ const T = {
   },
   en: {
     noFile: 'Upload a product file above — the tool identifies it, maps its columns and groups its products.',
+    fromOcr: 'Extracted by OCR',
+    fromOcrWhy: 'The data was read from images: check it in the review step before uploading, prices and names above all.',
+    backToOcr: 'Back to OCR',
     tabA: 'A. Sheets & source', tabB: 'B. Column mapping', tabC: 'C. Product grouping',
     sheets: (n: number, k: number) => `${enCount(n, 'sheet')} — ${k} with products.`,
     wipeTitle: (n: number) => `You have ${enCount(n, 'edit or decision', 'edits or decisions')} in phase 3`,
@@ -213,7 +223,7 @@ function flushPhase(run: BehaviorRun | null, entered: { phase: Phase; at: number
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources: vatProp, branches: branchesProp }) => {
+const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vatSources: vatProp, branches: branchesProp, origin, onBackToOcr }) => {
   const lang: 'ar' | 'en' = language === 'ar' ? 'ar' : 'en';
   const t = T[lang];
   const [sheets, setSheets] = useState<SheetState[]>([]);
@@ -556,6 +566,16 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           <button onClick={() => setRecipeMode(true)} className="border border-violet-300 bg-white rounded-md px-3 py-1 font-semibold">{t.recipeOpen}</button>
         </div>
       )}
+      {origin?.kind === 'ocr' && (
+        <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-sm flex gap-3 items-start" data-testid="ocr-origin">
+          <span className="text-lg" aria-hidden="true">📷</span>
+          <div className="flex-1">
+            <b className="text-slate-800">{t.fromOcr}: <bdi>{fileData.name}</bdi> — {t.products(origin.products)}</b>
+            <div className="text-slate-600 mt-0.5">{t.fromOcrWhy}</div>
+          </div>
+          {onBackToOcr && <button onClick={onBackToOcr} disabled={busy} className="text-indigo-700 font-semibold underline disabled:opacity-50" data-testid="back-to-ocr">↩ {t.backToOcr}</button>}
+        </div>
+      )}
       {/* Phases */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2" data-testid="phase-stepper">
         {t.phases.map(([title, sub], i) => {
@@ -657,6 +677,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           onBusy={setBusy}
           onBack={() => setPhase(4)}
           onFixTax={() => { setReviewTab('c'); setPhase(3); }}
+          fromOcr={origin?.kind === 'ocr'}
         />
         </div>
       )}

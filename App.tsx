@@ -148,6 +148,9 @@ const App: React.FC = () => {
     else setActiveTab(id);
   }, [betaUnlocked]);
   const [fileData, setFileData] = useState<FileData | null>(null);
+  const OCR_TAB = 12;
+  // The file OCR sent to Auto Import: the banner shows only while that same file is loaded.
+  const [ocrOrigin, setOcrOrigin] = useState<{ data: FileData; products: number } | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -163,7 +166,8 @@ const App: React.FC = () => {
 
   // API Key State
   const [showKeyModal, setShowKeyModal] = useState(false);
-  const [geminiKey, setGeminiKey] = useState('');
+  // Read on the first render, so the OCR "no key" card does not flash before the load effect runs.
+  const [geminiKey, setGeminiKey] = useState(() => { try { return getStoredApiKeys().gemini || ''; } catch { return ''; } });
   const [googleClientId, setGoogleClientId] = useState(() => {
       if (typeof window !== 'undefined') {
           return localStorage.getItem('google_client_id') || DEFAULT_GOOGLE_CLIENT_ID;
@@ -351,6 +355,7 @@ const App: React.FC = () => {
 
   const handleReset = () => {
     setFileData(null);
+    setOcrOrigin(null);
     setGsheetUrl('');
     setLogs([]);
     setResetKey(prev => prev + 1); 
@@ -409,7 +414,9 @@ const App: React.FC = () => {
 
   const tabs = [
     { id: -1, title: t.tabs.home, icon: <Home size={18} />, description: t.toolInfo.home.desc, instructions: t.toolInfo.home.instr, component: <HomeTab onNavigate={openTab} recentFiles={recentFiles} onLoadGSheet={handleGSheetLoad} fileData={fileData} /> },
-    { id: 40, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
+    { id: 40, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset}
+      origin={ocrOrigin && ocrOrigin.data === fileData ? { kind: 'ocr', products: ocrOrigin.products } : undefined}
+      onBackToOcr={() => openTab(12)} /> },
     { id: 41, title: language === 'ar' ? 'ما تعلّمته الأداة' : 'What the tool learned', icon: <Brain size={18} />, description: language === 'ar' ? 'قواعد الرفض اللي تعلّمتها الأداة، أسماء الأعمدة، ونسبة الرفض — مع تصدير واستيراد.' : 'The rejection rules the tool learned, column names and the rejection rate — with export and import.', instructions: language === 'ar' ? 'شغّل أو أوقف القواعد، علّم الأداة الرسائل الجديدة، وشارك القواعد بملف.' : 'Turn rules on or off, teach the new messages, share the rules as a file.', component: <LearningTab language={language} addLog={addLog} /> },
     { id: 42, title: language === 'ar' ? 'مراقبة سلوك الأداة' : 'Behavior monitor', icon: <Activity size={18} />, description: language === 'ar' ? 'كيف تصرّفت الأداة في كل ملف: وين وقفت، القواعد وقراراتك، والأخطاء — أرقام بس، بدون بيانات عملاء.' : 'How the tool behaved on each file: where it stopped, the rules and your decisions, errors — numbers only, no client data.', instructions: language === 'ar' ? 'تتسجّل تلقائياً من الاستيراد التلقائي. صدّر السجل وأرسله للتحليل.' : 'Recorded automatically from Auto Import. Export the log and send it for analysis.', component: <BehaviorTab language={language} addLog={addLog} /> },
     { id: 23, title: t.tabs.smartLookup, icon: <Search size={18} />, description: t.toolInfo.smartLookup.desc, instructions: t.toolInfo.smartLookup.instr, component: <SmartLookupTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
@@ -421,7 +428,8 @@ const App: React.FC = () => {
     { id: 5, title: t.tabs.salla, icon: <ShoppingCart size={18} />, description: t.toolInfo.salla.desc, instructions: t.toolInfo.salla.instr, component: <SallaTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 13, title: t.tabs.zid, icon: <Store size={18} />, description: t.toolInfo.zid.desc, instructions: t.toolInfo.zid.instr, component: <ZidTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 4, title: t.tabs.composite, icon: <FileSpreadsheet size={18} />, description: t.toolInfo.composite.desc, instructions: t.toolInfo.composite.instr, component: <CompositeTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
-    { id: 12, title: t.tabs.ocr, icon: <ScanText size={18} />, description: t.toolInfo.ocr.desc, instructions: t.toolInfo.ocr.instr, component: <OcrTab addLog={addLog} onReset={handleReset} /> },
+    { id: 12, title: t.tabs.ocr, icon: <ScanText size={18} />, description: t.toolInfo.ocr.desc, instructions: t.toolInfo.ocr.instr, component: <OcrTab addLog={addLog} onReset={handleReset} hasKey={keyCount > 0} onAddKey={() => setShowKeyModal(true)}
+      onSendToImport={(d, products) => { setFileData(d); setOcrOrigin({ data: d, products }); openTab(40); }} /> },
     { id: 3, title: t.tabs.scraper, icon: <Globe size={18} />, description: t.toolInfo.scraper.desc, instructions: t.toolInfo.scraper.instr, component: <WebScraperTab addLog={addLog} onReset={handleReset} /> },
     { id: 7, title: t.tabs.pdfTools, icon: <Scissors size={18} />, description: t.toolInfo.pdfTools.desc, instructions: t.toolInfo.pdfTools.instr, component: <PdfToolsTab addLog={addLog} onReset={handleReset} /> },
     { id: 8, title: t.tabs.imgPdf, icon: <FileImage size={18} />, description: t.toolInfo.imgPdf.desc, instructions: t.toolInfo.imgPdf.instr, component: <ImageToPdfTab addLog={addLog} onReset={handleReset} /> },
@@ -463,6 +471,7 @@ const App: React.FC = () => {
 
   // A locked beta tool is never rendered, whatever set the tab.
   const activeTabObj = BETA_TOOLS.has(activeTab) && !betaUnlocked ? undefined : tabs.find(t => t.id === activeTab);
+  const ocrTabObj = BETA_TOOLS.has(OCR_TAB) && !betaUnlocked ? undefined : tabs.find(t => t.id === OCR_TAB);
   const betaExtra = (title: string) => title !== 'Rewaa Helper' ? null : (
     <span className="flex items-center gap-1.5">
       <span className="text-[10px] font-bold rounded-full px-2 py-px bg-amber-50 text-amber-700 border border-amber-300" data-testid="beta-badge">{language === 'ar' ? 'تجريبي' : 'Beta'}</span>
@@ -555,8 +564,18 @@ const App: React.FC = () => {
                       than holding the previous tool on screen while the next
                       chunk downloads. */}
                   <Suspense key={activeTab} fallback={<TabLoadingFallback />}>
-                    {activeTabObj?.component && React.cloneElement(activeTabObj.component as React.ReactElement<any>, { key: resetKey, language })}
+                    {activeTabObj?.component && activeTab !== OCR_TAB && React.cloneElement(activeTabObj.component as React.ReactElement<any>, { key: resetKey, language })}
                   </Suspense>
+                  {/* OCR renders in its own slot: after "Send to Auto Import" it stays
+                      mounted (hidden) — the same instance — so "Back to OCR" finds its
+                      results and review as they were. */}
+                  {ocrTabObj && (activeTab === OCR_TAB || ocrOrigin) && (
+                    <div hidden={activeTab !== OCR_TAB}>
+                      <Suspense fallback={<TabLoadingFallback />}>
+                        {React.cloneElement(ocrTabObj.component as React.ReactElement<any>, { key: resetKey, language })}
+                      </Suspense>
+                    </div>
+                  )}
                </div>
             </div>
          </main>

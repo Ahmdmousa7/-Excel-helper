@@ -15,7 +15,7 @@ import {
 } from '../utils/templateMapping';
 import {
   prepareRewaaBatch, fillRandomSkus, resolveDuplicateNames, buildRewaaExport, sheetsToWorkbook,
-  buildBundle, exportBaseName, autoExportDecision, type SourceInfo, type Row,
+  buildBundle, exportBaseName, autoExportDecision, handoffSheets, type SourceInfo, type Row,
 } from '../utils/ocrRewaaExport';
 import JSZip from 'jszip';
 import {
@@ -38,6 +38,15 @@ interface Props {
   addLog: (msg: string, type?: LogEntry['type']) => void;
   onReset: () => void;
   language?: Language;
+  /**
+   * "Send to Auto Import" (prototype design/ocr-handoff-prototype.html): the
+   * Rewaa sheets of this run, read back as a loaded file, and its product count.
+   */
+  onSendToImport?: (data: FileData, products: number) => void;
+  /** False when no Gemini key is saved here (the extension keeps its own). */
+  hasKey?: boolean;
+  /** Opens the key dialog. */
+  onAddKey?: () => void;
 }
 
 interface MediaFile {
@@ -89,7 +98,7 @@ const rowKey = (row: object): number => {
 /** The label a pasted-text run carries, in the workbook and inside the ZIP. */
 const PASTED_TEXT = 'pasted-text.txt';
 
-const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
+const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImport, hasKey = true, onAddKey }) => {
   const t = TRANSLATIONS[language];
   const [files, setFiles] = useState<MediaFile[]>([]);
   const [templates, setTemplates] = useState<{id: string, label: string, icon: any, prompt: string, schema: any[]}[]>([]);
@@ -162,6 +171,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
   const isRewaaWorkflow = !useSchema && (activeTemplate === 'free' || activeTemplate === 'menu');
   const [rewaaRun, setRewaaRun] = useState<RewaaRun | null>(null);
   const [zipBusy, setZipBusy] = useState(false);
+  const [handoffBusy, setHandoffBusy] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
 
   // Zoho bridge: the Account Setup userscript sends a task's files here and takes the Rewaa workbook back.
@@ -195,6 +205,8 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
       warns += missing.length;
       return { flags, missing, byRow, errors, warns, open: errors + warns };
   }, [reviewReady, masterData, secondReads, dismissedRows, dismissedMissing]);
+  /** "Send to Auto Import" opens only on a finished, reviewed run with nothing left open. */
+  const canHandoff = status === ProcessingStatus.COMPLETED && reviewReady && review.open === 0 && masterData.length > 0;
 
   const replaceRow = (row: Row, next: Row | null) =>
       setMasterData((prev) => next ? prev.map((r) => (r === row ? next : r)) : prev.filter((r) => r !== row));
@@ -801,6 +813,29 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
       // eslint-disable-next-line react-hooks/exhaustive-deps -- sendRewaaToZoho is recreated every render; bridgeSent is the real re-send guard
   }, [bridgeTask, bridgeSent, reviewReady, crossChecked, rewaaRun, status, review.open, masterData]);
 
+  /**
+   * Hands this run to Auto Import: Rewaa's two template sheets only (the
+   * Generic copies would read every product twice), written and read back with
+   * the app's own reader — the same file a user would download and upload.
+   */
+  const sendToImport = async () => {
+      if (!onSendToImport || !rewaaRun || masterData.length === 0 || handoffBusy) return;
+      if (!reviewReady || review.open > 0) return;
+      setHandoffBusy(true);
+      try {
+          const exported = buildRewaaExport(masterData, rewaaRun.sources, rewaaRun.completedAt);
+          const wb = sheetsToWorkbook(XLSX, handoffSheets(exported));
+          const name = `${exportBaseName(rewaaRun.sources.map((s) => s.name), rewaaRun.completedAt)}.xlsx`;
+          const data = await readExcelFile(new File([writeWorkbookBuffer(wb)], name, { type: XLSX_MIME }));
+          addLog(`Sent ${name} (${masterData.length} rows) to Auto Import.`, 'success');
+          onSendToImport(data, masterData.length);
+      } catch (e: unknown) {
+          addLog(`Could not send to Auto Import: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      } finally {
+          setHandoffBusy(false);
+      }
+  };
+
   const downloadRewaaZip = async () => {
       if (!rewaaRun || masterData.length === 0 || zipBusy) return;
       setZipBusy(true);
@@ -882,6 +917,13 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
 
   return (
       <div className="space-y-6">
+          {!hasKey && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4" data-testid="ocr-no-key">
+                  <p className="font-bold text-slate-800">🔑 {t.ocr.rewaa.noKeyTitle}</p>
+                  <p className="mt-1 text-sm text-slate-700">{t.ocr.rewaa.noKeyBody}</p>
+                  {onAddKey && <button onClick={onAddKey} className="mt-3 bg-indigo-600 text-white px-4 py-2 rounded text-sm font-bold hover:bg-indigo-700" data-testid="ocr-add-key">{t.ocr.rewaa.noKeyButton}</button>}
+              </div>
+          )}
           {/* CONFIGURATION PANEL */}
           <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
               <div 
@@ -1030,7 +1072,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
                       <div className="flex justify-end pt-4 border-t border-slate-100">
                           <button 
                               onClick={handleProcess} 
-                              disabled={(inputType === 'file' && files.length === 0) || (inputType === 'text' && !textInput) || status === ProcessingStatus.PROCESSING}
+                              disabled={!hasKey || (inputType === 'file' && files.length === 0) || (inputType === 'text' && !textInput) || status === ProcessingStatus.PROCESSING}
                               className="bg-indigo-600 text-white px-8 py-3 rounded-lg font-bold hover:bg-indigo-700 flex items-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                               {status === ProcessingStatus.PROCESSING ? <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent"></div> : <Zap size={18}/>}
@@ -1070,10 +1112,16 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
                   </ul>
                   {rewaaRun.outcome !== 'build-failed' && (
                       <div className="mt-3 flex flex-wrap gap-2">
-                          <button onClick={downloadRewaaExcel} className="bg-green-600 text-white px-4 py-2 rounded text-sm font-bold hover:bg-green-700 flex items-center gap-2 shadow-sm">
+                          {onSendToImport && (
+                              <button onClick={() => void sendToImport()} disabled={!canHandoff || handoffBusy} data-testid="ocr-send-to-import"
+                                className={`${canHandoff ? 'bg-indigo-600 hover:bg-indigo-700 shadow-sm' : 'bg-slate-300 text-slate-600 cursor-not-allowed'} ${canHandoff ? 'text-white' : ''} px-5 py-2 rounded text-sm font-bold flex items-center gap-2 disabled:opacity-80`}>
+                                  <ArrowRight size={16} className="rtl:rotate-180"/> {t.ocr.rewaa.sendToImport}
+                              </button>
+                          )}
+                          <button onClick={downloadRewaaExcel} className={`${onSendToImport ? 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50' : 'bg-green-600 text-white hover:bg-green-700 shadow-sm'} px-4 py-2 rounded text-sm font-bold flex items-center gap-2`}>
                               <Download size={16}/> {t.ocr.rewaa.downloadExcel}
                           </button>
-                          <button onClick={downloadRewaaZip} disabled={zipBusy} className="bg-indigo-600 text-white px-4 py-2 rounded text-sm font-bold hover:bg-indigo-700 flex items-center gap-2 shadow-sm disabled:opacity-60">
+                          <button onClick={downloadRewaaZip} disabled={zipBusy} className={`${onSendToImport ? 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50' : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm'} px-4 py-2 rounded text-sm font-bold flex items-center gap-2 disabled:opacity-60`}>
                               <Download size={16}/> {zipBusy ? t.ocr.rewaa.zipBusy : t.ocr.rewaa.downloadZip}
                           </button>
                           {bridgeTask && (
@@ -1084,6 +1132,11 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en' }) => {
                               </button>
                           )}
                       </div>
+                  )}
+                  {onSendToImport && rewaaRun.outcome !== 'build-failed' && (
+                      <p className="mt-2 text-xs text-slate-600" data-testid="ocr-send-hint">
+                          {canHandoff ? t.ocr.rewaa.sendToImportHint : `🔒 ${t.ocr.rewaa.sendToImportLocked.replace('{n}', String(review.open))}`}
+                      </p>
                   )}
                   {zipError && <p className="mt-2 text-sm text-red-700">{t.ocr.rewaa.zipFailed.replace('{msg}', zipError)}</p>}
                   {bridgeSent && <p role="status" className="mt-2 text-sm text-emerald-700">✓ {t.ocr.rewaa.sentToZoho.replace('{file}', bridgeSent)}</p>}
