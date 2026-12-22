@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:70dc5cffaaf20ded3276ec1bc1ee3701696ae8a4ec937da82eef2bea046a1955",
+  "attestation_id": "sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4",
   "available": true,
   "by_directory": {
     "(root)": {
@@ -8,11 +8,11 @@
     },
     "components": {
       "files": 48,
-      "loc": 23410
+      "loc": 23417
     },
     "e2e": {
       "files": 43,
-      "loc": 7462
+      "loc": 7475
     },
     "hooks": {
       "files": 2,
@@ -20,7 +20,7 @@
     },
     "services": {
       "files": 21,
-      "loc": 3548
+      "loc": 3553
     },
     "tests": {
       "files": 61,
@@ -82,7 +82,7 @@
       },
       {
         "file": "e2e/extension/upload.ext.spec.ts",
-        "loc": 861
+        "loc": 869
       },
       {
         "file": "components/ZidTab.tsx",
@@ -109,5 +109,5 @@
   ],
   "schema": "apexyard.evidence.architecture/1",
   "source_files": 233,
-  "total_loc": 59879
+  "total_loc": 59904
 }

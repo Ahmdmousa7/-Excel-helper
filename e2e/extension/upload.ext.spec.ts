@@ -825,6 +825,14 @@ test('phase 1: the client id comes from the platform\'s public page — nothing 
   await expect(page.getByTestId('account-error')).toHaveCount(0);
 });
 
+test('the sidebar shows the installed extension version', async ({ ctx, extId }) => {
+  const page = await ctx.newPage();
+  const app = new AppShell(page);
+  await app.goto(`chrome-extension://${extId}/index.html`);
+  const manifest = JSON.parse(readFileSync(path.join(EXT, 'manifest.json'), 'utf8')) as { version: string };
+  await expect(page.getByTestId('extension-version')).toHaveText(`v${manifest.version}`);
+});
+
 test('phase 1: screenshots (Arabic)', async ({ ctx, extId }) => {
   test.skip(!process.env.SHOTS, 'only with SHOTS=<dir>');
   const dir = process.env.SHOTS!;

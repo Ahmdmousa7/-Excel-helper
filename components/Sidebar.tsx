@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { ChevronLeft, Search, Check, ChevronRight, Palette, Languages, Key, Hexagon, Lock } from 'lucide-react';
 import { TRANSLATIONS, Language } from '../utils/translations';
+import { extensionVersion } from '../services/rewaa/chromeBridge';
 
 interface SidebarProps {
   isSidebarCollapsed: boolean;
@@ -53,6 +54,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   setMobileNavOpen
 }) => {
   const t = TRANSLATIONS[language];
+  /** Shown only inside the extension; read from its manifest, so it always matches what is installed. */
+  const version = useMemo(() => extensionVersion(), []);
 
   return (
     <>
@@ -98,6 +101,10 @@ const Sidebar: React.FC<SidebarProps> = ({
             <Hexagon size={20} fill="currentColor" style={{ color: 'var(--logo-text)' }} />
           </div>
           {!isSidebarCollapsed && <span>{t.appTitle}</span>}
+          {!isSidebarCollapsed && version && (
+            <span dir="ltr" data-testid="extension-version" title={language === 'ar' ? 'إصدار الإضافة' : 'Extension version'}
+              className="text-[11px] font-semibold px-[7px] py-0.5 rounded-full bg-indigo-50 text-indigo-700 tracking-normal">v{version}</span>
+          )}
         </div>
         
         <button onClick={() => setSidebarCollapsed(!isSidebarCollapsed)} className={`absolute top-1/2 transform -translate-y-1/2 bg-white border border-slate-200 rounded-full p-1 shadow-sm text-slate-500 hover:text-blue-600 z-50 hidden md:flex ${language === 'ar' ? '-left-3' : '-right-3'}`}>

@@ -8,6 +8,11 @@ test.describe('smoke', () => {
     pageErrors.expectNone('console errors on boot');
   });
 
+  test('the website shows no extension version (only the extension does)', async ({ app, page }) => {
+    await expect(app.sidebar).toBeVisible();
+    await expect(page.getByTestId('extension-version')).toHaveCount(0);
+  });
+
   test('the tool navigation renders its groups', async ({ app }) => {
     await expect(app.sidebar.getByText(GROUP.dashboard)).toBeVisible();
     await expect(app.sidebar.getByText(GROUP.newTools)).toBeVisible();

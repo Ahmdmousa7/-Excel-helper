@@ -1,14 +1,24 @@
 {
-  "attestation_id": "sha256:70dc5cffaaf20ded3276ec1bc1ee3701696ae8a4ec937da82eef2bea046a1955",
+  "attestation_id": "sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 0,
+    "low": 1,
     "medium": 0
   },
-  "findings": [],
+  "findings": [
+    {
+      "category": "code-smell",
+      "detail": "Every other surface in this logo row derives its colour from the theme (`var(--sidebar-bg)`, `var(--sidebar-border)`, `var(--logo-bg)`, and the title's `currentTheme === 'light' ? '#334155' : 'white'`), but the new badge hardcodes `bg-indigo-50 text-indigo-700`. `App.tsx:69` defines themes with sidebar backgrounds of `#ffffff` (light), `#0f172a` (dark) and `#064e3b` (forest), so on the two dark themes the badge renders as a bright light-indigo pill that doesn't belong to the palette. This is cosmetic only — contrast *inside* the pill (indigo-50 on indigo-700) stays well above AA in every theme, so there is no accessibility impact; it is a consistency gap, not a defect. It would rise to medium only if a future theme set a light `--sidebar-bg` that collides with the pill fill.",
+      "file": "components/Sidebar.tsx",
+      "line": 106,
+      "severity": "low",
+      "suggested_fix": null,
+      "summary": "Version badge uses fixed indigo classes while the rest of the header is CSS-variable themed"
+    }
+  ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 0
+  "total": 1
 }

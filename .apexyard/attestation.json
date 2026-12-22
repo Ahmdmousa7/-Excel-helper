@@ -1,22 +1,38 @@
 {
-  "attestation_id": "sha256:70dc5cffaaf20ded3276ec1bc1ee3701696ae8a4ec937da82eef2bea046a1955",
+  "attestation_id": "sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4",
   "files": [
     {
-      "oid": "27c28e59f8e45e4df7343fd93788d1d2644c8173",
+      "oid": "7c5b6442558e0e15fa21dc1594faf42c94933ed8",
+      "path": "components/Sidebar.tsx"
+    },
+    {
+      "oid": "bf28cdfb3249a598f2159e0833675aa49517794a",
+      "path": "e2e/extension/upload.ext.spec.ts"
+    },
+    {
+      "oid": "795756157eded1703c81c993616a0e0201cf3d7d",
+      "path": "e2e/smoke.spec.ts"
+    },
+    {
+      "oid": "515200c22f660272a3976f0ee67afd07a4d3ab37",
       "path": "extension/manifest.json"
+    },
+    {
+      "oid": "9492515d7b596f9790c6c570a0565e54436d1524",
+      "path": "services/rewaa/chromeBridge.ts"
     }
   ],
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 0,
+    "low": 1,
     "medium": 0
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "3f5c307d673c2d5beff3ee6795b919698d48b407",
+  "reviewed_at_commit": "c298cb3a7d6e13d66cf199725c67113dce815a7a",
   "schema": "apexyard.evidence.attestation/2",
-  "scope": "976288c794e21b2ea6a8b0b86d66758956c8322b...HEAD",
+  "scope": "6fdf73c26626bf7ea68d6f4e3dd8296ba852e849...HEAD",
   "verdict": "APPROVED"
 }

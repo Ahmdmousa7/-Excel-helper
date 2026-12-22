@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rewaa Helper",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Prepare client product files for Rewaa and upload them to the merchant's account from the Zoho task.",
   "action": {
     "default_title": "Open Rewaa Helper",
