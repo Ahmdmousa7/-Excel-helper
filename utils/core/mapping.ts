@@ -271,7 +271,8 @@ function contentAdjust(field: TargetField, base: number, p: ColumnProfile): [num
   if (f === 'image_urls' && p.url >= 0.7) return [Math.min(1, base + 0.1), 'urls'];
   if (f === 'tax' && p.taxCode >= 0.7) return [Math.min(1, base + 0.1), 'tax-codes'];
   // "إجمالي الشراء بدون الضريبة" ends with "الضريبة" but holds amounts, not tax marks.
-  if (f === 'tax' && p.filled >= 3 && p.taxMark < 0.3) return [base * 0.5, null];
+  // Only a column of numbers is demoted: unfamiliar tax words ("Taxable") stay for the user to review.
+  if (f === 'tax' && p.filled >= 3 && p.numeric >= 0.9 && p.taxMark < 0.3) return [base * 0.5, null];
   if (BOOL_FIELDS.has(f) || /_(sellable|purchasable)$/.test(f)) {
     if (p.yesNo >= 0.8) return [Math.min(1, base + 0.05), 'yes-no'];
     if (p.yesNo < 0.3) return [base * 0.6, null];

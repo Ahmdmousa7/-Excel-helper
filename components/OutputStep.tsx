@@ -248,7 +248,7 @@ const OutputStep: React.FC<Props> = (p) => {
     const nameCol = p.fields.name?.[0];
     if (nameCol !== undefined) sheet.rows.forEach((row, r) => { if (row && isNamelessName(row[nameCol])) namelessRows[String(row[nameCol])] = (p.sourceRows[r] ?? r) + 1; });
     return { ...out, upload, plan, checks, groups, nameless: countNameless(sheet), namelessRows, stats: { auto, accepted, rejected, generated } };
-  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName]);
+  }, [run, p.headers, p.rows, p.fields, p.groups, p.tax, p.vatSources, p.lang, decisions, edits, simpleTemplate, tplLang, branches, pickedBranches, baseName, p.siblings]);
 
   // Phase 5 uploads exactly what is shown here.
   useEffect(() => {

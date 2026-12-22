@@ -285,7 +285,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
     const f = toFieldIndex(s.mapping);
     const skuCol = f.sku?.[0]; const nameCol = f.name?.[0];
     if (skuCol === undefined) return [];
-    return s.rows.map((r) => ({ sku: r[skuCol], name: nameCol === undefined ? null : r[nameCol] }));
+    // Products only: a template's pre-filled rows are not materials.
+    return productRows(s.rows, s.sourceRows, f).rows.map((r) => ({ sku: r[skuCol], name: nameCol === undefined ? null : r[nameCol] }));
   }), [sheets, activeSheet]);
   const siblingSkus = useMemo(() => siblings.map((s) => s.sku), [siblings]);
   // A new mapping keeps phase 3's work when the rows and columns stay the same

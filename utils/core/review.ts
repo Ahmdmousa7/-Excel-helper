@@ -302,7 +302,8 @@ export interface Readiness {
  * barcode, a barcode that is another product's SKU — the platform rejects them;
  * a product or pack without a SKU), so a rejected one blocks.
  */
-export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>([...NEEDS_DECISION].filter((r) => r !== 'boolean-x'));
+// A rejected ingredient match keeps the code as written: the material may already be in the account (phase 4 lists it).
+export const BLOCKS_WHEN_REJECTED: ReadonlySet<RuleId> = new Set<RuleId>([...NEEDS_DECISION].filter((r) => r !== 'boolean-x' && r !== 'ingredient-near-match'));
 
 /** Findings whose fix was rejected and which therefore block (see `BLOCKS_WHEN_REJECTED`). */
 export function rejectedBlocking(groups: readonly IssueGroup[], decisions: Decisions): number {

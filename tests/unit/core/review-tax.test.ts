@@ -243,8 +243,8 @@ describe('rejecting a fix that replaced a block (review findings)', () => {
     expect(issueReport(run, groups, h, { rules: { 'name-placeholder': 'accept' }, rows: {} }, 'en', (x) => x + 2).slice(1).map((l) => l[6])).toEqual(['Accepted']);
   });
 
-  it('every decision rule except "x" blocks when rejected', () => {
-    expect([...BLOCKS_WHEN_REJECTED].sort()).toEqual([...NEEDS_DECISION].filter((r) => r !== 'boolean-x').sort());
+  it('every decision rule except "x" and an ingredient match blocks when rejected', () => {
+    expect([...BLOCKS_WHEN_REJECTED].sort()).toEqual([...NEEDS_DECISION].filter((r) => r !== 'boolean-x' && r !== 'ingredient-near-match').sort());
   });
 
   it('a rejected generated pack SKU blocks (it still needs a decision)', async () => {

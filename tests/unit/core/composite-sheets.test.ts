@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mapColumns, toFieldIndex } from '../../../utils/core/mapping';
 import { buildOutputs } from '../../../utils/core/output';
-import { finalRows, groupFindings, runChecks, NEEDS_DECISION } from '../../../utils/core/review';
+import { finalRows, groupFindings, readiness, runChecks, NEEDS_DECISION } from '../../../utils/core/review';
 import { classifyProducts } from '../../../utils/core/classify';
 
 // Synthetic data only: the shape of Rewaa's client composite template (raw-materials sheet + composite sheet).
@@ -21,6 +21,10 @@ describe('raw-materials sheet mapping', () => {
   });
   it('a real tax column with that header ending still maps to tax', () => {
     const f = toFieldIndex(mapColumns(['الاسم', 'الضريبة'], [['أ', '15%'], ['ب', '0%'], ['ج', 'نعم']]));
+    expect(f.tax).toEqual([1]);
+  });
+  it('a tax column with words the tool does not know is still offered as tax', () => {
+    const f = toFieldIndex(mapColumns(['الاسم', 'الضريبة'], [['أ', 'Taxable'], ['ب', 'Non-taxable'], ['ج', 'Taxable']]));
     expect(f.tax).toEqual([1]);
   });
 });
@@ -43,6 +47,8 @@ describe('composite ingredients across sheets', () => {
     expect(run.result.rows[0][5]).toBe('RM-12');
     // Rejected → the code as written.
     expect(finalRows(run, h.length, { rules: { 'ingredient-near-match': 'reject' }, rows: {} }).rows[0][5]).toBe('RM-.12');
+    // Rejecting it does not block the upload: the material may be in the account already.
+    expect(readiness(groupFindings(run), rows.length, undefined, { rules: { 'ingredient-near-match': 'reject' }, rows: {} }).block).toBe(0);
     // An unknown code with no near match is left alone.
     expect(run.result.rows[1][5]).toBe('RM-99');
   });
