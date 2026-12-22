@@ -16,7 +16,7 @@
 interface ChromeTab { id?: number; url?: string; title?: string; windowId?: number }
 interface InjectionResult<T> { result?: T }
 interface ChromeApi {
-  runtime?: { id?: string };
+  runtime?: { id?: string; getManifest?(): { version?: string } };
   tabs: {
     query(q: { url?: string | string[] }): Promise<ChromeTab[]>;
     update(id: number, p: { active?: boolean }): Promise<ChromeTab>;
@@ -34,6 +34,11 @@ const chromeApi = (): ChromeApi | undefined => {
 
 /** True inside the extension (tabs + scripting available). */
 export const isExtension = (): boolean => !!chromeApi();
+
+/** The installed extension's version (from its manifest); empty outside the extension. */
+export const extensionVersion = (): string => {
+  try { return chromeApi()?.runtime?.getManifest?.().version ?? ''; } catch { return ''; }
+};
 
 const need = (): ChromeApi => {
   const c = chromeApi();
