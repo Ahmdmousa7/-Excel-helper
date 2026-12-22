@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:882c092e23d0edfa931e6a376f8f40450b37fd2b25738d9a35bd2a3d7857bb0b",
+  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
   "available": true,
   "by_directory": {
     "(root)": {
@@ -8,7 +8,7 @@
     },
     "components": {
       "files": 47,
-      "loc": 22965
+      "loc": 22966
     },
     "e2e": {
       "files": 43,
@@ -24,7 +24,7 @@
     },
     "tests": {
       "files": 59,
-      "loc": 11970
+      "loc": 11976
     },
     "types": {
       "files": 1,
@@ -32,7 +32,7 @@
     },
     "utils": {
       "files": 47,
-      "loc": 11682
+      "loc": 11684
     }
   },
   "layering": {
@@ -78,7 +78,7 @@
       },
       {
         "file": "components/AutoImportTab.tsx",
-        "loc": 847
+        "loc": 848
       },
       {
         "file": "components/ZidTab.tsx",
@@ -105,5 +105,5 @@
   ],
   "schema": "apexyard.evidence.architecture/1",
   "source_files": 229,
-  "total_loc": 58702
+  "total_loc": 58711
 }

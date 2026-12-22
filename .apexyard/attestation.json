@@ -1,12 +1,12 @@
 {
-  "attestation_id": "sha256:882c092e23d0edfa931e6a376f8f40450b37fd2b25738d9a35bd2a3d7857bb0b",
+  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
   "files": [
     {
-      "oid": "9db4fa2c4e598c21e76ddd9fa911a92827c59c5c",
+      "oid": "9714e1f7df180251e5940fa8c40fbd71281ba414",
       "path": "components/AutoImportTab.tsx"
     },
     {
-      "oid": "68e7f693e9d6f9c10c2ee6dfecb1438e1f13eb18",
+      "oid": "abde9aa33c1b12fc1fc53dbdf8d8e98c0537ada5",
       "path": "components/OutputStep.tsx"
     },
     {
@@ -14,11 +14,15 @@
       "path": "components/ReviewStep.tsx"
     },
     {
-      "oid": "f2a87294cbdd48e90691ad0431c7de6dd25ae5ad",
+      "oid": "0474589afa4c34a0bb8a70ebd5256137ab75a444",
       "path": "tests/unit/core/composite-sheets.test.ts"
     },
     {
-      "oid": "82a02cd9dc1a17222e5f77b51f3d991cc07204dd",
+      "oid": "636a1a5ceb4ba6616745ef12de593b09fbb13867",
+      "path": "tests/unit/core/review-tax.test.ts"
+    },
+    {
+      "oid": "a14aa8a8269f3474cc60e7880867c6feca2ae09f",
       "path": "utils/core/mapping.ts"
     },
     {
@@ -26,7 +30,7 @@
       "path": "utils/core/output.ts"
     },
     {
-      "oid": "5dd2a3e46c45372ded312762e630933c83167437",
+      "oid": "1f938910d06d2aaec33cd13b94f14f50936cec78",
       "path": "utils/core/review.ts"
     },
     {
@@ -37,13 +41,13 @@
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 0,
+    "info": 1,
     "low": 2,
-    "medium": 2
+    "medium": 1
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "9b5575abb6222be5c27ac669b34a6af8d9499187",
+  "reviewed_at_commit": "9f710c5e50ad28c18247a66f1a2440c588d7c2f3",
   "schema": "apexyard.evidence.attestation/2",
   "scope": "12a035b2d551c77e20d70296557e9af6f1caae0e...HEAD",
   "verdict": "COMMENT"

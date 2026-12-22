@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:882c092e23d0edfa931e6a376f8f40450b37fd2b25738d9a35bd2a3d7857bb0b` |
+| Attestation id | `sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4` |
 | Reviewed scope | `12a035b2d551c77e20d70296557e9af6f1caae0e...HEAD` |
-| Reviewed at commit | `9b5575abb622` |
+| Reviewed at commit | `9f710c5e50ad` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **COMMENT** |
-| Files reviewed | 8 |
+| Files reviewed | 9 |
 
 ## What this is, and what it is not
 
@@ -29,11 +29,11 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 |---|---:|
 | critical | 0 |
 | high | 0 |
-| medium | 2 |
+| medium | 1 |
 | low | 2 |
-| info | 0 |
+| info | 1 |
 
-This PR teaches the Auto Import flow about Rewaa's client composite template: the raw-materials "إجمالي الشراء بدون الضريبة" header now maps to cost instead of tax, a composite sheet's ingredients are checked against the other sheets of the same workbook (new `siblings`/`knownSkus` props threaded from AutoImportTab), and a new `ingredient-near-match` confirm rule proposes a product SKU for an ingredient code that differs only by a stray symbol. The core logic is sound — `validateRows` copies its rows so the in-place rewrite in `nearIngredients` is safe, the before/after reject path works, the ambiguity guard (`near?.size !== 1`) is correct, and the new unit tests cover the three behaviours accurately. Four non-blocking findings: the new tax-column demotion is broader than its stated intent, adding the rule to `NEEDS_DECISION` transitively makes rejecting it block the upload, and two smaller hygiene issues in the component wiring. No security, dependency, or accessibility issues; no AgDR needed (no new dependency, directory, or cross-cutting pattern — the near-match heuristic is reversible inside this PR).
+This PR fixes three real problems found on a live Rewaa composite task: the Arabic header "إجمالي الشراء بدون الضريبة" is now a cost synonym (plus a content-based demotion so an amounts column no longer wins the tax field), composite ingredient checks now consider products on the file's other sheets, and a new `ingredient-near-match` confirm rule proposes a product SKU when an ingredient code differs only by a stray symbol. The implementation is clean and well-scoped: no layering or security-baseline violations, correct effect dependencies and cleanup, `unknown` rather than `any` at the new prop boundaries, and no O(n²) over user-sized data. Typecheck is clean and the 160 tests across the five affected unit suites pass locally. One medium issue stands out: the sibling SKUs are read from the raw, un-reviewed sheet rows, so a SKU that phase 3 repairs on the sibling sheet is matched in its pre-repair form and a genuinely broken ingredient reference goes from a visible 'missing' warning to silence.
 
 ## Quality gates
 
@@ -41,7 +41,7 @@ This PR teaches the Auto Import flow about Rewaa's client composite template: th
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
 | ESLint | pass | 0 error(s), 567 warning(s) |
-| Vitest | pass | 1492/1492 passed, lines 99.18% |
+| Vitest | pass | 1493/1493 passed, lines 99.18% |
 | Playwright | pass | 219/220 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
@@ -52,7 +52,7 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 229 source files, 58702 lines
+- 229 source files, 58711 lines
 - Layering violations: **0**
 - Files over 800 lines: **12**
 - Probable duplicate implementations: **1**
@@ -69,7 +69,7 @@ reports zero failures for a tool that never executed.
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
 | `components/UploadStep.tsx` | 903 |
-| `components/AutoImportTab.tsx` | 847 |
+| `components/AutoImportTab.tsx` | 848 |
 | `components/ZidTab.tsx` | 845 |
 
 </details>

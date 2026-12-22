@@ -1,18 +1,18 @@
 {
-  "attestation_id": "sha256:882c092e23d0edfa931e6a376f8f40450b37fd2b25738d9a35bd2a3d7857bb0b",
+  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
   "available": true,
-  "files_reviewed": 8,
+  "files_reviewed": 9,
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 0,
+    "info": 1,
     "low": 2,
-    "medium": 2
+    "medium": 1
   },
   "findings_total": 4,
   "gate": "high",
   "model": "claude-opus-5",
   "schema": "apexyard.evidence.review/1",
-  "summary": "This PR teaches the Auto Import flow about Rewaa's client composite template: the raw-materials \"إجمالي الشراء بدون الضريبة\" header now maps to cost instead of tax, a composite sheet's ingredients are checked against the other sheets of the same workbook (new `siblings`/`knownSkus` props threaded from AutoImportTab), and a new `ingredient-near-match` confirm rule proposes a product SKU for an ingredient code that differs only by a stray symbol. The core logic is sound — `validateRows` copies its rows so the in-place rewrite in `nearIngredients` is safe, the before/after reject path works, the ambiguity guard (`near?.size !== 1`) is correct, and the new unit tests cover the three behaviours accurately. Four non-blocking findings: the new tax-column demotion is broader than its stated intent, adding the rule to `NEEDS_DECISION` transitively makes rejecting it block the upload, and two smaller hygiene issues in the component wiring. No security, dependency, or accessibility issues; no AgDR needed (no new dependency, directory, or cross-cutting pattern — the near-match heuristic is reversible inside this PR).",
+  "summary": "This PR fixes three real problems found on a live Rewaa composite task: the Arabic header \"إجمالي الشراء بدون الضريبة\" is now a cost synonym (plus a content-based demotion so an amounts column no longer wins the tax field), composite ingredient checks now consider products on the file's other sheets, and a new `ingredient-near-match` confirm rule proposes a product SKU when an ingredient code differs only by a stray symbol. The implementation is clean and well-scoped: no layering or security-baseline violations, correct effect dependencies and cleanup, `unknown` rather than `any` at the new prop boundaries, and no O(n²) over user-sized data. Typecheck is clean and the 160 tests across the five affected unit suites pass locally. One medium issue stands out: the sibling SKUs are read from the raw, un-reviewed sheet rows, so a SKU that phase 3 repairs on the sibling sheet is matched in its pre-repair form and a genuinely broken ingredient reference goes from a visible 'missing' warning to silence.",
   "verdict": "comment"
 }

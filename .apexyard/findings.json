@@ -1,49 +1,49 @@
 {
-  "attestation_id": "sha256:882c092e23d0edfa931e6a376f8f40450b37fd2b25738d9a35bd2a3d7857bb0b",
+  "attestation_id": "sha256:471dee740fe017ecba0de42174fa9a4f3f64d345f236c8f19b124e53778b47c4",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 0,
+    "info": 1,
     "low": 2,
-    "medium": 2
+    "medium": 1
   },
   "findings": [
     {
-      "category": "correctness",
-      "detail": "The new guard reads `if (f === 'tax' && p.filled >= 3 && p.taxMark < 0.3) return [base * 0.5, null]`. The comment scopes it to \"holds amounts, not tax marks\", but the condition never checks that the values *are* amounts — it demotes any tax candidate whose values `readTaxMark` doesn't recognise. `readTaxMark` only accepts S / VATEX-SA-OOS / 15 / 15% / 0.15 / 0 / booleans / خاضع / معفى. A column headed exactly `الضريبة` (header score 1.0) holding `5%`, `14%`, or English words like `Taxable` / `Non-taxable` scores 1.0 × 0.5 = 0.5, which is below the 0.6 threshold documented at `ColumnMapping.confidence` — so the column is left unmapped entirely rather than surfaced in the review band. `taxMarks()` then sees no tax column and every product silently falls through to the account-wide VAT decision, dropping the client's per-product exemptions with no warning in phase 2. The earlier `p.taxCode >= 0.7` escape only saves columns that are ≥70% bare S/Z/E codes. Narrow in Saudi (15% is the rate), which is why this is medium and not high.",
-      "file": "utils/core/mapping.ts",
-      "line": 274,
-      "severity": "medium",
-      "suggested_fix": null,
-      "summary": "Tax demotion fires on any unrecognised tax vocabulary, not just amount columns"
-    },
-    {
-      "category": "correctness",
-      "detail": "`BLOCKS_WHEN_REJECTED` at line 305 is derived as `NEEDS_DECISION` minus `boolean-x`, so adding `'ingredient-near-match'` to `NEEDS_DECISION` also enrols it in the blocking set. `rejectedBlocking()` then adds 1 to `readiness().block`, `ready` becomes false, and `checkOutputs(..., { phase3Blocking })` in OutputStep.tsx:231 gates phase 4/5. But the rule's own doc comment at line 104 says the opposite: \"Other unknown codes stay as they are (phase 4 lists them: the material may already be in the account)\" — an unmatched ingredient code is an explicitly supported, non-blocking state. The documented contract for `BLOCKS_WHEN_REJECTED` is \"undoing one brings the problem back ... the platform rejects them\", which does not hold here. Concrete failure: the user sees `RM-.12 → RM-12`, knows RM-.12 is a different material already in the account, rejects it — and the file is now permanently un-ready with no message explaining why. The only escape is to accept a match they believe is wrong, or to discover that hand-editing the cell to a non-near-matching value clears the finding.",
-      "file": "utils/core/review.ts",
-      "line": 198,
-      "severity": "medium",
-      "suggested_fix": null,
-      "summary": "Rejecting ingredient-near-match blocks the upload, contradicting the rule's own doc"
-    },
-    {
-      "category": "correctness",
-      "detail": "The `product` memo twelve lines above deliberately runs `productRows(current.rows, current.sourceRows, fields)` to drop a template's pre-filled instruction rows before anything downstream sees them. The new `siblings` memo skips that step and maps every raw row of each included sibling sheet. Any placeholder value sitting in the sibling's SKU column therefore lands in `known` (output.ts:280) and in the near-match `loose` index (review.ts:121), where it can suppress a genuine \"missing ingredient\" warning in phase 4 or, worse, supply the single near-match that rewrites a real ingredient code. Low because Rewaa's own template rows are typically blank in the SKU column and `cellOf`/`cellText` already drop empties — but the asymmetry with `product` is unintended and will bite on a client file that ships an example row.",
+      "category": "architecture",
+      "detail": "`siblings` is built from `s.rows` (the sheet as read from the workbook) while the same-sheet half of the check uses `result.rows` — the post-repair rows from `validateRows`. Product SKU columns are repaired (`id-repaired`, `id-repaired-trimmed`: scientific notation, Arabic-Indic digits, trimming), but ingredient SKU columns are not, because `toValidationMapping` only forwards keys in `FIELDS` and `ingredientN_sku` is not one. Concrete failure: a raw-materials sheet whose SKU Excel mangled to `1.23457E+12` uploads with the repaired SKU `1234570000000`, while the composite sheet's ingredient cell still reads `1.23457E+12`. `nearIngredients` (utils/core/review.ts:121) adds the raw `1.23457E+12` to `known`, so no finding is raised and no near-match fires; `buildOutputs` (utils/core/output.ts:280) likewise adds it to `known`, so it is dropped from `missingIngredients`. The composite file then references an ingredient SKU that does not exist on the account and Rewaa rejects the import — with no warning from the tool. Before this PR that same ingredient was listed in `missingIngredients`, so the PR turns a surfaced problem into a silent one for this class of SKU. Narrow trigger (only siblings whose SKUs need repair), which is why this is medium rather than high; it would be high if ingredient columns were repaired too, since then every repaired sibling SKU would mismatch.",
       "file": "components/AutoImportTab.tsx",
-      "line": 288,
-      "severity": "low",
+      "line": 289,
+      "severity": "medium",
       "suggested_fix": null,
-      "summary": "`siblings` reads raw `s.rows` instead of filtering with `productRows`"
+      "summary": "Sibling SKUs come from un-reviewed rows, so repaired SKUs are matched pre-repair"
     },
     {
-      "category": "react",
-      "detail": "`p.siblings` is read at lines 217 and 225 inside the `built` memo, but the dep array at line 251 does not list it, so the memo can serve a result computed from a stale sibling set — and `missingIngredients` is exactly what those siblings feed. Today this is masked rather than fixed: `siblings` only changes when `sheets` or `activeSheet` changes, `activeSheet` forces a remount through `key={activeSheet}` (AutoImportTab.tsx:537), and `setSheets` is only reachable from phase 2, where OutputStep is unmounted. So I could not construct a reproduction on the current tree — this is a latent trap for the next person who adds a sheet-level control to phase 4, not a live bug. Note `p.sourceRows` (used at line 249) is missing from the same array, so this matches an existing gap in the file rather than introducing a new pattern.",
-      "file": "components/OutputStep.tsx",
-      "line": 251,
+      "category": "code-smell",
+      "detail": "The new guard demotes a `tax`-scored column only when `p.taxMark < 0.3`, but `readTaxMark` classifies the bare numerals `0` and `15` as `'no'` and `'yes'` (utils/core/tax.ts:39-40). An amounts column where 30% or more of the filled values happen to be exactly `0` (free/sample materials) or `15` scores `taxMark >= 0.3` and keeps its tax match. The demotion is load-bearing here — without it `إجمالي الشراء شامل الضريبة` maps to `tax` (it is not a cost synonym, and `الضريبة` is a tax synonym matched by the ends-with rule at ~0.68), which is exactly what the new test at composite-sheets.test.ts:19 asserts against. The downstream effect is mild (`taxMarks` would read amounts as marks, and both `0` and `15` resolve to `S` for a registered merchant), which is why this is low rather than medium.",
+      "file": "utils/core/mapping.ts",
+      "line": 275,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "`built` useMemo reads `p.siblings` but omits it from the dependency array"
+      "summary": "taxMark demotion is escaped by cost columns holding 0 or 15"
+    },
+    {
+      "category": "testing",
+      "detail": "The expectation is `[...NEEDS_DECISION].filter((r) => r !== 'boolean-x' && r !== 'ingredient-near-match')`, which is character-for-character how `BLOCKS_WHEN_REJECTED` is defined at utils/core/review.ts:306. The test therefore holds for any future edit to that filter — adding a fourth exclusion by mistake would keep it green. It documents nothing about which rules are intended to block. (The pre-existing version had the same shape; this PR extends it rather than introducing it.)",
+      "file": "tests/unit/core/review-tax.test.ts",
+      "line": 247,
+      "severity": "low",
+      "suggested_fix": null,
+      "summary": "Assertion restates the production expression, so it cannot fail"
+    },
+    {
+      "category": "architecture",
+      "detail": "Adding sibling SKUs to `known` means an ingredient living on the raw-materials sheet is no longer reported in `missingIngredients`. That is correct only if the sibling sheet is actually imported into Rewaa before the composite file — the composite import resolves ingredient SKUs against the account, not against the workbook. Nothing in the diff orders the per-sheet uploads or tells the user about the dependency. This is an observation, not a request: the behaviour is deliberate and documented in the commit body, and `siblings` is restricted to sheets the user marked `included`.",
+      "file": "utils/core/output.ts",
+      "line": 277,
+      "severity": "info",
+      "suggested_fix": null,
+      "summary": "Sibling SKUs suppress missingIngredients but carry no upload-order guarantee"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
