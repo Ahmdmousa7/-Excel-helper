@@ -39,6 +39,8 @@ interface World {
   /** Every import request, and the file it imported. */
   importBodies: Record<string, unknown>[];
   importFiles: Buffer[];
+  /** The client id the platform's public login page shows; empty: the page has none (the id is asked). */
+  publicClientId: string;
 }
 
 const test = base.extend<{ ctx: BrowserContext; extId: string; world: World }>({
@@ -51,6 +53,7 @@ const test = base.extend<{ ctx: BrowserContext; extId: string; world: World }>({
       ],
       vat: '300000000000003', taxId: 1, notes: [], imports: [], bulk: [], lastFile: null, taskVat: '', deleted: [],
       details: new Map(), posted: [], categories: [{ id: 1, name: 'مشروبات ساخنة | Hot drinks' }], importBodies: [], importFiles: [],
+      publicClientId: '',
     });
   },
   ctx: async ({ world }, use) => {
@@ -129,10 +132,16 @@ function rowsOf(buf: Buffer): { sku: string; name: string; category: string }[] 
 async function fakePlatform(ctx: BrowserContext, w: World) {
   let nextId = 100;
   let result = '';
+  // The public login page and its app bundle: never the real site in tests.
+  await ctx.route('https://platform.rewaatech.com/', (route) => route.fulfill({ contentType: 'text/html', body: '<script src="main.abc123.js" type="module"></script>' }));
+  await ctx.route('https://platform.rewaatech.com/main.*.js', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: w.publicClientId ? `const env={userPoolId:"ap-south-1_E2Epool",clientId:"${w.publicClientId}",x:1};` : 'const env={};',
+  }));
   await ctx.route('https://cognito-idp.ap-south-1.amazonaws.com/**', async (route) => {
     const req = route.request();
     const body = req.postDataJSON();
-    expect(body.ClientId).toBe('e2e-client');
+    expect(body.ClientId).toBe(w.publicClientId || 'e2e-client');
     if (req.headers()['x-amz-target'].endsWith('InitiateAuth')) return json(route, { Session: 's', ChallengeParameters: { USERNAME: 'u' } });
     expect(body.ClientMetadata.authType).toBe('JWT_MAGIC_LINK');
     return json(route, { AuthenticationResult: { IdToken: 'id-token-e2e' } });
@@ -801,6 +810,19 @@ test('phase 1: account first — branches, which branch, prices per branch, the 
   expect(v('HQ Quantity')).toBeNull();
   expect(v('فرع العليا Quantity')).toBe(10);
   expect(v('Cost')).toBe(2);
+});
+
+test('phase 1: the client id comes from the platform\'s public page — nothing to paste', async ({ ctx, extId, world }) => {
+  world.publicClientId = 'e2eclientpublicpageid0000';
+  const zohoTab = await ctx.newPage();
+  await zohoTab.goto(TASK_URL);
+  const page = await ctx.newPage();
+  const app = new AppShell(page);
+  await app.goto(`chrome-extension://${extId}/index.html`);
+  await app.openToolMatching(/Auto Import/);
+  await page.getByTestId('account-connect').click();
+  await expect(page.getByTestId('account-ready')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('account-error')).toHaveCount(0);
 });
 
 test('phase 1: screenshots (Arabic)', async ({ ctx, extId }) => {

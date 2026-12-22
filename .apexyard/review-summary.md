@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d` |
-| Reviewed scope | `8b05d4e5a4b067062fa1bc16024ed15a595a52f9...HEAD` |
-| Reviewed at commit | `a1a1a88f6ede` |
+| Attestation id | `sha256:272eeb2bf03258ead8f0d409db8327622e40a8b4dcf90054d9502adce12a1893` |
+| Reviewed scope | `39b60734234d9e862fc1bbfc1ea34c5fa18263ff...HEAD` |
+| Reviewed at commit | `08e6a3ea4cb1` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
-| Verdict | **COMMENT** |
-| Files reviewed | 5 |
+| Verdict | **APPROVED** |
+| Files reviewed | 4 |
 
 ## What this is, and what it is not
 
@@ -29,11 +29,11 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 |---|---:|
 | critical | 0 |
 | high | 0 |
-| medium | 2 |
-| low | 0 |
+| medium | 0 |
+| low | 2 |
 | info | 0 |
 
-Adds an "upload every product as a simple product" option to Auto Import phase 2: a file-wide switch plus a per-group Variable/Simple toggle, backed by a new `splitToSimple` path in `applyDecisions` and a rename hook in `buildOutputs`. The feature is well-scoped, the new unit tests cover the option-column and blank-name cases, and no blocking handbook rule is violated. Two medium correctness gaps: Salla parent/option groups lose the parent name when split, and an automatic phase-3 name repair silently overrides the generated split name.
+This PR removes the manual "paste the Cognito client id" step by reading the platform's public Cognito app-client id at run time: a new `publicClientId()` in `services/rewaa/platform.ts` fetches the public login page, locates `main.<hash>.js`, and extracts the `clientId` sitting next to the `ap-south-1_*` user pool, returning '' on any miss. `connectAccount` tries it before the existing open-tab detection and persists the result. The change is well-scoped and well-covered: a new unit suite exercises the happy path, missing page/bundle/pattern, ambiguous multi-pool bundles, and network failure, and the extension e2e spec serves a fake public page so the auto-detected id is the one Cognito must receive. No handbook violations — the Cognito app client id is a public identifier (security-baseline § rule 2, "What's NOT a violation"), the fetch is correctly placed in `services/`, uses `credentials: 'omit'`, and the host permission is already in the manifest. Two low-severity notes only.
 
 ## Quality gates
 
@@ -41,7 +41,7 @@ Adds an "upload every product as a simple product" option to Auto Import phase 2
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
 | ESLint | pass | 0 error(s), 568 warning(s) |
-| Vitest | pass | 1518/1518 passed, lines 99.18% |
+| Vitest | pass | 1522/1522 passed, lines 99.18% |
 | Playwright | pass | 219/220 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
@@ -52,7 +52,7 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 232 source files, 59795 lines
+- 233 source files, 59879 lines
 - Layering violations: **0**
 - Files over 800 lines: **13**
 - Probable duplicate implementations: **1**
@@ -70,7 +70,7 @@ reports zero failures for a tool that never executed.
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
 | `components/UploadStep.tsx` | 917 |
-| `components/ZidTab.tsx` | 845 |
+| `e2e/extension/upload.ext.spec.ts` | 861 |
 
 </details>
 

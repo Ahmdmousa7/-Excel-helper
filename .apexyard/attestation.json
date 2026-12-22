@@ -1,38 +1,34 @@
 {
-  "attestation_id": "sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d",
+  "attestation_id": "sha256:272eeb2bf03258ead8f0d409db8327622e40a8b4dcf90054d9502adce12a1893",
   "files": [
     {
-      "oid": "573caf03e88ee1c38bc3da2d5e7e4412a9696da3",
-      "path": "components/AutoImportTab.tsx"
+      "oid": "c61b4730191ff128cf4f7a81bbb8c1031c72f526",
+      "path": "e2e/extension/upload.ext.spec.ts"
     },
     {
-      "oid": "37fc5b5db7e12668068dce6bb03d34626fac3036",
-      "path": "e2e/auto-import.spec.ts"
+      "oid": "7dd79d52772e9a2e38a8f7bda513aaec7e2a3524",
+      "path": "services/rewaa/connect.ts"
     },
     {
-      "oid": "0199e5e4fc6cba60228a7e520a3732f42a3b90d0",
-      "path": "tests/unit/core/ui-helpers.test.ts"
+      "oid": "18c7f2b90c8958476d9e974df7eb7abe40f39ecb",
+      "path": "services/rewaa/platform.ts"
     },
     {
-      "oid": "11ee19447534aab56536f555e9963bd1040bad3c",
-      "path": "utils/core/classify.ts"
-    },
-    {
-      "oid": "aefc01b9384691de3bf71bbd07e7f368a04372b8",
-      "path": "utils/core/output.ts"
+      "oid": "9e76e0de8e3edd888b8d94be8bd09a03d78fd29e",
+      "path": "tests/unit/core/public-client-id.test.ts"
     }
   ],
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 0,
-    "medium": 2
+    "low": 2,
+    "medium": 0
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "a1a1a88f6ede34a2b459d1170c92086cc34e9204",
+  "reviewed_at_commit": "08e6a3ea4cb11aeff0703e97c7fe89c45337aa60",
   "schema": "apexyard.evidence.attestation/2",
-  "scope": "8b05d4e5a4b067062fa1bc16024ed15a595a52f9...HEAD",
-  "verdict": "COMMENT"
+  "scope": "39b60734234d9e862fc1bbfc1ea34c5fa18263ff...HEAD",
+  "verdict": "APPROVED"
 }

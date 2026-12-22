@@ -1,5 +1,5 @@
 {
-  "attestation_id": "sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d",
+  "attestation_id": "sha256:272eeb2bf03258ead8f0d409db8327622e40a8b4dcf90054d9502adce12a1893",
   "available": true,
   "by_directory": {
     "(root)": {
@@ -12,7 +12,7 @@
     },
     "e2e": {
       "files": 43,
-      "loc": 7440
+      "loc": 7462
     },
     "hooks": {
       "files": 2,
@@ -20,11 +20,11 @@
     },
     "services": {
       "files": 21,
-      "loc": 3523
+      "loc": 3548
     },
     "tests": {
-      "files": 60,
-      "loc": 12236
+      "files": 61,
+      "loc": 12273
     },
     "types": {
       "files": 1,
@@ -81,16 +81,16 @@
         "loc": 917
       },
       {
+        "file": "e2e/extension/upload.ext.spec.ts",
+        "loc": 861
+      },
+      {
         "file": "components/ZidTab.tsx",
         "loc": 845
       },
       {
         "file": "components/ProjectSummaryTab.tsx",
         "loc": 841
-      },
-      {
-        "file": "e2e/extension/upload.ext.spec.ts",
-        "loc": 839
       },
       {
         "file": "components/FileValidationTab.tsx",
@@ -108,6 +108,6 @@
     }
   ],
   "schema": "apexyard.evidence.architecture/1",
-  "source_files": 232,
-  "total_loc": 59795
+  "source_files": 233,
+  "total_loc": 59879
 }

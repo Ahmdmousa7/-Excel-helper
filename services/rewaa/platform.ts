@@ -4,8 +4,9 @@
  *
  * Login: the backdoor link's code is answered to Cognito (CUSTOM_AUTH,
  * JWT_MAGIC_LINK) → an IdToken sent as Bearer. The token lives in memory
- * only, for this run. The Cognito client id is a setting (see chromeBridge),
- * never in the code.
+ * only, for this run. The Cognito client id is never in the code: it is read
+ * at run time from the platform's public login page (see `publicClientId`)
+ * and kept as a setting (see chromeBridge).
  *
  * `fetchImpl` is injectable so tests run without a network.
  */
@@ -21,6 +22,29 @@ export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsh
 type Fetch = typeof fetch;
 /** The global fetch, called unbound (a fetch stored on an object and called as a method throws "Illegal invocation"). */
 const globalFetch: Fetch = (input, init) => fetch(input, init);
+
+/**
+ * The platform's Cognito client id, read from its public login page: the app's
+ * `main.<hash>.js` holds `userPoolId:"ap-south-1_…",clientId:"…"`. No login,
+ * nothing sent. Empty when the page or the pattern is not found.
+ */
+export async function publicClientId(fetchImpl: Fetch = globalFetch): Promise<string> {
+  try {
+    // Each request gives up after 10 s, so a slow page never holds up connecting.
+    const opts = (): RequestInit => ({ credentials: 'omit', signal: AbortSignal.timeout(10_000) });
+    const page = await fetchImpl(`${PLATFORM}/`, opts());
+    if (!page.ok) return '';
+    const main = (await page.text()).match(/src="\/?(main[.-][\w-]+\.js)"/)?.[1];
+    if (!main) return '';
+    const js = await fetchImpl(`${PLATFORM}/${main}`, opts());
+    if (!js.ok) return '';
+    const ids = new Set([...(await js.text()).matchAll(/userPoolId:"ap-south-1_[A-Za-z0-9]+",clientId:"([a-z0-9]{20,32})"/g)].map((m) => m[1]));
+    // More than one pool in the bundle: not sure which — leave it to the other ways.
+    return ids.size === 1 ? [...ids][0] : '';
+  } catch {
+    return '';
+  }
+}
 
 export interface Variant {
   id: number | string;
