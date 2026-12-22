@@ -1,34 +1,22 @@
 {
-  "attestation_id": "sha256:272eeb2bf03258ead8f0d409db8327622e40a8b4dcf90054d9502adce12a1893",
+  "attestation_id": "sha256:70dc5cffaaf20ded3276ec1bc1ee3701696ae8a4ec937da82eef2bea046a1955",
   "files": [
     {
-      "oid": "c61b4730191ff128cf4f7a81bbb8c1031c72f526",
-      "path": "e2e/extension/upload.ext.spec.ts"
-    },
-    {
-      "oid": "7dd79d52772e9a2e38a8f7bda513aaec7e2a3524",
-      "path": "services/rewaa/connect.ts"
-    },
-    {
-      "oid": "18c7f2b90c8958476d9e974df7eb7abe40f39ecb",
-      "path": "services/rewaa/platform.ts"
-    },
-    {
-      "oid": "9e76e0de8e3edd888b8d94be8bd09a03d78fd29e",
-      "path": "tests/unit/core/public-client-id.test.ts"
+      "oid": "27c28e59f8e45e4df7343fd93788d1d2644c8173",
+      "path": "extension/manifest.json"
     }
   ],
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 2,
+    "low": 0,
     "medium": 0
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "08e6a3ea4cb11aeff0703e97c7fe89c45337aa60",
+  "reviewed_at_commit": "3f5c307d673c2d5beff3ee6795b919698d48b407",
   "schema": "apexyard.evidence.attestation/2",
-  "scope": "39b60734234d9e862fc1bbfc1ea34c5fa18263ff...HEAD",
+  "scope": "976288c794e21b2ea6a8b0b86d66758956c8322b...HEAD",
   "verdict": "APPROVED"
 }
