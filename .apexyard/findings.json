@@ -1,78 +1,51 @@
 {
-  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
+  "attestation_id": "sha256:882c092e23d0edfa931e6a376f8f40450b37fd2b25738d9a35bd2a3d7857bb0b",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 2,
-    "low": 3,
+    "info": 0,
+    "low": 2,
     "medium": 2
   },
   "findings": [
     {
-      "category": "accessibility",
-      "detail": "On the failing submit, `input.current?.focus()` runs synchronously before React re-renders, so focus lands on the PIN input; the very next render sets `disabled={!!wait}` on it, and the browser blurs a disabled element, leaving `document.activeElement === document.body`. The Tab guard in the keydown effect only calls `preventDefault()` when `document.activeElement` is the first or last item in the form, so from `body` it does nothing and Tab moves into the page behind the dialog. A keyboard or screen-reader user who hits the 5-try lockout is dropped out of an `aria-modal=\"true\"` dialog they cannot see a way back into, and the sidebar behind it is still reachable. Escalates to high if the lockout were reachable without five deliberate wrong entries.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 75,
+      "category": "correctness",
+      "detail": "The new guard reads `if (f === 'tax' && p.filled >= 3 && p.taxMark < 0.3) return [base * 0.5, null]`. The comment scopes it to \"holds amounts, not tax marks\", but the condition never checks that the values *are* amounts — it demotes any tax candidate whose values `readTaxMark` doesn't recognise. `readTaxMark` only accepts S / VATEX-SA-OOS / 15 / 15% / 0.15 / 0 / booleans / خاضع / معفى. A column headed exactly `الضريبة` (header score 1.0) holding `5%`, `14%`, or English words like `Taxable` / `Non-taxable` scores 1.0 × 0.5 = 0.5, which is below the 0.6 threshold documented at `ColumnMapping.confidence` — so the column is left unmapped entirely rather than surfaced in the review band. `taxMarks()` then sees no tax column and every product silently falls through to the account-wide VAT decision, dropping the client's per-product exemptions with no warning in phase 2. The earlier `p.taxCode >= 0.7` escape only saves columns that are ≥70% bare S/Z/E codes. Narrow in Saudi (15% is the rate), which is why this is medium and not high.",
+      "file": "utils/core/mapping.ts",
+      "line": 274,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "Focus escapes the modal after the fifth wrong PIN"
+      "summary": "Tax demotion fires on any unrecognised tax vocabulary, not just amount columns"
     },
     {
-      "category": "accessibility",
-      "detail": "The error container is permanently `role=\"alert\"` (an assertive live region) and, during a lockout, its text is `t.wait(Math.ceil(wait / 1000))` — which changes every second because the interval effect calls `setNow(Date.now())` at 1 Hz. An assertive region interrupts the screen reader on every change, so the user is cut off ~60 times in a row and cannot hear anything else, including the Cancel button they would use to leave. This is the same path as the finding above, so the two compound.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 102,
+      "category": "correctness",
+      "detail": "`BLOCKS_WHEN_REJECTED` at line 305 is derived as `NEEDS_DECISION` minus `boolean-x`, so adding `'ingredient-near-match'` to `NEEDS_DECISION` also enrols it in the blocking set. `rejectedBlocking()` then adds 1 to `readiness().block`, `ready` becomes false, and `checkOutputs(..., { phase3Blocking })` in OutputStep.tsx:231 gates phase 4/5. But the rule's own doc comment at line 104 says the opposite: \"Other unknown codes stay as they are (phase 4 lists them: the material may already be in the account)\" — an unmatched ingredient code is an explicitly supported, non-blocking state. The documented contract for `BLOCKS_WHEN_REJECTED` is \"undoing one brings the problem back ... the platform rejects them\", which does not hold here. Concrete failure: the user sees `RM-.12 → RM-12`, knows RM-.12 is a different material already in the account, rejects it — and the file is now permanently un-ready with no message explaining why. The only escape is to accept a match they believe is wrong, or to discover that hand-editing the cell to a non-near-matching value clears the finding.",
+      "file": "utils/core/review.ts",
+      "line": 198,
       "severity": "medium",
       "suggested_fix": null,
-      "summary": "role=\"alert\" countdown re-announces once per second for 60s"
+      "summary": "Rejecting ingredient-near-match blocks the upload, contradicting the rule's own doc"
     },
     {
-      "category": "accessibility",
-      "detail": "The real `<input>` is `absolute inset-0 opacity-0` and the six boxes are `aria-hidden` decoration whose border only turns indigo for positions already filled (`i < pin.length`). With an empty PIN, a sighted keyboard user who Tabs back to the field gets no indication at all that it is focused — the same outcome the handbook's `outline: none` rule guards against. Impact is limited because the dialog auto-focuses the input on mount, so the common path is unaffected.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 93,
+      "category": "correctness",
+      "detail": "The `product` memo twelve lines above deliberately runs `productRows(current.rows, current.sourceRows, fields)` to drop a template's pre-filled instruction rows before anything downstream sees them. The new `siblings` memo skips that step and maps every raw row of each included sibling sheet. Any placeholder value sitting in the sibling's SKU column therefore lands in `known` (output.ts:280) and in the near-match `loose` index (review.ts:121), where it can suppress a genuine \"missing ingredient\" warning in phase 4 or, worse, supply the single near-match that rewrites a real ingredient code. Low because Rewaa's own template rows are typically blank in the SKU column and `cellOf`/`cellText` already drop empties — but the asymmetry with `product` is unintended and will bite on a client file that ships an example row.",
+      "file": "components/AutoImportTab.tsx",
+      "line": 288,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "Transparent PIN input has no visible focus indicator"
+      "summary": "`siblings` reads raw `s.rows` instead of filtering with `productRows`"
     },
     {
       "category": "react",
-      "detail": "`submit` awaits `checkPin(pin)` (210,000 PBKDF2 iterations — tens of milliseconds) and then calls `setBusy(false)` / `onUnlocked()` with no cancellation guard. If the user presses Escape or clicks the backdrop during that window with a correct PIN, `onCancel()` sets `betaPending` to null and unmounts the dialog, but the pending promise still runs `rememberUnlock(remember); onUnlocked();`. `onUnlocked` was created in a render where `betaPending` was the tool id, so `setActiveTab(betaPending)` navigates to the beta tool the user just cancelled out of — and persists the unlock. Narrow window, but the handbook's rule 3 (no state updates after unmount) covers exactly this shape.",
-      "file": "components/BetaLockDialog.tsx",
-      "line": 70,
+      "detail": "`p.siblings` is read at lines 217 and 225 inside the `built` memo, but the dep array at line 251 does not list it, so the memo can serve a result computed from a stale sibling set — and `missingIngredients` is exactly what those siblings feed. Today this is masked rather than fixed: `siblings` only changes when `sheets` or `activeSheet` changes, `activeSheet` forces a remount through `key={activeSheet}` (AutoImportTab.tsx:537), and `setSheets` is only reachable from phase 2, where OutputStep is unmounted. So I could not construct a reproduction on the current tree — this is a latent trap for the next person who adds a sheet-level control to phase 4, not a live bug. Note `p.sourceRows` (used at line 249) is missing from the same array, so this matches an existing gap in the file rather than introducing a new pattern.",
+      "file": "components/OutputStep.tsx",
+      "line": 251,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "submit() resolves after unmount and can open the tab the user cancelled"
-    },
-    {
-      "category": "testing",
-      "detail": "The test is titled \"a wrong PIN, Escape and Cancel keep them closed\" but the body only presses Escape (line 37) — the Cancel button is never clicked. Cancel is a distinct code path (`onClick={onCancel}` on a `type=\"button\"` inside a `<form>`; a regression that changed it to `type=\"submit\"` would submit the form instead of closing and this suite would stay green). A test name that overstates coverage is the kind of thing a future reader trusts without rechecking.",
-      "file": "e2e/beta-lock.spec.ts",
-      "line": 16,
-      "severity": "low",
-      "suggested_fix": null,
-      "summary": "Test name claims Cancel is covered; only Escape is exercised"
-    },
-    {
-      "category": "architecture",
-      "detail": "The PR picks a PIN scheme (PBKDF2-SHA256 / 210k / 32 bytes), a build-time hash-injection mechanism (scripts/set-beta-pin.mjs writing a tracked source file), and a persistence model (hash-as-token in localStorage vs sessionStorage). The repo already records decisions under docs/decisions/AgDR-NNNN-*.md. I am not requesting changes: it adds no dependency, introduces no new top-level directory or framework, is reversible inside this PR, and protects nothing privileged — so it sits under the material threshold and the checklist says not to flag it. Noting it only because the choices are the kind a future reader will want the reasoning for, and commit 780a6ff already contains most of that prose.",
-      "file": "utils/core/betaLock.ts",
-      "line": 1,
-      "severity": "info",
-      "suggested_fix": null,
-      "summary": "No AgDR recorded for the gate design; below the material threshold"
-    },
-    {
-      "category": "security",
-      "detail": "Recording the verification rather than asking for a change. The salt, iteration count and hash all ship in the bundle and the unlock marker stored in localStorage is that same public hash, so the gate is bypassable by anyone with devtools, and a 6-digit keyspace against 210k-iteration PBKDF2 is recoverable offline on commodity GPU hardware. The security-baseline handbook's rule 3 (authorization is server-side) is not violated here: the file header states the limitation explicitly, nothing behind the lock holds credentials, and the one privileged path behind tool 40 (product upload via services/rewaa/platform.ts) is still gated by the user's own authenticated Rewaa session on the server — the PIN is not what authorizes it. No finding requested.",
-      "file": "utils/core/betaLock.ts",
-      "line": 2,
-      "severity": "info",
-      "suggested_fix": null,
-      "summary": "Client-side PIN is bypassable and offline-brute-forceable — correctly scoped"
+      "summary": "`built` useMemo reads `p.siblings` but omits it from the dependency array"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 7
+  "total": 4
 }

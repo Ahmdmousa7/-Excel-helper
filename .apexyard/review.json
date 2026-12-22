@@ -1,18 +1,18 @@
 {
-  "attestation_id": "sha256:71827a894cf6bc30b236ff753d0d86e1e5d617374849350eeec183fcd5bf0922",
+  "attestation_id": "sha256:882c092e23d0edfa931e6a376f8f40450b37fd2b25738d9a35bd2a3d7857bb0b",
   "available": true,
-  "files_reviewed": 13,
+  "files_reviewed": 8,
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
-    "info": 2,
-    "low": 3,
+    "info": 0,
+    "low": 2,
     "medium": 2
   },
-  "findings_total": 7,
+  "findings_total": 4,
   "gate": "high",
   "model": "claude-opus-5",
   "schema": "apexyard.evidence.review/1",
-  "summary": "Adds a 6-digit PIN 'beta lock' in front of three Rewaa Helper tools (Auto Import 40, What the tool learned 41, Behavior monitor 42): a PBKDF2-SHA256 hash shipped in utils/core/betaLockConfig.ts, a set-beta-pin script that writes only the hash, a modal PIN dialog, sidebar lock affordances, a relock button, and unit + e2e coverage. The design is honest about being a curtain rather than access control, layering is clean (components → services → utils), and the gate is enforced at both navigation (openTab) and render (activeTabObj) so a locked tool cannot be reached by setting the tab directly. No blocking-handbook violations and no high/critical defects. The findings are two real keyboard/screen-reader defects in the PIN dialog's lockout path plus smaller nits.",
+  "summary": "This PR teaches the Auto Import flow about Rewaa's client composite template: the raw-materials \"إجمالي الشراء بدون الضريبة\" header now maps to cost instead of tax, a composite sheet's ingredients are checked against the other sheets of the same workbook (new `siblings`/`knownSkus` props threaded from AutoImportTab), and a new `ingredient-near-match` confirm rule proposes a product SKU for an ingredient code that differs only by a stray symbol. The core logic is sound — `validateRows` copies its rows so the in-place rewrite in `nearIngredients` is safe, the before/after reject path works, the ambiguity guard (`near?.size !== 1`) is correct, and the new unit tests cover the three behaviours accurately. Four non-blocking findings: the new tax-column demotion is broader than its stated intent, adding the rule to `NEEDS_DECISION` transitively makes rejecting it block the upload, and two smaller hygiene issues in the component wiring. No security, dependency, or accessibility issues; no AgDR needed (no new dependency, directory, or cross-cutting pattern — the near-match heuristic is reversible inside this PR).",
   "verdict": "comment"
 }
