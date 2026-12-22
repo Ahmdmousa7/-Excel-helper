@@ -1,5 +1,5 @@
 /**
- * OCR → Auto Import ("Send to Auto Import", prototype design/ocr-handoff-prototype.html).
+ * OCR → Auto Import ("Send to Auto Import", approved prototype kept outside the repo)..
  * The model is intercepted; every row is synthetic.
  *
  *   - the button stays locked while the review has open notes;

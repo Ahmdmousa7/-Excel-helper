@@ -33,6 +33,8 @@ const OcrTab = lazy(() => import('./components/OcrTab'));
 const GoogleSheetsTab = lazy(() => import('./components/GoogleSheetsTab'));
 const FileValidationTab = lazy(() => import('./components/FileValidationTab'));
 const AutoImportTab = lazy(() => import('./components/AutoImportTab'));
+/** The OCR tool's tab id: the Zoho bridge opens it, Auto Import goes back to it, and it has its own render slot. */
+const OCR_TAB = 12;
 const BetaLockDialog = lazy(() => import('./components/BetaLockDialog'));
 const LearningTab = lazy(() => import('./components/LearningTab'));
 const BehaviorTab = lazy(() => import('./components/BehaviorTab'));
@@ -138,7 +140,7 @@ const TabLoadingFallback: React.FC = () => (
 
 const App: React.FC = () => {
   // Default to Home (-1); opened by the Account Setup userscript (#zoho-bridge) → straight to OCR (12)
-  const [activeTab, setActiveTab] = useState<number>(() => (isBridgeMode() ? 12 : -1));
+  const [activeTab, setActiveTab] = useState<number>(() => (isBridgeMode() ? OCR_TAB : -1));
   // Beta lock on the Rewaa Helper tools (utils/core/betaLock.ts): a tool behind
   // it opens only after the PIN; until then the PIN window asks for it.
   const [betaUnlocked, setBetaUnlocked] = useState(isBetaUnlocked);
@@ -148,7 +150,6 @@ const App: React.FC = () => {
     else setActiveTab(id);
   }, [betaUnlocked]);
   const [fileData, setFileData] = useState<FileData | null>(null);
-  const OCR_TAB = 12;
   // The file OCR sent to Auto Import: the banner shows only while that same file is loaded.
   const [ocrOrigin, setOcrOrigin] = useState<{ data: FileData; products: number } | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -416,7 +417,7 @@ const App: React.FC = () => {
     { id: -1, title: t.tabs.home, icon: <Home size={18} />, description: t.toolInfo.home.desc, instructions: t.toolInfo.home.instr, component: <HomeTab onNavigate={openTab} recentFiles={recentFiles} onLoadGSheet={handleGSheetLoad} fileData={fileData} /> },
     { id: 40, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset}
       origin={ocrOrigin && ocrOrigin.data === fileData ? { kind: 'ocr', products: ocrOrigin.products } : undefined}
-      onBackToOcr={() => openTab(12)} /> },
+      onBackToOcr={() => openTab(OCR_TAB)} /> },
     { id: 41, title: language === 'ar' ? 'ما تعلّمته الأداة' : 'What the tool learned', icon: <Brain size={18} />, description: language === 'ar' ? 'قواعد الرفض اللي تعلّمتها الأداة، أسماء الأعمدة، ونسبة الرفض — مع تصدير واستيراد.' : 'The rejection rules the tool learned, column names and the rejection rate — with export and import.', instructions: language === 'ar' ? 'شغّل أو أوقف القواعد، علّم الأداة الرسائل الجديدة، وشارك القواعد بملف.' : 'Turn rules on or off, teach the new messages, share the rules as a file.', component: <LearningTab language={language} addLog={addLog} /> },
     { id: 42, title: language === 'ar' ? 'مراقبة سلوك الأداة' : 'Behavior monitor', icon: <Activity size={18} />, description: language === 'ar' ? 'كيف تصرّفت الأداة في كل ملف: وين وقفت، القواعد وقراراتك، والأخطاء — أرقام بس، بدون بيانات عملاء.' : 'How the tool behaved on each file: where it stopped, the rules and your decisions, errors — numbers only, no client data.', instructions: language === 'ar' ? 'تتسجّل تلقائياً من الاستيراد التلقائي. صدّر السجل وأرسله للتحليل.' : 'Recorded automatically from Auto Import. Export the log and send it for analysis.', component: <BehaviorTab language={language} addLog={addLog} /> },
     { id: 23, title: t.tabs.smartLookup, icon: <Search size={18} />, description: t.toolInfo.smartLookup.desc, instructions: t.toolInfo.smartLookup.instr, component: <SmartLookupTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
@@ -428,7 +429,7 @@ const App: React.FC = () => {
     { id: 5, title: t.tabs.salla, icon: <ShoppingCart size={18} />, description: t.toolInfo.salla.desc, instructions: t.toolInfo.salla.instr, component: <SallaTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 13, title: t.tabs.zid, icon: <Store size={18} />, description: t.toolInfo.zid.desc, instructions: t.toolInfo.zid.instr, component: <ZidTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 4, title: t.tabs.composite, icon: <FileSpreadsheet size={18} />, description: t.toolInfo.composite.desc, instructions: t.toolInfo.composite.instr, component: <CompositeTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
-    { id: 12, title: t.tabs.ocr, icon: <ScanText size={18} />, description: t.toolInfo.ocr.desc, instructions: t.toolInfo.ocr.instr, component: <OcrTab addLog={addLog} onReset={handleReset} hasKey={keyCount > 0} onAddKey={() => setShowKeyModal(true)}
+    { id: OCR_TAB, title: t.tabs.ocr, icon: <ScanText size={18} />, description: t.toolInfo.ocr.desc, instructions: t.toolInfo.ocr.instr, component: <OcrTab addLog={addLog} onReset={handleReset} hasKey={keyCount > 0} onAddKey={() => setShowKeyModal(true)}
       onSendToImport={(d, products) => { setFileData(d); setOcrOrigin({ data: d, products }); openTab(40); }} /> },
     { id: 3, title: t.tabs.scraper, icon: <Globe size={18} />, description: t.toolInfo.scraper.desc, instructions: t.toolInfo.scraper.instr, component: <WebScraperTab addLog={addLog} onReset={handleReset} /> },
     { id: 7, title: t.tabs.pdfTools, icon: <Scissors size={18} />, description: t.toolInfo.pdfTools.desc, instructions: t.toolInfo.pdfTools.instr, component: <PdfToolsTab addLog={addLog} onReset={handleReset} /> },
@@ -450,7 +451,7 @@ const App: React.FC = () => {
     { title: 'Rewaa Helper', items: [40, 41, 42] },
     { title: 'New Solid Data Tools', items: [30, 31, 32, 33, 34] },
     { title: t.menu.excelTools, items: [23, 16, 0, 22, 2, 14, 5, 13, 4] },
-    { title: t.menu.aiTools, items: [12, 3] }, 
+    { title: t.menu.aiTools, items: [OCR_TAB, 3] }, 
     { title: t.menu.mediaTools, items: [7, 8, 6, 9] },
     { title: t.menu.utils, items: [26, 10, 19] }
   ];

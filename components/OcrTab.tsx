@@ -39,7 +39,7 @@ interface Props {
   onReset: () => void;
   language?: Language;
   /**
-   * "Send to Auto Import" (prototype design/ocr-handoff-prototype.html): the
+   * "Send to Auto Import" (prototype approved 2026-12-22, kept outside the repo in ../design/ocr-handoff-prototype.html): the
    * Rewaa sheets of this run, read back as a loaded file, and its product count.
    */
   onSendToImport?: (data: FileData, products: number) => void;
@@ -172,6 +172,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
   const [rewaaRun, setRewaaRun] = useState<RewaaRun | null>(null);
   const [zipBusy, setZipBusy] = useState(false);
   const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
   const [zipError, setZipError] = useState<string | null>(null);
 
   // Zoho bridge: the Account Setup userscript sends a task's files here and takes the Rewaa workbook back.
@@ -822,6 +823,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
       if (!onSendToImport || !rewaaRun || masterData.length === 0 || handoffBusy) return;
       if (!reviewReady || review.open > 0) return;
       setHandoffBusy(true);
+      setHandoffError(null);
       try {
           const exported = buildRewaaExport(masterData, rewaaRun.sources, rewaaRun.completedAt);
           const wb = sheetsToWorkbook(XLSX, handoffSheets(exported));
@@ -830,7 +832,9 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
           addLog(`Sent ${name} (${masterData.length} rows) to Auto Import.`, 'success');
           onSendToImport(data, masterData.length);
       } catch (e: unknown) {
-          addLog(`Could not send to Auto Import: ${e instanceof Error ? e.message : String(e)}`, 'error');
+          const msg = e instanceof Error ? e.message : String(e);
+          setHandoffError(msg); // shown on the card: the logs footer is closed by default
+          addLog(`Could not send to Auto Import: ${msg}`, 'error');
       } finally {
           setHandoffBusy(false);
       }
@@ -1113,7 +1117,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
                   {rewaaRun.outcome !== 'build-failed' && (
                       <div className="mt-3 flex flex-wrap gap-2">
                           {onSendToImport && (
-                              <button onClick={() => void sendToImport()} disabled={!canHandoff || handoffBusy} data-testid="ocr-send-to-import"
+                              <button onClick={() => void sendToImport()} disabled={!canHandoff || handoffBusy} data-testid="ocr-send-to-import" aria-describedby="ocr-send-hint"
                                 className={`${canHandoff ? 'bg-indigo-600 hover:bg-indigo-700 shadow-sm' : 'bg-slate-300 text-slate-600 cursor-not-allowed'} ${canHandoff ? 'text-white' : ''} px-5 py-2 rounded text-sm font-bold flex items-center gap-2 disabled:opacity-80`}>
                                   <ArrowRight size={16} className="rtl:rotate-180"/> {t.ocr.rewaa.sendToImport}
                               </button>
@@ -1134,10 +1138,11 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
                       </div>
                   )}
                   {onSendToImport && rewaaRun.outcome !== 'build-failed' && (
-                      <p className="mt-2 text-xs text-slate-600" data-testid="ocr-send-hint">
+                      <p id="ocr-send-hint" role="status" aria-live="polite" className="mt-2 text-xs text-slate-600" data-testid="ocr-send-hint">
                           {canHandoff ? t.ocr.rewaa.sendToImportHint : `🔒 ${t.ocr.rewaa.sendToImportLocked.replace('{n}', String(review.open))}`}
                       </p>
                   )}
+                  {handoffError && <p role="alert" className="mt-2 text-sm text-red-700" data-testid="ocr-send-error">{t.ocr.rewaa.sendToImportFailed.replace('{msg}', handoffError)}</p>}
                   {zipError && <p className="mt-2 text-sm text-red-700">{t.ocr.rewaa.zipFailed.replace('{msg}', zipError)}</p>}
                   {bridgeSent && <p role="status" className="mt-2 text-sm text-emerald-700">✓ {t.ocr.rewaa.sentToZoho.replace('{file}', bridgeSent)}</p>}
               </div>
