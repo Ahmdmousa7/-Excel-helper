@@ -16,6 +16,7 @@
  * the rows sit in different categories (`لاتيه حار` under hot drinks,
  * `لاتيه بارد` under cold ones). The user decides those.
  */
+import { NAMELESS } from './validate';
 import { variableSafeName } from './text';
 
 export type GroupKind = 'simple' | 'packs' | 'variable' | 'composite';
@@ -33,6 +34,10 @@ export interface ProductGroup {
   why: string;
   /** Set when the tool is not sure; `choices[0]` is the default it applied. */
   uncertain?: { reason: string; choices: GroupKind[] };
+  /** A simple product split out of a variable group: that group's index in the classification. */
+  from?: number;
+  /** The name to write when the row's own name is blank or shared by the group's other rows. */
+  rename?: string;
 }
 
 export interface Classification {
@@ -200,23 +205,45 @@ export function classifyProducts(rows: readonly (readonly unknown[])[], fields: 
 }
 
 /**
- * Apply the user's answer to an uncertain group: keep it as it is, or split a
- * variable group into one simple product per row. Returns the new groups and
- * recomputed counts; groups that were not asked about are untouched.
+ * One simple product per row of a variable group. A row keeps its own name; when that
+ * name is the same as another row's (option columns) it is named `<product> - <option
+ * values>` so every simple product has its own name. A row with no name of its own
+ * (Salla option rows) is left to phase 3, which names it "منتج بدون اسم – SKU", so the
+ * nameless-products report matches the file.
  */
-export function applyDecisions(c: Classification, decisions: ReadonlyMap<number, GroupKind>, nameOfRow: (r: number) => string): Classification {
+function splitToSimple(g: ProductGroup, i: number, nameOfRow: (r: number) => string, why: string): ProductGroup[] {
+  const own = g.rows.map((r) => nameOfRow(r).trim());
+  const times = new Map<string, number>();
+  for (const o of own) times.set(norm(o), (times.get(norm(o)) ?? 0) + 1);
+  return g.rows.map((r, k) => {
+    if (!own[k]) return { kind: 'simple', name: NAMELESS, rows: [r], why, from: i };
+    const values = (g.values?.[k] ?? []).filter(Boolean).join(' / ');
+    const rename = times.get(norm(own[k]))! > 1 && values && g.name.trim() ? `${g.name.trim()} - ${values}` : '';
+    return { kind: 'simple', name: rename || own[k], rows: [r], why, from: i, ...(rename ? { rename } : {}) };
+  });
+}
+
+/**
+ * Apply the user's answers: an uncertain group's choice, a variable group the user
+ * wants as simple products (any variable group, sure or not), and `allSimple`, which
+ * splits every variable product into simple ones (packs and composites stay).
+ * Returns the new groups and recomputed counts; other groups are untouched.
+ */
+export function applyDecisions(c: Classification, decisions: ReadonlyMap<number, GroupKind>, nameOfRow: (r: number) => string, opts: { allSimple?: boolean } = {}): Classification {
   const groups: ProductGroup[] = [];
   c.groups.forEach((g, i) => {
     const choice = decisions.get(i);
+    const kind = g.uncertain || g.kind === 'variable' ? choice ?? g.kind : g.kind;
+    if (g.kind === 'variable' && (kind === 'simple' || (opts.allSimple && kind === 'variable'))) {
+      groups.push(...splitToSimple(g, i, nameOfRow, kind === 'simple' ? 'قرارك: منتجات بسيطة' : 'كل المنتجات بسيطة'));
+      return;
+    }
     if (!g.uncertain || !choice || choice === g.kind) {
       groups.push(choice && g.uncertain ? { ...g, uncertain: undefined } : g);
       return;
     }
-    if (choice === 'simple') {
-      for (const r of g.rows) groups.push({ kind: 'simple', name: nameOfRow(r), rows: [r], why: 'قرارك: منتجات بسيطة' });
-    } else {
-      groups.push({ ...g, kind: choice, uncertain: undefined, why: 'قرارك' });
-    }
+    // A variable group answered "simple" was split above; any other answer changes the kind.
+    groups.push({ ...g, kind: choice, uncertain: undefined, why: 'قرارك' });
   });
   const counts = { simple: 0, packs: 0, variable: 0, variants: 0, composite: 0, uncertain: 0 };
   for (const g of groups) {

@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58` |
-| Reviewed scope | `3982dc615f220060bc64c0be198b62ff1c0e866e...HEAD` |
-| Reviewed at commit | `825c1620c001` |
+| Attestation id | `sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d` |
+| Reviewed scope | `8b05d4e5a4b067062fa1bc16024ed15a595a52f9...HEAD` |
+| Reviewed at commit | `a1a1a88f6ede` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **COMMENT** |
-| Files reviewed | 13 |
+| Files reviewed | 5 |
 
 ## What this is, and what it is not
 
@@ -29,11 +29,11 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 |---|---:|
 | critical | 0 |
 | high | 0 |
-| medium | 1 |
-| low | 4 |
+| medium | 2 |
+| low | 0 |
 | info | 0 |
 
-Adds Auto Import phase 1 (read the merchant's Rewaa account first) and full multi-branch support: a new `utils/core/branches.ts` that assigns each sheet column to a branch, per-branch `<code> Quantity` / `<code> Retail Price` template columns in `buildOutputs`, and an import request whose `locationArray` / `allSelect` / `allSamePrice` follow the branch setup. Reviewed at head `825c162`. The single-branch and website paths are provably unchanged (`branchCols()` returns `undefined`, `perBranch` is false, `locations` is undefined → the old request body), `fieldColumn` was correctly extended so phase 7 still finds the main branch's price/quantity columns, and the unit + e2e coverage for the new behaviour is good. No blocking-handbook violations and nothing high or critical; findings below are one medium papercut and four low-severity cleanups.
+Adds an "upload every product as a simple product" option to Auto Import phase 2: a file-wide switch plus a per-group Variable/Simple toggle, backed by a new `splitToSimple` path in `applyDecisions` and a rename hook in `buildOutputs`. The feature is well-scoped, the new unit tests cover the option-column and blank-name cases, and no blocking handbook rule is violated. Two medium correctness gaps: Salla parent/option groups lose the parent name when split, and an automatic phase-3 name repair silently overrides the generated split name.
 
 ## Quality gates
 
@@ -41,7 +41,7 @@ Adds Auto Import phase 1 (read the merchant's Rewaa account first) and full mult
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
 | ESLint | pass | 0 error(s), 568 warning(s) |
-| Vitest | pass | 1512/1512 passed, lines 99.16% |
+| Vitest | pass | 1518/1518 passed, lines 99.18% |
 | Playwright | pass | 219/220 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
@@ -52,7 +52,7 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 232 source files, 59595 lines
+- 232 source files, 59795 lines
 - Layering violations: **0**
 - Files over 800 lines: **13**
 - Probable duplicate implementations: **1**
@@ -66,9 +66,9 @@ reports zero failures for a tool that never executed.
 | `components/OcrTab.tsx` | 1311 |
 | `services/geminiService.ts` | 1031 |
 | `utils/translations.ts` | 1018 |
+| `components/AutoImportTab.tsx` | 1016 |
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
-| `components/AutoImportTab.tsx` | 945 |
 | `components/UploadStep.tsx` | 917 |
 | `components/ZidTab.tsx` | 845 |
 

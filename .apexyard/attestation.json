@@ -1,56 +1,24 @@
 {
-  "attestation_id": "sha256:bdd5f59590b5c770defce9fd9162caabe5705194fc27ea6699dc31db02823c58",
+  "attestation_id": "sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d",
   "files": [
     {
-      "oid": "c59486fa6fc4a312f99170a6e9f0ea64ef2ff3be",
-      "path": "components/AccountStep.tsx"
-    },
-    {
-      "oid": "4f5a42d506bbb92ce724918b29e6158574bbfa47",
+      "oid": "573caf03e88ee1c38bc3da2d5e7e4412a9696da3",
       "path": "components/AutoImportTab.tsx"
     },
     {
-      "oid": "6bb62086a06f2eaf9dabbfc1cc535beead889f5f",
-      "path": "components/OutputStep.tsx"
+      "oid": "37fc5b5db7e12668068dce6bb03d34626fac3036",
+      "path": "e2e/auto-import.spec.ts"
     },
     {
-      "oid": "808377f97495124c2bcfd24b61c0d1e6a597e160",
-      "path": "components/UploadStep.tsx"
+      "oid": "0199e5e4fc6cba60228a7e520a3732f42a3b90d0",
+      "path": "tests/unit/core/ui-helpers.test.ts"
     },
     {
-      "oid": "72f6d0aa941f65e32ba178fdd178775e942571b6",
-      "path": "e2e/extension/upload.ext.spec.ts"
+      "oid": "11ee19447534aab56536f555e9963bd1040bad3c",
+      "path": "utils/core/classify.ts"
     },
     {
-      "oid": "f82f0e045507cb00d262ec4292f96dd9ea185bd1",
-      "path": "services/rewaa/connect.ts"
-    },
-    {
-      "oid": "f69a0c1f2e700ee41e702c260f260e5114ee6540",
-      "path": "services/rewaa/platform.ts"
-    },
-    {
-      "oid": "450beeb8426ea7d17a5874b827fa1abd3879fe7c",
-      "path": "services/rewaa/runUpload.ts"
-    },
-    {
-      "oid": "679d07dbc616a5243cd8a3449d140c5c5bd213ee",
-      "path": "tests/unit/core/branches.test.ts"
-    },
-    {
-      "oid": "09dd2338a3d771865def77e91e56d04dbc53a878",
-      "path": "tests/unit/rewaa/platform-run.test.ts"
-    },
-    {
-      "oid": "c1ff3b5873e196051f642a3793b4c033b67de08f",
-      "path": "utils/core/branches.ts"
-    },
-    {
-      "oid": "a2f7d42c43b1f40a2d3c3d34a0e13577a774cf02",
-      "path": "utils/core/mapping.ts"
-    },
-    {
-      "oid": "4622c2028883556cb165640c72657e98e6947dde",
+      "oid": "aefc01b9384691de3bf71bbd07e7f368a04372b8",
       "path": "utils/core/output.ts"
     }
   ],
@@ -58,13 +26,13 @@
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 4,
-    "medium": 1
+    "low": 0,
+    "medium": 2
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "825c1620c0012113450209113bdc67db796d433d",
+  "reviewed_at_commit": "a1a1a88f6ede34a2b459d1170c92086cc34e9204",
   "schema": "apexyard.evidence.attestation/2",
-  "scope": "3982dc615f220060bc64c0be198b62ff1c0e866e...HEAD",
+  "scope": "8b05d4e5a4b067062fa1bc16024ed15a595a52f9...HEAD",
   "verdict": "COMMENT"
 }

@@ -69,4 +69,25 @@ test('Auto Import: detects sheets, maps columns, groups products', async ({ app,
   // Answer: the lattes are two simple products.
   await page.getByTestId('uncertain-group').locator('select').selectOption('simple');
   await expect(page.getByTestId('variable-group')).toHaveCount(1);
+
+  // A group the tool is sure about can be made simple too, and back.
+  const burger = page.getByTestId('variable-group').first();
+  await burger.getByRole('button', { name: 'Simple' }).click();
+  await expect(burger).toContainText('2 simple products — your choice');
+  await expect(burger).toContainText('برجر لحم - صغير');
+  await expect(counts).toContainText('5');
+  await burger.getByRole('button', { name: 'Variable' }).click();
+  await expect(burger).not.toContainText('your choice');
+
+  // "Upload every product as simple": no variable products are left.
+  const all = page.getByTestId('all-simple');
+  await expect(all).toHaveAttribute('aria-checked', 'false');
+  await all.click();
+  await expect(all).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('variable-group')).toHaveCount(0);
+  await expect(page.getByTestId('uncertain-group')).toHaveCount(0);
+  await expect(page.getByTestId('made-simple-group')).toHaveCount(2);
+  await expect(page.getByTestId('all-simple-note')).toContainText('2 variable groups');
+  await all.click();
+  await expect(page.getByTestId('variable-group')).toHaveCount(1);
 });
