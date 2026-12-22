@@ -189,7 +189,7 @@ const AccountStep: React.FC<Props> = (p) => {
           {needClientId && (
             <div className="mt-2 flex gap-2">
               <input aria-label={t.clientId} dir="ltr" className="border border-slate-200 rounded-md px-2 py-1 text-sm flex-1" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-              <button onClick={() => void setPlatformClientId(clientId).then(() => connect())} disabled={!clientId.trim()} className="bg-indigo-600 text-white text-sm px-3 rounded-md disabled:opacity-50">{t.save}</button>
+              <button onClick={() => void setPlatformClientId(clientId).then(() => connect()).catch((e: Error) => setErr(e.message))} disabled={!clientId.trim()} className="bg-indigo-600 text-white text-sm px-3 rounded-md disabled:opacity-50">{t.save}</button>
             </div>
           )}
           {!c && <div className="text-xs text-slate-500 mt-3">{t.noAccount}</div>}

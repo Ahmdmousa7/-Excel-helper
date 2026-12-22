@@ -52,6 +52,12 @@ describe('autoBranches and the checks', () => {
     expect(colBranch[5]).toBe(2);
   });
 
+  it('prices back to "same": the second price column is let go', () => {
+    const off = autoBranches(mapColumns(headers, rows), own, names).mapping;
+    expect(toFieldIndex(off).retail_price).toEqual([2, 5]);
+    expect(toFieldIndex(autoBranches(off, same, names).mapping).retail_price).toEqual([2]);
+  });
+
   it('same prices: a price column is not per branch', () => {
     const { mapping } = autoBranches(mapColumns(headers, rows), same, names);
     expect(toFieldIndex(mapping).retail_price).toEqual([2]);

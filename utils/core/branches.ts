@@ -88,8 +88,12 @@ function branchColumnField(header: unknown): 'qty' | 'retail_price' | null {
 export function autoBranches(mapping: readonly ColumnMapping[], setup: BranchSetup, names: readonly string[] = []): { mapping: ColumnMapping[]; colBranch: Record<number, number> } {
   const fields = branchFields(setup);
   const colBranch: Record<number, number> = {};
-  if (!fields.size) return { mapping: [...mapping], colBranch };
-  const out = mapping.map((m) => {
+  // A field that is no longer per branch (prices back to "same") keeps one column: the surest.
+  const keep = new Map<string, ColumnMapping>();
+  for (const m of mapping) if (m.field && !fields.has(m.field) && (!keep.has(m.field) || m.confidence > keep.get(m.field)!.confidence)) keep.set(m.field, m);
+  const single = mapping.map((m) => (m.field && !fields.has(m.field) && keep.get(m.field) !== m ? { ...m, field: null, confidence: 0, reasons: ['header-close' as const] } : m));
+  if (!fields.size) return { mapping: single, colBranch };
+  const out = single.map((m) => {
     const b = guessBranch(m.header, setup.codes, names);
     if (m.field && fields.has(m.field)) {
       if (b !== undefined) colBranch[m.index] = b;
