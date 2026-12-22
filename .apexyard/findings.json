@@ -1,31 +1,31 @@
 {
-  "attestation_id": "sha256:22edde85ccf19b6011afdc920e531d102c345080f63350e1334692e3e5129c1d",
+  "attestation_id": "sha256:272eeb2bf03258ead8f0d409db8327622e40a8b4dcf90054d9502adce12a1893",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 0,
-    "medium": 2
+    "low": 2,
+    "medium": 0
   },
   "findings": [
     {
-      "category": "correctness",
-      "detail": "`splitToSimple` disambiguates a row only from `g.values`, but a Salla-style group built in step 2 (classify.ts:99) is created with `options: []` / `values: []` and never has values pushed for its خيار rows — so `g.values[k]` is always `undefined` and the rename is never computed for that shape. The repo's own fixture for this shape (tests/unit/core/source-classify.test.ts:100) has option rows named `أسود` / `أبيض` under parent `تيشيرت`. Making that group simple produces two products literally named \"أسود\" and \"أبيض\" with no reference to تيشيرت — while the variable path for the same group writes `تيشيرت | أسود`, because output.ts#variantOptions (output.ts:359) already handles exactly this case (\"A Salla option row: the row's own name is the value\"). If two option rows repeat the parent's name instead, the same gap yields two simple products with identical names, which is precisely what the rename exists to prevent. The new test at tests/unit/core/ui-helpers.test.ts:93 covers only the blank-name Salla shape, so the named-option shape is untested. Raise to high if Salla exports are a primary input for this tool.",
-      "file": "utils/core/classify.ts",
-      "line": 218,
-      "severity": "medium",
+      "category": "performance",
+      "detail": "`publicClientId()` issues two sequential network requests, each with a 10 s `AbortSignal.timeout`. Because it is evaluated first in the `||` chain, a user on a captive-portal/proxied/offline network waits up to ~20 s on the 'login' step before the local `detectPlatformClientId()` (a `chrome.tabs.query` + `localStorage` read, effectively instant) is even attempted, and up to ~20 s before `NeedClientId` surfaces the 'paste the id' prompt. The ordering is right in the common case — the public page works without an open platform tab, the tab scan does not — so this is a latency-on-failure issue, not a correctness one. It would rise to medium if the connect flow had no visible progress state during that window; `go('login')` does render one.",
+      "file": "services/rewaa/connect.ts",
+      "line": 67,
+      "severity": "low",
       "suggested_fix": null,
-      "summary": "Splitting a Salla parent/option group drops the parent name"
+      "summary": "Public-page lookup runs before the fast local fallback, up to 20 s on a blocked network"
     },
     {
-      "category": "correctness",
-      "detail": "The comment says \"A name the user fixed in phase 3 wins\", but `markOf(r, 'name') === 'fix'` is not a user-edit signal. `cellMarks` (review.ts:369-378) sets `'fix'` for user edits AND for every accepted non-GENERATED finding, and `name-line-break` has severity `'auto'` with `decisionFor` defaulting to `'accept'` (review.ts:228). So a row whose name merely contained a line break is marked `'fix'` with no user involvement, and `take` then writes the repaired raw name instead of the generated `<product> - <option>`. Because `norm` collapses whitespace (classify.ts:57), `\"قميص\\nقطن\"` and `\"قميص قطن\"` are counted as the same shared name — when both such rows carry line breaks, both are auto-repaired, both take this branch, and the simple upload file ends up with two products named `قميص قطن`: the exact duplicate the rename was added to avoid. The `isNamelessName` guard only covers the `name-placeholder` repair, not `name-line-break` or `name-hyphen-variable`.",
-      "file": "utils/core/output.ts",
-      "line": 204,
-      "severity": "medium",
+      "category": "testing",
+      "detail": "The test asserts `account-ready` is visible and `account-error` is absent. Nothing asserts the id actually came from the public page — that is enforced only as a side effect of `expect(body.ClientId).toBe(w.publicClientId || 'e2e-client')` on line 144: a mismatch throws inside the Cognito route handler, so `json(route, …)` never runs, the request hangs, and the test fails as a 30 s `account-ready` timeout rather than a readable assertion failure. If that line is ever relaxed (or the handler gains a try/catch), the test would pass with the id coming from any source, which is exactly what it is meant to pin down. The diagnosis cost is also real: a genuine regression here reports as 'account-ready not visible after 30 s', not 'ClientId was e2e-client, expected e2eclientpublicpageid0000'.",
+      "file": "e2e/extension/upload.ext.spec.ts",
+      "line": 823,
+      "severity": "low",
       "suggested_fix": null,
-      "summary": "An automatic name repair, not just a user edit, overrides the split name"
+      "summary": "New e2e test proves auto-detection only indirectly, via a hang in the route handler"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
