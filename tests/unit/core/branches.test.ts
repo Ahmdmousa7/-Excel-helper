@@ -123,6 +123,18 @@ describe('buildOutputs — branches', () => {
     expect(file.headers[fieldColumn(file, 'qty')!]).toBe('MAIN Quantity');
   });
 
+  it('prices per branch with no main-branch price column: branches without one copy the first branch price, marked generated', () => {
+    const f2 = { ...f, retail_price: [6] };
+    const bc = branchCols(f2, { 6: 1, 4: 0, 5: 1 }, own)!;
+    const out = buildOutputs({ headers: h, fields: f2, rows, groups, simpleTemplate: 'full', branches: codes, samePrices: false, branchCols: bc });
+    const file = out.files[0];
+    expect(at(file, 'OLAYA Retail Price')).toBe(6);
+    expect(at(file, 'MAIN Retail Price')).toBe(6);
+    expect(at(file, 'JEDDAH Retail Price')).toBe(6);
+    const ci = file.headers.indexOf('MAIN Retail Price');
+    expect(file.marks?.[0]?.[ci]).toBe('gen');
+  });
+
   it('one branch: the file is as before', () => {
     const file = buildOutputs({ headers: h, fields: { ...f, qty: [4], retail_price: [2] }, rows, groups, simpleTemplate: 'full', branches: ['MAIN'] }).files[0];
     expect(file.headers).toContain('Retail Price');

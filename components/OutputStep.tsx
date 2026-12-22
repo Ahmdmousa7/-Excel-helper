@@ -391,7 +391,7 @@ const OutputStep: React.FC<Props> = (p) => {
                       <td className="p-2"><input type="checkbox" aria-label={b} checked={on || !!p.branchCols} disabled={main || !!p.branchCols}
                         onChange={(e) => setPickedBranches((prev) => (e.target.checked ? [...prev, b] : prev.filter((x) => x !== b)))} /></td>
                       <td className="p-2 font-semibold">{main ? <>{t.mainBranch} <Chip>{b}</Chip></> : b}</td>
-                      <td className="p-2 text-xs text-slate-600" dir="ltr" style={{ textAlign: p.lang === 'ar' ? 'right' : 'left' }}>{on ? `${b} Quantity` : '—'}</td>
+                      <td className="p-2 text-xs text-slate-600" dir="ltr" style={{ textAlign: p.lang === 'ar' ? 'right' : 'left' }}>{on || p.branchCols ? `${b} Quantity` : '—'}</td>
                     </tr>
                   );
                 })}

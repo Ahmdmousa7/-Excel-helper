@@ -414,12 +414,13 @@ function branchCell(c: BranchColumn, take: (r: number, f: string) => [Cell, Cell
     const own = bc.qty[c.branch];
     return own === undefined ? () => [null, undefined] : (r) => at(r, own);
   }
-  // Prices per branch: the branch's own column, else the main branch's price.
+  // Prices per branch: the branch's own column, else the main branch's price — or, when the
+  // main branch has no column, the first branch that has one. A copied price is marked 'gen'.
   if (bc?.retail_price && at && field === 'retail_price') {
     const own = bc.retail_price[c.branch];
     if (own !== undefined) return (r) => at(r, own);
-    const main = bc.retail_price[0];
-    if (main !== undefined) return (r) => { const [v] = at(r, main); return [v, v === null ? undefined : 'gen']; };
+    const from = bc.retail_price[0] ?? bc.retail_price.find((x) => x !== undefined);
+    if (from !== undefined) return (r) => { const [v] = at(r, from); return [v, v === null ? undefined : 'gen']; };
   }
   if (c.branch === 0 || !field) return fullCell(c.source, take);
   if (field === 'qty') return () => [null, undefined];

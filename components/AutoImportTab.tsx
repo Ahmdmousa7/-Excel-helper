@@ -381,6 +381,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       return { ...s, mapping: g.mapping, colBranch: g.colBranch, branchKey: setupKey };
     }));
     setOutputs(null);
+  // Re-link branch columns only when the branch list / same-prices choice or the sheets change;
+  // setup and conn are read fresh through setupKey, which is built from them.
   }, [setupKey, sheets]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Branch columns still to settle, over the included sheets: phases 3–5 wait. */
   const branchIssues = useMemo(() => sheets.reduce((n, s) => {

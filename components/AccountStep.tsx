@@ -107,6 +107,7 @@ const AccountStep: React.FC<Props> = (p) => {
       if (list.length && (taskTab === null || !list.some((x) => x.tabId === taskTab))) setTaskTab(list[0].tabId);
     } catch (e) { p.addLog(`Zoho: ${(e as Error).message}`, 'error'); }
   };
+  // Load the task list once when the extension is there; switching tabs reloads it itself.
   useEffect(() => { if (ext) void loadTasks(); }, [ext]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `make`: no link anywhere — make one on the admin site and note it on the task (the user asked). */

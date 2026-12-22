@@ -252,7 +252,9 @@ export class Platform {
     // Confirmed by the maintainer (2026-12-21): userscript uploads to multi-branch
     // merchants land correctly in every branch, so real location ids are not needed.
     // Prices per branch (the file has `<branch> Retail Price` …): the request Rewaa's MIMS
-    // import tool sends — every location, `allSelect` / `allSamePrice` off.
+    // import tool sends — `allSelect` / `allSamePrice` off and `locationArray` 1..n, built in
+    // MIMS as `Array.from({length: locationCount}, (_, p) => p + 1)`, not real location ids.
+    // The server reads each branch from the template's `<code> …` columns.
     // The composite template keeps one price column: its request always says "same prices".
     const samePrice = kind === 'composite' || locations?.samePrices !== false;
     const locationArray = samePrice ? [1] : Array.from({ length: Math.max(1, locations?.count ?? 1) }, (_, i) => i + 1);

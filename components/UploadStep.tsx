@@ -247,6 +247,7 @@ const UploadStep: React.FC<Props> = (p) => {
     setCopyVat(!isValidVatNumber(p.conn.task.vat) && isValidVatNumber(p.conn.platformVat));
     setDots({ task: 'done', link: 'done', login: 'done', settings: 'done', products: 'done' });
     if (p.conn.task.ownerId) void p.conn.zoho.mention(p.conn.task.ownerId, p.conn.task.ownerName).then(setMention);
+  // Adopt the phase 1 connection once when it arrives; later local state must not be reset.
   }, [p.conn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadTasks = async () => {
