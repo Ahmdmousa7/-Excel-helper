@@ -1,5 +1,5 @@
 /**
- * OCR → Auto Import ("Send to Auto Import", approved prototype kept outside the repo)..
+ * OCR → Auto Import ("Send to Auto Import", approved prototype; the design files are not part of this repo).
  * The model is intercepted; every row is synthetic.
  *
  *   - the button stays locked while the review has open notes;
@@ -9,6 +9,7 @@
  */
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
+import { UNLOCK_KEY } from '../services/betaLockStore';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
@@ -92,6 +93,22 @@ test.describe('OCR → Auto Import', () => {
     await expect(send).toBeEnabled();
     await send.click();
     await expect(page.getByTestId('ocr-origin')).toBeVisible();
+  });
+
+  test('Auto Import still locked: the PIN is asked first, and Cancel leaves the loaded file alone', async ({ shell, page }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript((k) => { localStorage.removeItem(k); }, UNLOCK_KEY); // runs after the fixture's unlock
+    await interceptModel(page, AGREES);
+    await shell.goto();
+    await extract(shell, page);
+    await page.getByTestId('ocr-send-to-import').click();
+    await expect(page.getByTestId('beta-lock')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('beta-lock')).toHaveCount(0);
+    // Still on OCR, nothing handed over.
+    await expect(page.getByTestId('ocr-review')).toBeVisible();
+    await expect(page.getByTestId('ocr-origin')).toHaveCount(0);
+    await expect(page.getByText('OCR-Rewaa-menu-1')).toHaveCount(1); // only the result card's file name, no loaded-file chip
   });
 
   test('prices not cross-checked: still sendable, but the hint says so', async ({ app, page }) => {

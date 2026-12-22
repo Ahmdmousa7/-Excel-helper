@@ -57,7 +57,7 @@ interface Props {
   vatSources?: VatSources;
   /** Branch names from the platform settings page (extension, phase 5). */
   branches?: readonly string[];
-  /** Set when the file came from the OCR tool's "Send to Auto Import" (prototype approved 2026-12-22, kept outside the repo in ../design/ocr-handoff-prototype.html). */
+  /** Set when the file came from the OCR tool's "Send to Auto Import" (approved prototype; the design files are not part of this repo). */
   origin?: { kind: 'ocr'; products: number };
   /** Back to the OCR tool, its results kept. */
   onBackToOcr?: () => void;

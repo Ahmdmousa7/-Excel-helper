@@ -39,7 +39,7 @@ interface Props {
   onReset: () => void;
   language?: Language;
   /**
-   * "Send to Auto Import" (prototype approved 2026-12-22, kept outside the repo in ../design/ocr-handoff-prototype.html): the
+   * "Send to Auto Import" (approved prototype; the design files are not part of this repo): the
    * Rewaa sheets of this run, read back as a loaded file, and its product count.
    */
   onSendToImport?: (data: FileData, products: number) => void;
@@ -1140,7 +1140,7 @@ const OcrTab: React.FC<Props> = ({ addLog, onReset, language = 'en', onSendToImp
                   )}
                   {onSendToImport && rewaaRun.outcome !== 'build-failed' && (
                       <p id="ocr-send-hint" role="status" aria-live="polite" className="mt-2 text-xs text-slate-600" data-testid="ocr-send-hint">
-                          {!canHandoff ? `🔒 ${t.ocr.rewaa.sendToImportLocked.replace('{n}', String(review.open))}`
+                          {!canHandoff ? (review.open > 0 ? `🔒 ${t.ocr.rewaa.sendToImportLocked.replace('{n}', String(review.open))}` : t.ocr.rewaa.sendToImportWait)
                             : crossChecked ? t.ocr.rewaa.sendToImportHint
                             : `⚠ ${t.ocr.rewaa.sendToImportUnchecked.replace('{files}', uncheckedFiles.join(', '))}`}
                       </p>

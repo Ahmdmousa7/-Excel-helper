@@ -35,6 +35,8 @@ const FileValidationTab = lazy(() => import('./components/FileValidationTab'));
 const AutoImportTab = lazy(() => import('./components/AutoImportTab'));
 /** The OCR tool's tab id: the Zoho bridge opens it, Auto Import goes back to it, and it has its own render slot. */
 const OCR_TAB = 12;
+/** Auto Import ("تجهيز ملف منتجات"): where OCR hands its file. */
+const AUTO_IMPORT_TAB = 40;
 const BetaLockDialog = lazy(() => import('./components/BetaLockDialog'));
 const LearningTab = lazy(() => import('./components/LearningTab'));
 const BehaviorTab = lazy(() => import('./components/BehaviorTab'));
@@ -152,6 +154,13 @@ const App: React.FC = () => {
   const [fileData, setFileData] = useState<FileData | null>(null);
   // The file OCR sent to Auto Import: the banner shows only while that same file is loaded.
   const [ocrOrigin, setOcrOrigin] = useState<{ data: FileData; products: number } | null>(null);
+  // A handoff waiting for the beta PIN: the loaded file changes only once Auto Import really opens.
+  const [pendingHandoff, setPendingHandoff] = useState<{ data: FileData; products: number } | null>(null);
+  const applyHandoff = (h: { data: FileData; products: number }) => { setFileData(h.data); setOcrOrigin(h); setActiveTab(AUTO_IMPORT_TAB); };
+  const sendOcrToImport = (data: FileData, products: number) => {
+    if (BETA_TOOLS.has(AUTO_IMPORT_TAB) && !betaUnlocked) { setPendingHandoff({ data, products }); setBetaPending(AUTO_IMPORT_TAB); }
+    else applyHandoff({ data, products });
+  };
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -415,7 +424,7 @@ const App: React.FC = () => {
 
   const tabs = [
     { id: -1, title: t.tabs.home, icon: <Home size={18} />, description: t.toolInfo.home.desc, instructions: t.toolInfo.home.instr, component: <HomeTab onNavigate={openTab} recentFiles={recentFiles} onLoadGSheet={handleGSheetLoad} fileData={fileData} /> },
-    { id: 40, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset}
+    { id: AUTO_IMPORT_TAB, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset}
       origin={ocrOrigin && ocrOrigin.data === fileData ? { kind: 'ocr', products: ocrOrigin.products } : undefined}
       onBackToOcr={() => openTab(OCR_TAB)} /> },
     { id: 41, title: language === 'ar' ? 'ما تعلّمته الأداة' : 'What the tool learned', icon: <Brain size={18} />, description: language === 'ar' ? 'قواعد الرفض اللي تعلّمتها الأداة، أسماء الأعمدة، ونسبة الرفض — مع تصدير واستيراد.' : 'The rejection rules the tool learned, column names and the rejection rate — with export and import.', instructions: language === 'ar' ? 'شغّل أو أوقف القواعد، علّم الأداة الرسائل الجديدة، وشارك القواعد بملف.' : 'Turn rules on or off, teach the new messages, share the rules as a file.', component: <LearningTab language={language} addLog={addLog} /> },
@@ -430,7 +439,7 @@ const App: React.FC = () => {
     { id: 13, title: t.tabs.zid, icon: <Store size={18} />, description: t.toolInfo.zid.desc, instructions: t.toolInfo.zid.instr, component: <ZidTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 4, title: t.tabs.composite, icon: <FileSpreadsheet size={18} />, description: t.toolInfo.composite.desc, instructions: t.toolInfo.composite.instr, component: <CompositeTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: OCR_TAB, title: t.tabs.ocr, icon: <ScanText size={18} />, description: t.toolInfo.ocr.desc, instructions: t.toolInfo.ocr.instr, component: <OcrTab addLog={addLog} onReset={handleReset} hasKey={keyCount > 0} onAddKey={() => setShowKeyModal(true)}
-      onSendToImport={(d, products) => { setFileData(d); setOcrOrigin({ data: d, products }); openTab(40); }} /> },
+      onSendToImport={sendOcrToImport} /> },
     { id: 3, title: t.tabs.scraper, icon: <Globe size={18} />, description: t.toolInfo.scraper.desc, instructions: t.toolInfo.scraper.instr, component: <WebScraperTab addLog={addLog} onReset={handleReset} /> },
     { id: 7, title: t.tabs.pdfTools, icon: <Scissors size={18} />, description: t.toolInfo.pdfTools.desc, instructions: t.toolInfo.pdfTools.instr, component: <PdfToolsTab addLog={addLog} onReset={handleReset} /> },
     { id: 8, title: t.tabs.imgPdf, icon: <FileImage size={18} />, description: t.toolInfo.imgPdf.desc, instructions: t.toolInfo.imgPdf.instr, component: <ImageToPdfTab addLog={addLog} onReset={handleReset} /> },
@@ -595,8 +604,12 @@ const App: React.FC = () => {
         <Suspense fallback={null}>
           <BetaLockDialog
             language={language === 'ar' ? 'ar' : 'en'}
-            onUnlocked={() => { setBetaUnlocked(true); setActiveTab(betaPending); setBetaPending(null); setMobileNavOpen(false); }}
-            onCancel={() => setBetaPending(null)}
+            onUnlocked={() => {
+              setBetaUnlocked(true);
+              if (pendingHandoff && betaPending === AUTO_IMPORT_TAB) applyHandoff(pendingHandoff); else setActiveTab(betaPending);
+              setPendingHandoff(null); setBetaPending(null); setMobileNavOpen(false);
+            }}
+            onCancel={() => { setPendingHandoff(null); setBetaPending(null); }}
           />
         </Suspense>
       )}
