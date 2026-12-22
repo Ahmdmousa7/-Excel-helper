@@ -30,11 +30,13 @@ const globalFetch: Fetch = (input, init) => fetch(input, init);
  */
 export async function publicClientId(fetchImpl: Fetch = globalFetch): Promise<string> {
   try {
-    const page = await fetchImpl(`${PLATFORM}/`, { credentials: 'omit' });
+    // Each request gives up after 10 s, so a slow page never holds up connecting.
+    const opts = (): RequestInit => ({ credentials: 'omit', signal: AbortSignal.timeout(10_000) });
+    const page = await fetchImpl(`${PLATFORM}/`, opts());
     if (!page.ok) return '';
-    const main = (await page.text()).match(/src="(main\.[a-f0-9]+\.js)"/)?.[1];
+    const main = (await page.text()).match(/src="\/?(main[.-][\w-]+\.js)"/)?.[1];
     if (!main) return '';
-    const js = await fetchImpl(`${PLATFORM}/${main}`, { credentials: 'omit' });
+    const js = await fetchImpl(`${PLATFORM}/${main}`, opts());
     if (!js.ok) return '';
     const ids = new Set([...(await js.text()).matchAll(/userPoolId:"ap-south-1_[A-Za-z0-9]+",clientId:"([a-z0-9]{20,32})"/g)].map((m) => m[1]));
     // More than one pool in the bundle: not sure which — leave it to the other ways.
