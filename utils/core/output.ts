@@ -186,8 +186,11 @@ export function buildOutputs(input: OutputInput): Outputs {
     const c = col(f);
     return c === undefined ? undefined : input.marks?.get(`${r}:${c}`);
   };
+  /** A variable product split into simple ones names a row whose own name is blank or shared. */
+  const renamed = new Map(groups.filter((g) => g.kind === 'simple' && g.rename).map((g) => [g.rows[0], g.rename!]));
   /** A field's value and mark; tax comes from the decision. */
   const take = (r: number, f: string): [Cell, CellMark | undefined] => {
+    if (f === 'name' && renamed.has(r)) return [renamed.get(r)!, 'gen'];
     if (f === 'tax') {
       const code = input.taxCodes?.[r];
       return code ? [code, 'gen'] : [cellOf(raw(r, 'tax')), markOf(r, 'tax')];

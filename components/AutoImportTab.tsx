@@ -103,7 +103,13 @@ const T = {
     save: 'احفظ الربط', reset: 'رجّع التلقائي', saved: 'تم حفظ الربط — الملف الجاي بنفس الأعمدة ينربط لحاله.',
     savedBadge: 'ربط محفوظ لهذه الأعمدة', sheet: 'الشيت',
     simple: 'بسيط', packs: 'بسيط مع حزم', variable: 'متعدد', variants: 'متغير', composite: 'مركّب', uncertain: 'تحتاج قرارك',
-    decide: 'الأداة مو متأكدة — اختر', variableGroups: 'المنتجات المتعددة', packsList: 'بسيط مع حزم', compositeList: 'المنتجات المركّبة',
+    decide: 'الأداة مو متأكدة — اختر', variableGroups: 'المنتجات المتعددة',
+    allSimple: 'ارفع كل المنتجات كمنتجات بسيطة',
+    allSimpleOff: 'مطفي — الأداة تقسّم المنتجات بسيط / متعدد / حزم / مركّب. لو فعّلته: كل صف منتج بسيط باسمه وسعره وSKU حقه، وما فيه منتجات متعددة.',
+    allSimpleOn: 'مفعّل — كل صف منتج بسيط باسمه الكامل وسعره وSKU حقه. الحزم والمركّب ما تتأثر.',
+    allSimpleNote: (g: number, r: number) => `ℹ ${g} ${g === 1 ? 'مجموعة كانت متعددة' : 'مجموعات كانت متعددة'} (${arRows(r)}) صارت منتجات بسيطة. لو الصفوف بنفس الاسم، يضاف الخيار للاسم.`,
+    wasVariable: 'كانت متعددة — صارت بسيطة', asVariable: 'متعدد', asSimple: 'بسيط',
+    nSimple: (n: number) => `${n} منتجات بسيطة`, yourChoice: 'قرارك', packsList: 'بسيط مع حزم', compositeList: 'المنتجات المركّبة',
     more: (n: number) => `+ ${n} أخرى`, next: 'التالي', back: 'رجوع', nextPhase: 'التالي: الفحص والإصلاح',
     branchesN: (n: number) => (n > 1 ? `${n} فروع` : 'فرع واحد'), noAccount: 'بدون حساب', branchPending: 'حدّد فرع كل عمود كمية',
     branch: 'الفرع', pickBranch: 'اختر الفرع', allBranches: (n: number) => `كل الفروع (${n})`, allBranchesOne: 'موحّدة',
@@ -133,7 +139,13 @@ const T = {
     save: 'Save mapping', reset: 'Reset to automatic', saved: 'Mapping saved — the next file with these columns maps itself.',
     savedBadge: 'Saved mapping for these columns', sheet: 'Sheet',
     simple: 'Simple', packs: 'Simple with packs', variable: 'Variable', variants: 'variants', composite: 'Composite', uncertain: 'Need your decision',
-    decide: 'The tool is not sure — choose', variableGroups: 'Variable products', packsList: 'Simple with packs', compositeList: 'Composite products',
+    decide: 'The tool is not sure — choose', variableGroups: 'Variable products',
+    allSimple: 'Upload every product as a simple product',
+    allSimpleOff: 'Off — the tool splits products into simple / variable / packs / composite. On: every row is a simple product with its own name, price and SKU; no variable products.',
+    allSimpleOn: 'On — every row is a simple product with its full name, price and SKU. Packs and composites are not affected.',
+    allSimpleNote: (g: number, r: number) => `ℹ ${enCount(g, 'variable group')} (${enCount(r, 'row')}) became simple products. Rows sharing one name get the option added to the name.`,
+    wasVariable: 'Were variable — now simple', asVariable: 'Variable', asSimple: 'Simple',
+    nSimple: (n: number) => enCount(n, 'simple product'), yourChoice: 'your choice', packsList: 'Simple with packs', compositeList: 'Composite products',
     more: (n: number) => `+ ${n} more`, next: 'Next', back: 'Back', nextPhase: 'Next: check & fix',
     branchesN: (n: number) => (n > 1 ? `${n} branches` : 'one branch'), noAccount: 'no account', branchPending: 'pick each quantity column’s branch',
     branch: 'Branch', pickBranch: 'Pick the branch', allBranches: (n: number) => `all branches (${n})`, allBranchesOne: 'one for all',
@@ -208,6 +220,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
   const [step, setStep] = useState<'a' | 'b' | 'c'>('a');
   const [activeSheet, setActiveSheet] = useState(0);
   const [decisions, setDecisions] = useState<Map<string, GroupKind>>(new Map());
+  /** "Upload every product as simple": a choice for the whole file. */
+  const [allSimple, setAllSimple] = useState(false);
   const [phase, setPhase] = useState<1 | 2 | 3 | 4 | 5>(2);
   /** Phase 1: the merchant's account, read before the file (extension). Kept across files. */
   const [conn, setConn] = useState<Conn | null>(null);
@@ -266,6 +280,7 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       setStep('a');
       setPhase(2);
       setDecisions(new Map());
+      setAllSimple(false);
       setReviews({});
       setRuns({});
       setTax(DEFAULT_TAX);
@@ -363,8 +378,8 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
       const [sheet, gi] = k.split(':');
       if (Number(sheet) === activeSheet) mine.set(Number(gi), v);
     }
-    return { base, applied: applyDecisions(base, mine, nameOf) };
-  }, [current, product, decisions, activeSheet]);
+    return { base, applied: applyDecisions(base, mine, nameOf, { allSimple }) };
+  }, [current, product, decisions, activeSheet, allSimple]);
 
   const variableRows = useMemo(
     () => new Set(classification?.applied.groups.filter((g) => g.kind === 'variable').flatMap((g) => g.rows) ?? []),
@@ -838,13 +853,32 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
           const idx = current.mapping.find((m) => m.field === 'name')?.index;
           return idx === undefined ? `#${r + 1}` : String(product?.rows[r]?.[idx] ?? '');
         };
-        const uncertain = base.groups.map((g, i) => ({ g, i })).filter((x) => x.g.uncertain);
-        const variable = applied.groups.filter((g) => g.kind === 'variable');
+        // With "all simple" on, every uncertain group (variable or simple) is settled as simple.
+        const uncertain = allSimple ? [] : base.groups.map((g, i) => ({ g, i })).filter((x) => x.g.uncertain);
+        // Every variable group the tool found, with its index and what it became. An uncertain
+        // group answered "simple" in its own box above is not listed twice.
+        const splitFrom = new Map<number, string[]>();
+        for (const g of applied.groups) if (g.from !== undefined) splitFrom.set(g.from, [...(splitFrom.get(g.from) ?? []), g.name]);
+        const found = base.groups.map((g, i) => ({ g, i })).filter((x) => x.g.kind === 'variable' && (allSimple || !x.g.uncertain || !splitFrom.has(x.i)));
+        const madeSimple = found.filter((x) => splitFrom.has(x.i));
+        const setKind = (i: number, k: GroupKind) => { setDecisions((prev) => new Map(prev).set(`${activeSheet}:${i}`, k)); setOutputs(null); };
         const packs = applied.groups.filter((g) => g.kind === 'packs');
         const composite = applied.groups.filter((g) => g.kind === 'composite');
         return (
           <div className="space-y-4">
             <div className="flex justify-end"><SheetPicker /></div>
+            <button type="button" role="switch" aria-checked={allSimple} data-testid="all-simple"
+              onClick={() => { setAllSimple((v) => !v); setOutputs(null); }}
+              className={`w-full text-start flex gap-3 items-start rounded-xl border p-4 ${allSimple ? 'bg-blue-50 border-blue-200' : 'bg-white border-slate-200'}`}>
+              <span className={`relative flex-none mt-0.5 w-10 h-[22px] rounded-full transition-colors ${allSimple ? 'bg-indigo-600' : 'bg-slate-300'}`}>
+                <span className={`absolute top-[3px] w-4 h-4 rounded-full bg-white transition-all ${allSimple ? 'start-[21px]' : 'start-[3px]'}`} />
+              </span>
+              <span>
+                <b>{t.allSimple}</b>
+                <span className="block text-sm text-slate-500 mt-0.5">{allSimple ? t.allSimpleOn : t.allSimpleOff}</span>
+              </span>
+            </button>
+
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="group-counts">
               <Kpi n={c.simple} l={t.simple} />
               <Kpi n={<>{c.variable} <span className="text-sm text-slate-500">→ {c.variants} {t.variants}</span></>} l={t.variable} />
@@ -873,20 +907,57 @@ const AutoImportTab: React.FC<Props> = ({ fileData, addLog, language = 'en', vat
               </Section>
             )}
 
-            {variable.length > 0 && (
+            {allSimple && madeSimple.length > 0 && (
+              <>
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-900" data-testid="all-simple-note">
+                  {t.allSimpleNote(madeSimple.length, madeSimple.reduce((n, x) => n + x.g.rows.length, 0))}
+                </div>
+                <Section title={t.wasVariable}>
+                  {madeSimple.slice(0, LIST_LIMIT).map(({ g, i }) => (
+                    <div key={i} className="border border-slate-200 rounded-lg mb-2 overflow-hidden" data-testid="made-simple-group">
+                      <div className="flex justify-between items-center bg-emerald-50 px-3 py-2 border-b border-slate-200">
+                        <b>{g.name}</b>
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">{t.nSimple(splitFrom.get(i)!.length)}</span>
+                      </div>
+                      <div className="px-3 py-2 text-sm text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+                        {splitFrom.get(i)!.map((n, k) => <span key={k}>{n}</span>)}
+                      </div>
+                    </div>
+                  ))}
+                  {madeSimple.length > LIST_LIMIT && <div className="text-sm text-slate-500">{t.more(madeSimple.length - LIST_LIMIT)}</div>}
+                </Section>
+              </>
+            )}
+
+            {!allSimple && found.length > 0 && (
               <Section title={t.variableGroups}>
-                {variable.slice(0, LIST_LIMIT).map((g, gi) => (
-                  <div key={gi} className="border border-slate-200 rounded-lg mb-2 overflow-hidden" data-testid="variable-group">
-                    <div className="flex justify-between items-center bg-slate-50 px-3 py-2 border-b border-slate-200">
-                      <b>{g.name}</b>
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{(g.options ?? []).join(' · ')}</span>
+                {found.slice(0, LIST_LIMIT).map(({ g, i }) => {
+                  const split = splitFrom.get(i);
+                  return (
+                    <div key={i} className="border border-slate-200 rounded-lg mb-2 overflow-hidden" data-testid="variable-group">
+                      <div className={`flex justify-between items-center gap-2 px-3 py-2 border-b border-slate-200 ${split ? 'bg-emerald-50' : 'bg-slate-50'}`}>
+                        <span className="flex items-center gap-2">
+                          <b>{g.name}</b>
+                          {split
+                            ? <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">{t.nSimple(split.length)} — {t.yourChoice}</span>
+                            : <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{(g.options ?? []).join(' · ')}</span>}
+                        </span>
+                        <span className="inline-flex border border-slate-200 rounded-md overflow-hidden text-xs" role="group" aria-label={g.name}>
+                          <button type="button" aria-pressed={!split} data-testid={`keep-variable-${i}`} onClick={() => setKind(i, 'variable')}
+                            className={`px-2.5 py-1 ${!split ? 'bg-indigo-600 text-white font-bold' : 'bg-white'}`}>{t.asVariable}</button>
+                          <button type="button" aria-pressed={!!split} data-testid={`make-simple-${i}`} onClick={() => setKind(i, 'simple')}
+                            className={`px-2.5 py-1 ${split ? 'bg-emerald-700 text-white font-bold' : 'bg-white'}`}>{t.asSimple}</button>
+                        </span>
+                      </div>
+                      <div className="px-3 py-2 text-sm text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+                        {split
+                          ? split.map((n, k) => <span key={k}>{n}</span>)
+                          : g.rows.map((r, k) => <span key={r}>{(g.values?.[k] ?? []).filter(Boolean).join(' / ') || rowName(r)}</span>)}
+                      </div>
                     </div>
-                    <div className="px-3 py-2 text-sm text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
-                      {g.rows.map((r, k) => <span key={r}>{(g.values?.[k] ?? []).filter(Boolean).join(' / ') || rowName(r)}</span>)}
-                    </div>
-                  </div>
-                ))}
-                {variable.length > LIST_LIMIT && <div className="text-sm text-slate-500">{t.more(variable.length - LIST_LIMIT)}</div>}
+                  );
+                })}
+                {found.length > LIST_LIMIT && <div className="text-sm text-slate-500">{t.more(found.length - LIST_LIMIT)}</div>}
               </Section>
             )}
 
