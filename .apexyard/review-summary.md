@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:70dc5cffaaf20ded3276ec1bc1ee3701696ae8a4ec937da82eef2bea046a1955` |
-| Reviewed scope | `976288c794e21b2ea6a8b0b86d66758956c8322b...HEAD` |
-| Reviewed at commit | `3f5c307d673c` |
+| Attestation id | `sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4` |
+| Reviewed scope | `6fdf73c26626bf7ea68d6f4e3dd8296ba852e849...HEAD` |
+| Reviewed at commit | `c298cb3a7d6e` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **APPROVED** |
-| Files reviewed | 1 |
+| Files reviewed | 5 |
 
 ## What this is, and what it is not
 
@@ -30,19 +30,19 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 | critical | 0 |
 | high | 0 |
 | medium | 0 |
-| low | 0 |
+| low | 1 |
 | info | 0 |
 
-This PR is a single-line version bump in the Chrome extension manifest, from 0.7.0 to 0.8.0, shipping alongside the 0.8.0 extension work (account-first flow, simple upload, automatic client-id read). The manifest's shape is otherwise untouched: manifest_version, permissions, and host_permissions are byte-identical to the previous revision. Nothing in the diff introduces a defect, a new dependency, a technical decision requiring an AgDR, or a handbook violation.
+This PR adds an extension-version badge beside the app name in the sidebar: a new `extensionVersion()` reader in `services/rewaa/chromeBridge.ts` that pulls the version from `chrome.runtime.getManifest()`, a conditional badge in `components/Sidebar.tsx`, the manifest bump 0.8.0 → 0.9.0, and two e2e tests — one asserting the extension shows the installed version, one asserting the website shows none. Layering is correct (component → service, no direct SDK access in the component), the version has a single source of truth (`extension/manifest.json`, copied verbatim into `dist-extension/` by the `rewaa-chrome-extension` Vite plugin), and the e2e assertion reads that same built manifest so it cannot drift. No blocking handbook violations, no new dependencies, and no material technical decision requiring an AgDR — this is a reversible, local UI addition. One low, non-blocking theming nit.
 
 ## Quality gates
 
 | Gate | Result | Detail |
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
-| ESLint | pass | 0 error(s), 568 warning(s) |
+| ESLint | pass | 0 error(s), 567 warning(s) |
 | Vitest | pass | 1522/1522 passed, lines 99.18% |
-| Playwright | pass | 219/220 passed |
+| Playwright | **FAIL** | 219/221 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
 | Accessibility | pass | 21 violation node(s) |
@@ -52,7 +52,7 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 233 source files, 59879 lines
+- 233 source files, 59904 lines
 - Layering violations: **0**
 - Files over 800 lines: **13**
 - Probable duplicate implementations: **1**
@@ -70,7 +70,7 @@ reports zero failures for a tool that never executed.
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
 | `components/UploadStep.tsx` | 917 |
-| `e2e/extension/upload.ext.spec.ts` | 861 |
+| `e2e/extension/upload.ext.spec.ts` | 869 |
 
 </details>
 
