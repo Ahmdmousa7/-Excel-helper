@@ -1,24 +1,42 @@
 {
-  "attestation_id": "sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4",
+  "attestation_id": "sha256:64f53f31437cd142cbb24b4ccbeddd989524c5c1ade35fdaa014fafde1540750",
   "available": true,
   "by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 1,
+    "low": 3,
     "medium": 0
   },
   "findings": [
     {
       "category": "code-smell",
-      "detail": "Every other surface in this logo row derives its colour from the theme (`var(--sidebar-bg)`, `var(--sidebar-border)`, `var(--logo-bg)`, and the title's `currentTheme === 'light' ? '#334155' : 'white'`), but the new badge hardcodes `bg-indigo-50 text-indigo-700`. `App.tsx:69` defines themes with sidebar backgrounds of `#ffffff` (light), `#0f172a` (dark) and `#064e3b` (forest), so on the two dark themes the badge renders as a bright light-indigo pill that doesn't belong to the palette. This is cosmetic only — contrast *inside* the pill (indigo-50 on indigo-700) stays well above AA in every theme, so there is no accessibility impact; it is a consistency gap, not a defect. It would rise to medium only if a future theme set a light `--sidebar-bg` that collides with the pill fill.",
-      "file": "components/Sidebar.tsx",
-      "line": 106,
+      "detail": "`t.ocr.rewaa.sendToImportUnchecked.replace('{files}', uncheckedFiles.join(', '))` and `t.ocr.rewaa.sendToImportFailed.replace('{msg}', handoffError)` pass a runtime value as the *replacement* string of `String.prototype.replace`, where `$&`, `$'`, `` $` `` and `$1` are substitution patterns rather than literal text. A file named `menu$&1.png` renders as \"The prices of menu{files}1.png were not cross-checked\", and an exception message containing `$'` (SheetJS and File API errors do surface raw input) mangles the failure hint — the one place the user is told to fall back to Download Excel. Output is escaped by React, so this is text corruption only, not an injection. Noting it because both call sites are new in this diff; the same `.replace('{x}', value)` shape is used elsewhere in the file and in `utils/translations.ts` consumers, so the team may prefer to fix it codebase-wide or not at all.",
+      "file": "components/OcrTab.tsx",
+      "line": 1145,
       "severity": "low",
       "suggested_fix": null,
-      "summary": "Version badge uses fixed indigo classes while the rest of the header is CSS-variable themed"
+      "summary": "`$` sequences in a file name or error text corrupt the interpolated hint"
+    },
+    {
+      "category": "code-smell",
+      "detail": "The block comment that describes `handoffSheets` (\"The sheets OCR hands to Auto Import: Rewaa's two templates only... passing them on would make Auto Import read every product twice\") sits immediately above `productCount`, which then carries a second `/** Products, not rows... */` line of its own. The result is that `productCount` hovers in an IDE with a description of a different function, and `handoffSheets` — the function whose non-obvious behaviour (dropping the Generic and audit sheets) actually needs the explanation — is undocumented. The two were added in separate commits (`ecb1790`, then `0937206` inserted `productCount` between the comment and its function) and the misplacement is invisible in each diff alone.",
+      "file": "utils/ocrRewaaExport.ts",
+      "line": 482,
+      "severity": "low",
+      "suggested_fix": null,
+      "summary": "handoffSheets' JSDoc is attached to productCount; handoffSheets has none"
+    },
+    {
+      "category": "typescript",
+      "detail": "The OCR render slot adds `React.cloneElement(ocrTabObj.component as React.ReactElement<any>, { key: resetKey, language })`. The `any` type argument disables checking of the injected `language` prop, so a tab component whose `language` prop type diverges from `Language` would compile silently. It mirrors the pre-existing cast on the adjacent main-slot line, so this is consistency rather than new rot — but it is a new line, and the strict-mode handbook asks for a same-line or preceding reason on every `any` that ships.",
+      "file": "App.tsx",
+      "line": 588,
+      "severity": "low",
+      "suggested_fix": null,
+      "summary": "New `as React.ReactElement<any>` cast carries no justification"
     }
   ],
   "schema": "apexyard.evidence.findings/1",
-  "total": 1
+  "total": 3
 }

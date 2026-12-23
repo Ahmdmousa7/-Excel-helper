@@ -7,13 +7,13 @@ a different state of the code is detectable without any notion of time.
 
 | | |
 |---|---|
-| Attestation id | `sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4` |
-| Reviewed scope | `6fdf73c26626bf7ea68d6f4e3dd8296ba852e849...HEAD` |
-| Reviewed at commit | `c298cb3a7d6e` |
+| Attestation id | `sha256:64f53f31437cd142cbb24b4ccbeddd989524c5c1ade35fdaa014fafde1540750` |
+| Reviewed scope | `431223f539a0bfee7130b55744a0e3fc181ff4ff...HEAD` |
+| Reviewed at commit | `0937206645f2` |
 | Model | `claude-opus-5` |
 | Gate | `high` |
 | Verdict | **APPROVED** |
-| Files reviewed | 5 |
+| Files reviewed | 10 |
 
 ## What this is, and what it is not
 
@@ -30,19 +30,19 @@ them by hand. See `docs/adr/ADR-0002` and `ADR-0003`.
 | critical | 0 |
 | high | 0 |
 | medium | 0 |
-| low | 1 |
+| low | 3 |
 | info | 0 |
 
-This PR adds an extension-version badge beside the app name in the sidebar: a new `extensionVersion()` reader in `services/rewaa/chromeBridge.ts` that pulls the version from `chrome.runtime.getManifest()`, a conditional badge in `components/Sidebar.tsx`, the manifest bump 0.8.0 → 0.9.0, and two e2e tests — one asserting the extension shows the installed version, one asserting the website shows none. Layering is correct (component → service, no direct SDK access in the component), the version has a single source of truth (`extension/manifest.json`, copied verbatim into `dist-extension/` by the `rewaa-chrome-extension` Vite plugin), and the e2e assertion reads that same built manifest so it cannot drift. No blocking handbook violations, no new dependencies, and no material technical decision requiring an AgDR — this is a reversible, local UI addition. One low, non-blocking theming nit.
+This PR adds an in-app handoff from the OCR tool to Auto Import: a gated "Send to Auto Import" button that writes the run's two Rewaa template sheets to a workbook, reads it back through the app's own reader, and opens Auto Import on it, with an origin banner, a "Back to OCR" path that keeps the OCR instance mounted, a beta-PIN deferral, a "no Gemini key" card, and a source tag on the upload dry-run card. The work is well covered — a new unit suite round-trips the handoff workbook through `detectSource`/`readProductSheet`/`mapColumns`, and five new Playwright scenarios cover the clean, locked, PIN-deferred, unchecked-price and no-key paths. No blocking-handbook violations: no I/O was added inside components (the tab calls `services/excelService`), no new dependencies or top-level directories, no secrets, no HTML injection, and model-derived text is rendered as escaped React text only. The `fileData.name` dereference in the new Auto Import banner is safe behind the existing `if (!fileData || sheets.length === 0)` early return at `components/AutoImportTab.tsx:508`, and `productCount` routes rows with the same `isVariableRow` predicate `buildRewaaExport` uses, so the banner count and the handed-over sheets cannot disagree. Three low-severity, non-blocking notes follow.
 
 ## Quality gates
 
 | Gate | Result | Detail |
 |---|---|---|
 | TypeScript | pass | 0 error(s) |
-| ESLint | pass | 0 error(s), 567 warning(s) |
-| Vitest | pass | 1522/1522 passed, lines 99.18% |
-| Playwright | **FAIL** | 219/221 passed |
+| ESLint | pass | 0 error(s), 566 warning(s) |
+| Vitest | pass | 1527/1527 passed, lines 99.23% |
+| Playwright | pass | 225/226 passed |
 | Bundle budget | pass | 6 budget(s) within limits |
 | Production audit | pass | 0 critical, 0 high |
 | Accessibility | pass | 21 violation node(s) |
@@ -52,7 +52,7 @@ reports zero failures for a tool that never executed.
 
 ## Architecture
 
-- 233 source files, 59904 lines
+- 235 source files, 60298 lines
 - Layering violations: **0**
 - Files over 800 lines: **13**
 - Probable duplicate implementations: **1**
@@ -63,14 +63,14 @@ reports zero failures for a tool that never executed.
 |---|---:|
 | `components/CompositeTab.tsx` | 1662 |
 | `components/VariableBalanceTab.tsx` | 1384 |
-| `components/OcrTab.tsx` | 1311 |
+| `components/OcrTab.tsx` | 1372 |
+| `components/AutoImportTab.tsx` | 1037 |
+| `utils/translations.ts` | 1036 |
 | `services/geminiService.ts` | 1031 |
-| `utils/translations.ts` | 1018 |
-| `components/AutoImportTab.tsx` | 1016 |
 | `components/TranslateTab.tsx` | 987 |
 | `components/SupportChat.tsx` | 964 |
-| `components/UploadStep.tsx` | 917 |
-| `e2e/extension/upload.ext.spec.ts` | 869 |
+| `components/UploadStep.tsx` | 922 |
+| `e2e/extension/upload.ext.spec.ts` | 892 |
 
 </details>
 

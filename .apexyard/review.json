@@ -1,18 +1,18 @@
 {
-  "attestation_id": "sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4",
+  "attestation_id": "sha256:64f53f31437cd142cbb24b4ccbeddd989524c5c1ade35fdaa014fafde1540750",
   "available": true,
-  "files_reviewed": 5,
+  "files_reviewed": 10,
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 1,
+    "low": 3,
     "medium": 0
   },
-  "findings_total": 1,
+  "findings_total": 3,
   "gate": "high",
   "model": "claude-opus-5",
   "schema": "apexyard.evidence.review/1",
-  "summary": "This PR adds an extension-version badge beside the app name in the sidebar: a new `extensionVersion()` reader in `services/rewaa/chromeBridge.ts` that pulls the version from `chrome.runtime.getManifest()`, a conditional badge in `components/Sidebar.tsx`, the manifest bump 0.8.0 → 0.9.0, and two e2e tests — one asserting the extension shows the installed version, one asserting the website shows none. Layering is correct (component → service, no direct SDK access in the component), the version has a single source of truth (`extension/manifest.json`, copied verbatim into `dist-extension/` by the `rewaa-chrome-extension` Vite plugin), and the e2e assertion reads that same built manifest so it cannot drift. No blocking handbook violations, no new dependencies, and no material technical decision requiring an AgDR — this is a reversible, local UI addition. One low, non-blocking theming nit.",
+  "summary": "This PR adds an in-app handoff from the OCR tool to Auto Import: a gated \"Send to Auto Import\" button that writes the run's two Rewaa template sheets to a workbook, reads it back through the app's own reader, and opens Auto Import on it, with an origin banner, a \"Back to OCR\" path that keeps the OCR instance mounted, a beta-PIN deferral, a \"no Gemini key\" card, and a source tag on the upload dry-run card. The work is well covered — a new unit suite round-trips the handoff workbook through `detectSource`/`readProductSheet`/`mapColumns`, and five new Playwright scenarios cover the clean, locked, PIN-deferred, unchecked-price and no-key paths. No blocking-handbook violations: no I/O was added inside components (the tab calls `services/excelService`), no new dependencies or top-level directories, no secrets, no HTML injection, and model-derived text is rendered as escaped React text only. The `fileData.name` dereference in the new Auto Import banner is safe behind the existing `if (!fileData || sheets.length === 0)` early return at `components/AutoImportTab.tsx:508`, and `productCount` routes rows with the same `isVariableRow` predicate `buildRewaaExport` uses, so the banner count and the handed-over sheets cannot disagree. Three low-severity, non-blocking notes follow.",
   "verdict": "approved"
 }

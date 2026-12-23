@@ -1,38 +1,58 @@
 {
-  "attestation_id": "sha256:41097e16a638b4ae80fe067380e19c256c3d1703ab1786d23386e2c87ffbe0f4",
+  "attestation_id": "sha256:64f53f31437cd142cbb24b4ccbeddd989524c5c1ade35fdaa014fafde1540750",
   "files": [
     {
-      "oid": "7c5b6442558e0e15fa21dc1594faf42c94933ed8",
-      "path": "components/Sidebar.tsx"
+      "oid": "262aba18e5ded07eb6d8d9fac9b02ad78579429f",
+      "path": "App.tsx"
     },
     {
-      "oid": "bf28cdfb3249a598f2159e0833675aa49517794a",
+      "oid": "f6c65e3c40aee7717fb24b8f255c89c8c6dce770",
+      "path": "components/AutoImportTab.tsx"
+    },
+    {
+      "oid": "3f7385e5a522681dec45e6cb1fc8c166956f33ff",
+      "path": "components/OcrTab.tsx"
+    },
+    {
+      "oid": "fc74e709fafa6a5fac59d8fbc629972217f29ae7",
+      "path": "components/UploadStep.tsx"
+    },
+    {
+      "oid": "fef30e69df524dbca5fddeefbff4b7add41587ab",
       "path": "e2e/extension/upload.ext.spec.ts"
     },
     {
-      "oid": "795756157eded1703c81c993616a0e0201cf3d7d",
-      "path": "e2e/smoke.spec.ts"
+      "oid": "ed9e4f3f66833de3df90ef740c0f3084fe09c81c",
+      "path": "e2e/ocr-to-import.spec.ts"
     },
     {
-      "oid": "515200c22f660272a3976f0ee67afd07a4d3ab37",
+      "oid": "8d786d864938213cb8a6b209ff1eba08dc57444e",
       "path": "extension/manifest.json"
     },
     {
-      "oid": "9492515d7b596f9790c6c570a0565e54436d1524",
-      "path": "services/rewaa/chromeBridge.ts"
+      "oid": "c4dd64c9aa5f6c9dfaf21ce538edfe872daeb38c",
+      "path": "tests/unit/ocrHandoff.test.ts"
+    },
+    {
+      "oid": "dea1ee8c45a8fa6d7b634bfc270c44a8b01d5dc4",
+      "path": "utils/ocrRewaaExport.ts"
+    },
+    {
+      "oid": "3afec1fc905d34c11047fa8558ed1610c003aef0",
+      "path": "utils/translations.ts"
     }
   ],
   "findings_by_severity": {
     "critical": 0,
     "high": 0,
     "info": 0,
-    "low": 1,
+    "low": 3,
     "medium": 0
   },
   "gate": "high",
   "model": "claude-opus-5",
-  "reviewed_at_commit": "c298cb3a7d6e13d66cf199725c67113dce815a7a",
+  "reviewed_at_commit": "0937206645f2f31ffdc17a3f4fa027cf749f0686",
   "schema": "apexyard.evidence.attestation/2",
-  "scope": "6fdf73c26626bf7ea68d6f4e3dd8296ba852e849...HEAD",
+  "scope": "431223f539a0bfee7130b55744a0e3fc181ff4ff...HEAD",
   "verdict": "APPROVED"
 }

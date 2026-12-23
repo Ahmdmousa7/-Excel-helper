@@ -833,6 +833,29 @@ test('the sidebar shows the installed extension version', async ({ ctx, extId })
   await expect(page.getByTestId('extension-version')).toHaveText(`v${manifest.version}`);
 });
 
+test('OCR inside the extension: extract, then Send to Auto Import opens it on the same file', async ({ ctx, extId }) => {
+  test.setTimeout(120_000);
+  // Gemini is a fake too: the extraction (streamed) and the price double-check (plain).
+  const rows = [
+    { Category: 'Appetizers | مقبلات', 'Product Name': 'Hummus | حمص', 'Retail Price': 9, Type: 'Simple', 'Product SKU': 'OCR-1001' },
+    { Category: 'Appetizers | مقبلات', 'Product Name': 'Falafel | فلافل', 'Retail Price': 7, Type: 'Simple', 'Product SKU': 'OCR-1002' },
+  ];
+  const answer = (text: string) => ({ candidates: [{ index: 0, finishReason: 'STOP', content: { role: 'model', parts: [{ text }] } }] });
+  await ctx.route(/generativelanguage\.googleapis\.com/, (route) => route.request().url().includes('streamGenerateContent')
+    ? route.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify(answer(JSON.stringify(rows)))}\r\n\r\n` })
+    : json(route, answer(JSON.stringify([{ name: 'حمص', price: 9 }, { name: 'فلافل', price: 7 }]))));
+  const page = await ctx.newPage();
+  const app = new AppShell(page);
+  await app.goto(`chrome-extension://${extId}/index.html`); // stores a placeholder Gemini key, as a user would once
+  await app.openToolMatching(/OCR Extraction/);
+  await page.locator('input[type="file"][accept*=".docx"]').setInputFiles({ name: 'menu-1.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') });
+  await page.getByRole('button', { name: /Start Extraction/i }).click();
+  await page.getByTestId('ocr-send-to-import').click({ timeout: 60_000 });
+  await expect(page.getByTestId('ocr-origin')).toContainText('2 products');
+  await expect(page.getByTestId('sheet-card-0')).toContainText('Rewaa Simple Products');
+});
+
 test('phase 1: screenshots (Arabic)', async ({ ctx, extId }) => {
   test.skip(!process.env.SHOTS, 'only with SHOTS=<dir>');
   const dir = process.env.SHOTS!;

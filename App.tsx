@@ -33,6 +33,10 @@ const OcrTab = lazy(() => import('./components/OcrTab'));
 const GoogleSheetsTab = lazy(() => import('./components/GoogleSheetsTab'));
 const FileValidationTab = lazy(() => import('./components/FileValidationTab'));
 const AutoImportTab = lazy(() => import('./components/AutoImportTab'));
+/** The OCR tool's tab id: the Zoho bridge opens it, Auto Import goes back to it, and it has its own render slot. */
+const OCR_TAB = 12;
+/** Auto Import ("تجهيز ملف منتجات"): where OCR hands its file. */
+const AUTO_IMPORT_TAB = 40;
 const BetaLockDialog = lazy(() => import('./components/BetaLockDialog'));
 const LearningTab = lazy(() => import('./components/LearningTab'));
 const BehaviorTab = lazy(() => import('./components/BehaviorTab'));
@@ -138,7 +142,7 @@ const TabLoadingFallback: React.FC = () => (
 
 const App: React.FC = () => {
   // Default to Home (-1); opened by the Account Setup userscript (#zoho-bridge) → straight to OCR (12)
-  const [activeTab, setActiveTab] = useState<number>(() => (isBridgeMode() ? 12 : -1));
+  const [activeTab, setActiveTab] = useState<number>(() => (isBridgeMode() ? OCR_TAB : -1));
   // Beta lock on the Rewaa Helper tools (utils/core/betaLock.ts): a tool behind
   // it opens only after the PIN; until then the PIN window asks for it.
   const [betaUnlocked, setBetaUnlocked] = useState(isBetaUnlocked);
@@ -148,6 +152,15 @@ const App: React.FC = () => {
     else setActiveTab(id);
   }, [betaUnlocked]);
   const [fileData, setFileData] = useState<FileData | null>(null);
+  // The file OCR sent to Auto Import: the banner shows only while that same file is loaded.
+  const [ocrOrigin, setOcrOrigin] = useState<{ data: FileData; products: number } | null>(null);
+  // A handoff waiting for the beta PIN: the loaded file changes only once Auto Import really opens.
+  const [pendingHandoff, setPendingHandoff] = useState<{ data: FileData; products: number } | null>(null);
+  const applyHandoff = (h: { data: FileData; products: number }) => { setFileData(h.data); setOcrOrigin(h); setActiveTab(AUTO_IMPORT_TAB); };
+  const sendOcrToImport = (data: FileData, products: number) => {
+    if (BETA_TOOLS.has(AUTO_IMPORT_TAB) && !betaUnlocked) { setPendingHandoff({ data, products }); setBetaPending(AUTO_IMPORT_TAB); }
+    else applyHandoff({ data, products });
+  };
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [showLogs, setShowLogs] = useState<boolean>(false);
   const [isSidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -163,7 +176,8 @@ const App: React.FC = () => {
 
   // API Key State
   const [showKeyModal, setShowKeyModal] = useState(false);
-  const [geminiKey, setGeminiKey] = useState('');
+  // Read on the first render, so the OCR "no key" card does not flash before the load effect runs.
+  const [geminiKey, setGeminiKey] = useState(() => { try { return getStoredApiKeys().gemini || ''; } catch { return ''; } });
   const [googleClientId, setGoogleClientId] = useState(() => {
       if (typeof window !== 'undefined') {
           return localStorage.getItem('google_client_id') || DEFAULT_GOOGLE_CLIENT_ID;
@@ -351,6 +365,7 @@ const App: React.FC = () => {
 
   const handleReset = () => {
     setFileData(null);
+    setOcrOrigin(null);
     setGsheetUrl('');
     setLogs([]);
     setResetKey(prev => prev + 1); 
@@ -366,7 +381,7 @@ const App: React.FC = () => {
       const { readExcelFile } = await import('./services/excelService');
       const data = await readExcelFile(file);
       setLoadError(null);
-      setFileData(data);
+      setFileData(data); setOcrOrigin(null);
       addToRecentFiles(file.name, 'local');
       addLog(`${t.system.fileLoaded}. ${t.system.sheets}: ${data.sheets.join(', ')}`, 'success');
     } catch (error: any) {
@@ -396,7 +411,7 @@ const App: React.FC = () => {
     try {
         const { fetchGoogleSheet } = await import('./services/excelService');
         const data = await fetchGoogleSheet(finalUrl);
-        setFileData(data);
+        setFileData(data); setOcrOrigin(null);
         addToRecentFiles(data.name, 'gsheet', finalUrl);
         setGsheetUrl(''); 
         addLog(`${t.system.fileLoaded}: ${data.name}`, 'success');
@@ -409,7 +424,9 @@ const App: React.FC = () => {
 
   const tabs = [
     { id: -1, title: t.tabs.home, icon: <Home size={18} />, description: t.toolInfo.home.desc, instructions: t.toolInfo.home.instr, component: <HomeTab onNavigate={openTab} recentFiles={recentFiles} onLoadGSheet={handleGSheetLoad} fileData={fileData} /> },
-    { id: 40, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
+    { id: AUTO_IMPORT_TAB, title: language === 'ar' ? 'تجهيز ملف منتجات' : 'Auto Import', icon: <Wand2 size={18} />, description: language === 'ar' ? 'ارفع ملف العميل: الأداة تتعرف عليه وتربط الأعمدة وتقسّم المنتجات.' : 'Upload a client file: it is identified, its columns mapped and its products grouped.', instructions: language === 'ar' ? 'ارفع الملف، راجع الشيتات، ثم ربط الأعمدة، ثم تقسيم المنتجات.' : 'Upload the file, review the sheets, then the column mapping, then the product grouping.', component: <AutoImportTab fileData={fileData} addLog={addLog} onReset={handleReset}
+      origin={ocrOrigin && ocrOrigin.data === fileData ? { kind: 'ocr', products: ocrOrigin.products } : undefined}
+      onBackToOcr={() => openTab(OCR_TAB)} /> },
     { id: 41, title: language === 'ar' ? 'ما تعلّمته الأداة' : 'What the tool learned', icon: <Brain size={18} />, description: language === 'ar' ? 'قواعد الرفض اللي تعلّمتها الأداة، أسماء الأعمدة، ونسبة الرفض — مع تصدير واستيراد.' : 'The rejection rules the tool learned, column names and the rejection rate — with export and import.', instructions: language === 'ar' ? 'شغّل أو أوقف القواعد، علّم الأداة الرسائل الجديدة، وشارك القواعد بملف.' : 'Turn rules on or off, teach the new messages, share the rules as a file.', component: <LearningTab language={language} addLog={addLog} /> },
     { id: 42, title: language === 'ar' ? 'مراقبة سلوك الأداة' : 'Behavior monitor', icon: <Activity size={18} />, description: language === 'ar' ? 'كيف تصرّفت الأداة في كل ملف: وين وقفت، القواعد وقراراتك، والأخطاء — أرقام بس، بدون بيانات عملاء.' : 'How the tool behaved on each file: where it stopped, the rules and your decisions, errors — numbers only, no client data.', instructions: language === 'ar' ? 'تتسجّل تلقائياً من الاستيراد التلقائي. صدّر السجل وأرسله للتحليل.' : 'Recorded automatically from Auto Import. Export the log and send it for analysis.', component: <BehaviorTab language={language} addLog={addLog} /> },
     { id: 23, title: t.tabs.smartLookup, icon: <Search size={18} />, description: t.toolInfo.smartLookup.desc, instructions: t.toolInfo.smartLookup.instr, component: <SmartLookupTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
@@ -421,14 +438,15 @@ const App: React.FC = () => {
     { id: 5, title: t.tabs.salla, icon: <ShoppingCart size={18} />, description: t.toolInfo.salla.desc, instructions: t.toolInfo.salla.instr, component: <SallaTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 13, title: t.tabs.zid, icon: <Store size={18} />, description: t.toolInfo.zid.desc, instructions: t.toolInfo.zid.instr, component: <ZidTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
     { id: 4, title: t.tabs.composite, icon: <FileSpreadsheet size={18} />, description: t.toolInfo.composite.desc, instructions: t.toolInfo.composite.instr, component: <CompositeTab fileData={fileData} addLog={addLog} onReset={handleReset} /> },
-    { id: 12, title: t.tabs.ocr, icon: <ScanText size={18} />, description: t.toolInfo.ocr.desc, instructions: t.toolInfo.ocr.instr, component: <OcrTab addLog={addLog} onReset={handleReset} /> },
+    { id: OCR_TAB, title: t.tabs.ocr, icon: <ScanText size={18} />, description: t.toolInfo.ocr.desc, instructions: t.toolInfo.ocr.instr, component: <OcrTab addLog={addLog} onReset={handleReset} hasKey={keyCount > 0} onAddKey={() => setShowKeyModal(true)}
+      onSendToImport={sendOcrToImport} /> },
     { id: 3, title: t.tabs.scraper, icon: <Globe size={18} />, description: t.toolInfo.scraper.desc, instructions: t.toolInfo.scraper.instr, component: <WebScraperTab addLog={addLog} onReset={handleReset} /> },
     { id: 7, title: t.tabs.pdfTools, icon: <Scissors size={18} />, description: t.toolInfo.pdfTools.desc, instructions: t.toolInfo.pdfTools.instr, component: <PdfToolsTab addLog={addLog} onReset={handleReset} /> },
     { id: 8, title: t.tabs.imgPdf, icon: <FileImage size={18} />, description: t.toolInfo.imgPdf.desc, instructions: t.toolInfo.imgPdf.instr, component: <ImageToPdfTab addLog={addLog} onReset={handleReset} /> },
     { id: 6, title: t.tabs.mergeImg, icon: <ImageIcon size={18} />, description: t.toolInfo.mergeImg.desc, instructions: t.toolInfo.mergeImg.instr, component: <MergeImagesTab addLog={addLog} onReset={handleReset} /> },
     { id: 9, title: t.tabs.compressor, icon: <Zap size={18} />, description: t.toolInfo.compressor.desc, instructions: t.toolInfo.compressor.instr, component: <ImageCompressorTab addLog={addLog} onReset={handleReset} /> },
     { id: 10, title: t.tabs.qr, icon: <QrCode size={18} />, description: t.toolInfo.qr.desc, instructions: t.toolInfo.qr.instr, component: <QrCodeTab addLog={addLog} onReset={handleReset} /> },
-    { id: 19, title: t.tabs.gsheets, icon: <LinkIcon size={18} />, description: t.toolInfo.gsheets.desc, instructions: t.toolInfo.gsheets.instr, component: <GoogleSheetsTab addLog={addLog} onFileDataLoaded={(d) => { setFileData(d); addLog('Imported from Google Sheets', 'success'); }} /> },
+    { id: 19, title: t.tabs.gsheets, icon: <LinkIcon size={18} />, description: t.toolInfo.gsheets.desc, instructions: t.toolInfo.gsheets.instr, component: <GoogleSheetsTab addLog={addLog} onFileDataLoaded={(d) => { setFileData(d); setOcrOrigin(null); addLog('Imported from Google Sheets', 'success'); }} /> },
     { id: 26, title: t.tabs.projectSummary, icon: <FileText size={18} />, description: t.toolInfo.projectSummary.desc, instructions: t.toolInfo.projectSummary.instr, component: <ProjectSummaryTab language={language} /> },
     { id: 30, title: "Remove Blanks", icon: <Eraser size={18} />, description: "Clean empty columns from dataset", instructions: "Select a start row to drop empty columns.", component: <CleanTool fileData={fileData} addLog={addLog} /> },
     { id: 31, title: "Compare Files", icon: <GitCompare size={18} />, description: "Find matches and differences", instructions: "Map columns to compare two sheets.", component: <CompareTool fileData={fileData} addLog={addLog} geminiKey={geminiKey} language={language} /> },
@@ -442,7 +460,7 @@ const App: React.FC = () => {
     { title: 'Rewaa Helper', items: [40, 41, 42] },
     { title: 'New Solid Data Tools', items: [30, 31, 32, 33, 34] },
     { title: t.menu.excelTools, items: [23, 16, 0, 22, 2, 14, 5, 13, 4] },
-    { title: t.menu.aiTools, items: [12, 3] }, 
+    { title: t.menu.aiTools, items: [OCR_TAB, 3] }, 
     { title: t.menu.mediaTools, items: [7, 8, 6, 9] },
     { title: t.menu.utils, items: [26, 10, 19] }
   ];
@@ -463,6 +481,7 @@ const App: React.FC = () => {
 
   // A locked beta tool is never rendered, whatever set the tab.
   const activeTabObj = BETA_TOOLS.has(activeTab) && !betaUnlocked ? undefined : tabs.find(t => t.id === activeTab);
+  const ocrTabObj = BETA_TOOLS.has(OCR_TAB) && !betaUnlocked ? undefined : tabs.find(t => t.id === OCR_TAB);
   const betaExtra = (title: string) => title !== 'Rewaa Helper' ? null : (
     <span className="flex items-center gap-1.5">
       <span className="text-[10px] font-bold rounded-full px-2 py-px bg-amber-50 text-amber-700 border border-amber-300" data-testid="beta-badge">{language === 'ar' ? 'تجريبي' : 'Beta'}</span>
@@ -555,8 +574,18 @@ const App: React.FC = () => {
                       than holding the previous tool on screen while the next
                       chunk downloads. */}
                   <Suspense key={activeTab} fallback={<TabLoadingFallback />}>
-                    {activeTabObj?.component && React.cloneElement(activeTabObj.component as React.ReactElement<any>, { key: resetKey, language })}
+                    {activeTabObj?.component && activeTab !== OCR_TAB && React.cloneElement(activeTabObj.component as React.ReactElement<any>, { key: resetKey, language })}
                   </Suspense>
+                  {/* OCR renders in its own slot: after "Send to Auto Import" it stays
+                      mounted (hidden) — the same instance — so "Back to OCR" finds its
+                      results and review as they were. */}
+                  {ocrTabObj && (activeTab === OCR_TAB || ocrOrigin) && (
+                    <div hidden={activeTab !== OCR_TAB}>
+                      <Suspense fallback={<TabLoadingFallback />}>
+                        {React.cloneElement(ocrTabObj.component as React.ReactElement<any>, { key: resetKey, language })}
+                      </Suspense>
+                    </div>
+                  )}
                </div>
             </div>
          </main>
@@ -575,8 +604,12 @@ const App: React.FC = () => {
         <Suspense fallback={null}>
           <BetaLockDialog
             language={language === 'ar' ? 'ar' : 'en'}
-            onUnlocked={() => { setBetaUnlocked(true); setActiveTab(betaPending); setBetaPending(null); setMobileNavOpen(false); }}
-            onCancel={() => setBetaPending(null)}
+            onUnlocked={() => {
+              setBetaUnlocked(true);
+              if (pendingHandoff && betaPending === AUTO_IMPORT_TAB) applyHandoff(pendingHandoff); else setActiveTab(betaPending);
+              setPendingHandoff(null); setBetaPending(null); setMobileNavOpen(false);
+            }}
+            onCancel={() => { setPendingHandoff(null); setBetaPending(null); }}
           />
         </Suspense>
       )}

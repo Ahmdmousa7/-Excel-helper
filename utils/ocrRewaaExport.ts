@@ -479,6 +479,26 @@ export function buildRewaaExport(rows: readonly Row[], sources: readonly SourceI
   };
 }
 
+/**
+ * The sheets OCR hands to Auto Import: Rewaa's two templates only. The Generic
+ * sheets repeat the same products and the audit sheet is not products, so
+ * passing them on would make Auto Import read every product twice.
+ */
+/** Products, not rows: a simple row is one product, the variants sharing a Product Name are one. */
+export function productCount(rows: readonly Row[]): number {
+  const variable = new Set<string>();
+  let simple = 0;
+  for (const r of rows) {
+    if (isVariableRow(r)) variable.add(text(r['Product Name']).toLowerCase());
+    else simple++;
+  }
+  return simple + variable.size;
+}
+
+export function handoffSheets(exported: RewaaExport): Sheet[] {
+  return exported.sheets.filter((s) => s.name === SHEETS.rewaaSimple || s.name === SHEETS.rewaaVariable);
+}
+
 /** The sheets as a SheetJS workbook: `''` becomes an empty text cell, `null` no cell at all. */
 export function sheetsToWorkbook(lib: typeof XLSXNS, sheets: readonly Sheet[]): XLSXNS.WorkBook {
   const wb = lib.utils.book_new();
